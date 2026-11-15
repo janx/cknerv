@@ -27,7 +27,7 @@ import {
 } from '@cknerv/ui/boot';
 import {
   deriveNodeStreamHealth,
-  nodeStreamHealthLifecycleChanged,
+  nodeStreamHealthNeedsPublish,
   type NodeStreamHealth,
 } from '@cknerv/ui/stream-health';
 
@@ -277,19 +277,20 @@ export function connectNodeHealth(
   /** The request on the wire, so `disconnect` can drop it rather than leave
    *  the page holding a socket for an answer nobody will read. */
   let inFlight: AbortController | null = null;
-  /** The last reading TAKEN, published or not. The stamp inside it moves on
-   *  every poll and has no rendered output while the node is live, so a poll
-   *  that only restamps updates this and publishes nothing; the next poll
-   *  that actually changes the channel's sentence carries the current stamp
-   *  with it. Same rule, same reason, as the three socket trackers'
-   *  `lifecycleChanged` in `@cknerv/cache`. */
+  /** The last reading PUBLISHED — what the page is showing — and not the last
+   *  one taken. The stamp inside a reading moves on every poll; while the
+   *  node is live it has no rendered output and a poll that only restamps
+   *  publishes nothing (the three socket trackers' `lifecycleChanged` rule in
+   *  `@cknerv/cache`). While the channel is frozen the banner prints the age
+   *  of THIS stamp, so a fresh one is measured against it, never against the
+   *  reading before: a stamp that creeps under a second a poll would
+   *  otherwise never be handed over (`nodeStreamHealthNeedsPublish`). A
+   *  reading that is not published changes nothing here — a lifecycle change
+   *  always publishes, so the sentence on screen is always the latest. */
   let published: NodeStreamHealth | null = null;
   let everPublished = false;
   const publish = (next: NodeStreamHealth | null) => {
-    if (everPublished && !nodeStreamHealthLifecycleChanged(published, next)) {
-      published = next;
-      return;
-    }
+    if (everPublished && !nodeStreamHealthNeedsPublish(published, next)) return;
     published = next;
     everPublished = true;
     onHealth(next);

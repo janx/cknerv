@@ -1,6 +1,7 @@
 export {
   deriveNodeStreamHealth,
   nodeStreamHealthLifecycleChanged,
+  nodeStreamHealthNeedsPublish,
   deriveStreamHealthSummary,
   type NodeFault,
   type NodeHealthProbe,

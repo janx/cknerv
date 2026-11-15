@@ -9,6 +9,10 @@
 // three ways one request can end: abandoned, answered, and dropped by the
 // caller.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  deriveStreamHealthSummary,
+  type NodeStreamHealth,
+} from '@cknerv/ui/stream-health';
 
 import { connectNodeHealth } from '../src/connect';
 
@@ -159,6 +163,107 @@ describe('connectNodeHealth', () => {
       lastMessageAtMs: 10_000 - 9_000,
     });
     channel.disconnect();
+  });
+
+  describe('while the channel is frozen', () => {
+    // A frozen channel prints its age (`LAST FRAME`), read off the stamp the
+    // page was last HANDED. A quarantined projection leaves the node behind it
+    // producing blocks, so the stamp goes on moving under an unchanged
+    // sentence — and a rule that publishes only sentences froze the age at the
+    // instant the quarantine began, counting up for a node that was fine.
+    const QUARANTINED = {
+      degraded: true,
+      adapters: [{ name: 'ckb', alive: true }],
+      quarantined_projections: ['cells'],
+    };
+    const UNREACHABLE = {
+      degraded: true,
+      adapters: [{ name: 'ckb', alive: false }],
+      quarantined_projections: [],
+    };
+    const START_MS = 100_000;
+
+    /** One body per poll, each with the next tip age; the last one repeats. */
+    function servedTipAges(
+      body: object,
+      tipAgesMs: readonly number[],
+    ): ReturnType<typeof vi.fn> {
+      let call = 0;
+      return vi.fn(async () => {
+        const tipAgeMs = tipAgesMs[Math.min(call, tipAgesMs.length - 1)];
+        call += 1;
+        return new Response(JSON.stringify({ ...body, tip_age_ms: tipAgeMs }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      });
+    }
+
+    async function pollFourTimes(
+      fetch: ReturnType<typeof vi.fn>,
+    ): Promise<NodeStreamHealth[]> {
+      vi.setSystemTime(START_MS);
+      vi.stubGlobal('fetch', fetch);
+      const onHealth = vi.fn();
+      const channel = connectNodeHealth(onHealth, {
+        pollMs: POLL_MS,
+        now: () => Date.now(),
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      for (let i = 0; i < 3; i += 1) await vi.advanceTimersByTimeAsync(POLL_MS);
+      channel.disconnect();
+      expect(fetch).toHaveBeenCalledTimes(4);
+      return onHealth.mock.calls.map((call) => call[0] as NodeStreamHealth);
+    }
+
+    it('hands the page a fresher stamp while a quarantined view\'s node goes on producing blocks', async () => {
+      // Polls at 100 s, 103 s, 106 s, 109 s. The tip is 1.2 s old, then the
+      // same tip 4.2 s old, then a new block 0.5 s old, then that block 3.5 s
+      // old: stamps 98.8 s, 98.8 s, 105.5 s, 105.5 s.
+      const published = await pollFourTimes(
+        servedTipAges(QUARANTINED, [1_200, 4_200, 500, 3_500]),
+      );
+      expect(published.map((health) => health.lastMessageAtMs))
+        .toEqual([98_800, 105_500]);
+      expect(published.every((health) => health.fault?.kind === 'quarantined'))
+        .toBe(true);
+
+      // What the banner prints at the last poll: the tip's own age, not the
+      // time since the quarantine began.
+      const live = { phase: 'live' as const, attempt: 0, lastMessageAtMs: 0, reason: null };
+      const summary = deriveStreamHealthSummary({
+        chain: live,
+        cells: live,
+        node: published[published.length - 1],
+      }, START_MS + POLL_MS * 3);
+      expect(summary.affectedChannels).toEqual(['node']);
+      expect(summary.lastMessageAgeMs).toBe(3_500);
+    });
+
+    it('measures a moving stamp against the one it published, not the one it last read', async () => {
+      // The stamp creeps 0.4 s a poll: never a whole second from the reading
+      // before it, 1.2 s from the one on screen by the fourth poll.
+      const published = await pollFourTimes(
+        servedTipAges(QUARANTINED, [1_200, 3_800, 6_400, 9_000]),
+      );
+      expect(published.map((health) => health.lastMessageAtMs))
+        .toEqual([98_800, 100_000]);
+    });
+
+    it('says nothing more while an unreachable node\'s tip stays where it stopped', async () => {
+      // The tip's age grows with the clock, so the stamp holds still — give or
+      // take the request's own latency, which is not a second the readout
+      // could print.
+      const published = await pollFourTimes(
+        servedTipAges(UNREACHABLE, [1_200, 4_500, 6_900, 10_200]),
+      );
+      expect(published).toHaveLength(1);
+      expect(published[0]).toMatchObject({
+        phase: 'stale',
+        fault: { kind: 'unreachable' },
+        lastMessageAtMs: 98_800,
+      });
+    });
   });
 
   it('says nothing twice while the server goes on refusing to answer', async () => {

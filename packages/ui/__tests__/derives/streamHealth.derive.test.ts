@@ -6,7 +6,9 @@ import {
   deriveStreamHealthSummary,
   formatStreamAge,
   formatStreamChannels,
+  NODE_STAMP_PUBLISH_STEP_MS,
   nodeStreamHealthLifecycleChanged,
+  nodeStreamHealthNeedsPublish,
   type NodeStreamHealth,
 } from '../../src/derives/streamHealth.derive';
 
@@ -259,5 +261,50 @@ describe('nodeStreamHealthLifecycleChanged', () => {
     expect(nodeStreamHealthLifecycleChanged(null, null)).toBe(false);
     expect(nodeStreamHealthLifecycleChanged(live(1_000), null)).toBe(true);
     expect(nodeStreamHealthLifecycleChanged(null, live(1_000))).toBe(true);
+  });
+});
+
+describe('nodeStreamHealthNeedsPublish', () => {
+  const live = (lastMessageAtMs: number): NodeStreamHealth => ({
+    phase: 'live', attempt: 0, lastMessageAtMs, reason: null, fault: null,
+  });
+  const quarantined = (lastMessageAtMs: number | null): NodeStreamHealth => ({
+    phase: 'stale',
+    attempt: 0,
+    lastMessageAtMs,
+    reason: 'lagged',
+    fault: { kind: 'quarantined', projections: ['cells'] },
+  });
+
+  it('publishes every lifecycle event, whatever the stamp did', () => {
+    expect(nodeStreamHealthNeedsPublish(live(1_000), quarantined(1_000))).toBe(true);
+    expect(nodeStreamHealthNeedsPublish(quarantined(1_000), live(1_000))).toBe(true);
+    expect(nodeStreamHealthNeedsPublish(null, quarantined(1_000))).toBe(true);
+    expect(nodeStreamHealthNeedsPublish(quarantined(1_000), null)).toBe(true);
+    expect(nodeStreamHealthNeedsPublish(null, null)).toBe(false);
+  });
+
+  it('hands nothing over for a live channel\'s stamp, however far it moved', () => {
+    // The banner prints nothing at all while every channel is live (L6-6).
+    expect(nodeStreamHealthNeedsPublish(live(1_000), live(60_000))).toBe(false);
+  });
+
+  it('hands a frozen channel\'s stamp over once it has moved a printable second', () => {
+    expect(nodeStreamHealthNeedsPublish(quarantined(10_000), quarantined(10_999))).toBe(false);
+    expect(nodeStreamHealthNeedsPublish(
+      quarantined(10_000), quarantined(10_000 + NODE_STAMP_PUBLISH_STEP_MS),
+    )).toBe(true);
+    // Either way: a stamp that went back is an age that went up.
+    expect(nodeStreamHealthNeedsPublish(quarantined(10_000), quarantined(9_001))).toBe(false);
+    expect(nodeStreamHealthNeedsPublish(quarantined(10_000), quarantined(9_000))).toBe(true);
+    // A stamp that did not move is no reading at all — a node that is gone.
+    expect(nodeStreamHealthNeedsPublish(quarantined(10_000), quarantined(10_000))).toBe(false);
+  });
+
+  it('tells an age from no age at all', () => {
+    // `AWAITING FRAME` and `0S` are different readouts.
+    expect(nodeStreamHealthNeedsPublish(quarantined(null), quarantined(10_000))).toBe(true);
+    expect(nodeStreamHealthNeedsPublish(quarantined(10_000), quarantined(null))).toBe(true);
+    expect(nodeStreamHealthNeedsPublish(quarantined(null), quarantined(null))).toBe(false);
   });
 });

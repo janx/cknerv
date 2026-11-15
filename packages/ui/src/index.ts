@@ -149,6 +149,7 @@ export * from './derives/sceneView.derive';
 export {
   deriveNodeStreamHealth,
   nodeStreamHealthLifecycleChanged,
+  nodeStreamHealthNeedsPublish,
   deriveStreamHealthSummary,
   type NodeFault,
   type NodeHealthProbe,

@@ -91,9 +91,11 @@ export interface NodeStreamHealth extends StreamHealth {
  * with no rendered output while the node is live — the banner returns null
  * outright until a channel leaves `live` (report L6-6).
  *
- * The stamp is not lost: the caller keeps the latest reading internally and
- * the next lifecycle publish carries it, which is exactly the "last frame"
- * instant an age readout wants when a channel finally has something to say.
+ * The stamp is not lost: the next lifecycle publish carries the latest one,
+ * which is exactly the "last frame" instant an age readout wants when a
+ * channel finally has something to say — and while the channel is frozen the
+ * age IS printed, so `nodeStreamHealthNeedsPublish` hands a moved stamp over
+ * on its own.
  *
  * `null` is a reading too — "the server will not answer, and that is the
  * SOCKETS' story" — so null → null is not an event either.
@@ -107,6 +109,45 @@ export function nodeStreamHealthLifecycleChanged(
     return true;
   }
   return nodeFaultChanged(previous.fault, next.fault);
+}
+
+/** How far a frozen channel's stamp may move before the page is handed it
+ *  again. The banner prints the age in whole seconds (`formatStreamAge`), so
+ *  a smaller move is not a number the reader could see change — and a node
+ *  that is gone holds its stamp still to within one request's latency. */
+export const NODE_STAMP_PUBLISH_STEP_MS = 1_000;
+
+/**
+ * Whether a fresh node reading must be handed to the page, given the reading
+ * the page was LAST HANDED (not the last one taken).
+ *
+ * A lifecycle event always is (`nodeStreamHealthLifecycleChanged`). Beyond
+ * that the stamp is published only while the channel is NOT live, because
+ * that is the only time anything prints it: the banner's `LAST FRAME` age is
+ * `now − lastMessageAtMs` of what it was handed. A quarantined projection
+ * leaves the node producing blocks under an unchanged sentence; a
+ * lifecycle-only rule froze that stamp at the instant the quarantine began
+ * and the banner counted up for a tip that was seconds old.
+ *
+ * Measured against the published stamp, not the previous reading's, so a
+ * stamp that creeps a little each poll is still handed over once it has
+ * moved a printable second in all. A live channel publishes nothing per poll
+ * (report L6-6 stands), and a node that is gone — tip frozen, stamp constant
+ * — publishes nothing extra.
+ */
+export function nodeStreamHealthNeedsPublish(
+  published: NodeStreamHealth | null,
+  next: NodeStreamHealth | null,
+): boolean {
+  if (nodeStreamHealthLifecycleChanged(published, next)) return true;
+  if (published === null || next === null || next.phase === 'live') {
+    return false;
+  }
+  const shown = published.lastMessageAtMs;
+  const read = next.lastMessageAtMs;
+  // `AWAITING FRAME` and an age are two different readouts.
+  if (shown === null || read === null) return shown !== read;
+  return Math.abs(read - shown) >= NODE_STAMP_PUBLISH_STEP_MS;
 }
 
 function nodeFaultChanged(
