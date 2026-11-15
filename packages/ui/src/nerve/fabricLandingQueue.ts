@@ -156,10 +156,12 @@ export interface FabricWholeReconcile {
  * drain's own budget, a fraction of a grow's cost per edge — so it asks with
  * its last cost. Asking the heavy budget for it too held every scan frame
  * behind any other consumer's reservation (the live-plan slice, a pending
- * panel solve) until the escape forced it through. The two promises stay
- * apart because the drain keeps them apart: the step that finishes the scan
- * ends its drain, so the commit always starts a drain of its own, admitted on
- * the heavy promise.
+ * panel solve) until the escape forced it through. The promises stay apart
+ * because the drain keeps them apart: the step that finishes the scan ends
+ * its drain, and a drain that has done anything ends before a whole item's
+ * open, so both atomic passes always start a drain of their own, admitted on
+ * the heavy promise — never on the scan's, nor on a delta item's ahead of
+ * them in the queue.
  */
 export function fabricLandingEstimateMs(
   queue: FabricLandingQueue,
@@ -276,7 +278,8 @@ export function fabricLandingItem(
 }
 
 /** Where the head item stands.
- *  - `open` — nothing applied yet (kills, or the whole reconcile, come next)
+ *  - `open` — nothing applied yet (kills, or the whole reconcile, come next;
+ *    a whole reconcile's open is the first step of a drain of its own)
  *  - `scan` — a whole reconcile's classifying walk, at `reconcile.scanned`
  *  - `commit` — that walk is done and its one atomic pass is next, as the
  *    first step of a drain of its own
@@ -380,8 +383,9 @@ export interface FabricLandingDrainReport {
  * Apply as much landed fabric work as the budget allows, in strict FIFO order.
  *
  * Always makes progress: the budget is checked only once a step has been
- * issued, so a zero budget still lands one step per call and a queue can never
- * stall behind a frame that was already over its time.
+ * issued, so a zero budget still lands one step per call — or retires an item
+ * that had none to issue — and a queue can never stall behind a frame that was
+ * already over its time.
  */
 export function drainFabricLandingQueue(
   queue: FabricLandingQueue,
@@ -390,6 +394,8 @@ export function drainFabricLandingQueue(
   const { handles, budgetMs, nowSec, nowMs } = options;
   const growChunk = Math.max(1, options.growChunk ?? FABRIC_LANDING_GROW_CHUNK);
   const scanChunk = Math.max(1, options.scanChunk ?? FABRIC_RECONCILE_SCAN_CHUNK);
+  /** The head this drain was admitted for: the frame's ledger priced it. */
+  const admittedFor = queue.items[0];
   const startedAtMs = nowMs();
   let grown = 0;
   let killed = 0;
@@ -408,7 +414,17 @@ export function drainFabricLandingQueue(
 
     if (queue.phase === 'open') {
       if (item.delta === null) {
-        if (spent()) break;
+        // The open is the first thing its drain does. A drain is admitted on
+        // the estimate of the head it began at — a delta's last cost, or a
+        // commit's heavy promise it has already spent — and the open flushes
+        // a staggered remainder of unknown size. So a drain that has done
+        // anything ends here, and the next is admitted on the heavy promise
+        // `fabricLandingEstimateMs` makes for a whole item's `open`. Keyed on
+        // what this drain did, not on `spent()`: an item that retired without
+        // issuing a step (an empty delta) still means this drain was priced
+        // for another item. One frame, on a delta→whole sequence only; a drain
+        // that begins here still opens, at any budget.
+        if (steps > 0 || item !== admittedFor) break;
         // The compaction opens: the staggered remainder of whatever came
         // before is flushed, a fact about the WHOLE selection and not a diff.
         // (The width tier is the other one, and the landing published it.)

@@ -294,6 +294,67 @@ describe('the fabric landing queue', () => {
     expect(queue.reconcile).toBeNull();
   });
 
+  it('opens a whole reconcile only as the first thing its drain does', () => {
+    const queue = createFabricLandingQueue();
+    const h = makeHandles();
+    // A delta, then a whole build behind it — a landing after a worker
+    // session break, while the delta's drain is still pending.
+    enqueueFabricLanding(queue, item(1, [edge(3, 4)], [edge(1, 2)]));
+    enqueueFabricLanding(queue, reconcileItem(2, 2));
+    // The frame prices the drain by the head it starts at: the delta's own
+    // last cost, not the open's.
+    expect(fabricLandingEstimateMs(queue, 2.5)).toBe(2.5);
+    // Budget to spare, and still: the delta retires and the drain ends before
+    // the open, which that promise never covered.
+    const first = drainAll(queue, h);
+    expect(h.calls.map((c) => c.kind)).toEqual(['kill', 'grow']);
+    expect(first).toMatchObject({ steps: 2, reconciled: 0, pending: 1, landedVersion: 1 });
+    expect(queue.phase).toBe('open');
+    // The next frame asks for what the open needs, and the drain it gets opens.
+    expect(fabricLandingEstimateMs(queue, 2.5)).toBe(FRAME_HEAVY_BUDGET_MS);
+    drainAll(queue, h);
+    expect(h.calls.slice(2).map((c) => c.kind)).toEqual(['begin', 'scan']);
+    drainAll(queue, h);
+    expect(h.calls.slice(4).map((c) => c.kind)).toEqual(['commit']);
+    expect(queue.landedVersion).toBe(2);
+  });
+
+  it('holds the open back behind an item that retired without a step, and opens at zero budget', () => {
+    const queue = createFabricLandingQueue();
+    const h = makeHandles();
+    // An empty delta: nothing to kill, nothing to grow, streak not up — it
+    // retires without issuing a step, so the budget is never read.
+    enqueueFabricLanding(queue, item(1, [], []));
+    enqueueFabricLanding(queue, reconcileItem(2, 2));
+    const first = drainAll(queue, h);
+    expect(first).toMatchObject({ steps: 0, pending: 1, landedVersion: 1 });
+    expect(h.calls).toEqual([]);
+    expect(fabricLandingEstimateMs(queue, 0)).toBe(FRAME_HEAVY_BUDGET_MS);
+    // A drain that BEGINS at the open still makes progress, whatever its budget.
+    const second = drainFabricLandingQueue(queue, {
+      handles: h.handles,
+      budgetMs: 0,
+      nowSec: 100,
+      nowMs: h.nowMs,
+    });
+    expect(second.steps).toBe(1);
+    expect(h.calls.map((c) => c.kind)).toEqual(['begin']);
+  });
+
+  it('holds the next open back behind a commit, whose heavy promise it has spent', () => {
+    const queue = createFabricLandingQueue();
+    const h = makeHandles();
+    enqueueFabricLanding(queue, reconcileItem(1, 2));
+    enqueueFabricLanding(queue, reconcileItem(2, 2));
+    drainAll(queue, h);
+    drainAll(queue, h);
+    expect(h.calls.map((c) => c.kind)).toEqual(['begin', 'scan', 'commit']);
+    expect(queue.landedVersion).toBe(1);
+    expect(queue.phase).toBe('open');
+    drainAll(queue, h);
+    expect(h.calls.slice(3).map((c) => c.kind)).toEqual(['begin', 'scan']);
+  });
+
   it('prunes the strays after the grows, on the sixteenth delta applied', () => {
     const queue = createFabricLandingQueue();
     // A live key the selection does not contain — the eager living mesh's
