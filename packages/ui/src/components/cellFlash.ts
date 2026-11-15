@@ -5,9 +5,24 @@ import type { CellRenderRange } from '../geometry/cellRenderSet';
 /** Exact Cell ids whose flash timestamp changed since the last GPU commit. */
 export type CellFlashDirtyIdsRef = MutableRefObject<Set<number>>;
 
+/** What a block's write acknowledgement stamps, by kind of endpoint. */
+export interface BlockHighlights {
+  /** Endpoints the galaxy draws now — the flashes the cap is about. */
+  readonly drawn: number[];
+  /** Endpoints with a record in a cache home and no drawn slot yet: stamped
+   *  all the same, so they flash on time if they take a slot inside the
+   *  window, and charged to a limit of their own. */
+  readonly deferred: number[];
+}
+
 /** The Cells a block's write acknowledgement flashes: every input then every
  * output of each link stamped at or after `sinceMs`, in link order, each id
- * once — and only the ids `isDrawn` admits, at most `max` of them.
+ * once, sorted into three kinds —
+ *   1. drawn (`isDrawn`): stamped, at most `max` of them;
+ *   2. known but not drawn yet (`isKnown`, a record in either cache home):
+ *      stamped as deferred, at most another `max`, never charged to the first;
+ *   3. unknown: nothing.
+ * So one block stamps at most `2 × max` ids.
  *
  * ⚠️ `isDrawn` is the test of what the galaxy DRAWS (the caller's id → slot
  * lookup), never of which cache home holds the record. A block's endpoints
@@ -15,16 +30,29 @@ export type CellFlashDirtyIdsRef = MutableRefObject<Set<number>>;
  * staged with its record in `displayResidents`, never in `cells`, so a test
  * against `cells` gave it no flash at all — while a retained Cell that is not
  * on stage passed that test, drew nothing, and spent a place of the cap that
- * a drawn Cell further down the block then went without. An id the test
- * refuses takes no place: the cap bounds the flashes, not the ids looked at. */
+ * a drawn Cell further down the block then went without.
+ *
+ * ⚠️ Why the deferred kind exists. The frame that sees a block's pulse need
+ * not see the rest of that block: the server's live projection stream sends
+ * one message per delta (`handle_projection_stream`), a block's pulse first
+ * and each transaction's staging display delta last, and the client reduces
+ * whatever has arrived when the frame comes (`connectProjectionStream`'s
+ * animation-frame batching). So the pulse frame can hold a transaction's
+ * births and link while the display delta that stages them is still on the
+ * wire. Those Cells keep the stamp: the frame they take a slot,
+ * `writeCellBuffers` reads it into the slot, inside the window. A deferred id
+ * that never draws costs one `flashMap` entry until the galaxy's prune drops
+ * it — and no place among the drawn flashes. */
 export function blockHighlightIds(
   links: readonly Pick<CellLink, 'at_ms' | 'from_ids' | 'to_ids'>[],
   sinceMs: number,
   isDrawn: (cellId: number) => boolean,
+  isKnown: (cellId: number) => boolean,
   max: number,
-): number[] {
-  const ids: number[] = [];
-  if (max <= 0) return ids;
+): BlockHighlights {
+  const drawn: number[] = [];
+  const deferred: number[] = [];
+  if (max <= 0) return { drawn, deferred };
   const seen = new Set<number>();
   for (const link of links) {
     if (link.at_ms < sinceMs) continue;
@@ -32,13 +60,18 @@ export function blockHighlightIds(
       for (const cellId of endpoints) {
         if (seen.has(cellId)) continue;
         seen.add(cellId);
-        if (!isDrawn(cellId)) continue;
-        ids.push(cellId);
-        if (ids.length >= max) return ids;
+        if (isDrawn(cellId)) {
+          if (drawn.length < max) drawn.push(cellId);
+        } else if (deferred.length < max && isKnown(cellId)) {
+          deferred.push(cellId);
+        }
+        if (drawn.length >= max && deferred.length >= max) {
+          return { drawn, deferred };
+        }
       }
     }
   }
-  return ids;
+  return { drawn, deferred };
 }
 
 /** Publish one flash-map mutation to both the compatibility boolean gate and

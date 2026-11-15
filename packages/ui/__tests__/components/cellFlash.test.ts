@@ -12,6 +12,7 @@ import {
 } from '../../src/components/cellFlash';
 import {
   createCellRenderSetState,
+  resolveStagedCell,
   syncCellRenderSet,
 } from '../../src/geometry/cellRenderSet';
 import {
@@ -46,13 +47,21 @@ const link = (atMs: number, from: number[], to: number[]) => ({
   to_ids: to,
 });
 
+const all = () => true;
+const none = () => false;
+const only = (...ids: number[]) => (id: number) => ids.includes(id);
+
 describe('which Cells a block write flashes', () => {
-  it('flashes a staged resident the block spent, and not a record off the stage', () => {
-    // The connect snapshot stages 1 and 2. Then one block, in one batch, the
-    // way the server ships it: 5 is born this session but never staged (a
-    // record `cells` holds and the galaxy does not draw); 77 is a cell older
-    // than the session that the block SPENDS — the activity hook stages it,
-    // and its record lands in `displayResidents`, never in `cells`.
+  it('stamps a transaction cut at the pulse frame as deferred, and the staged resident as drawn', () => {
+    // The connect snapshot stages 1 and 2; an earlier block left 5 in `cells`
+    // without staging it (the activity quota keeps most of a big sweep off the
+    // stage). Then one block, cut where the client's animation-frame batch
+    // cut it: the stream sends one message per delta, the pulse first and
+    // each transaction's staging display delta last, so the pulse frame holds
+    // transaction A whole — 77, a cell older than the session that A SPENDS,
+    // staged with its record in `displayResidents` — and transaction B's birth
+    // and link, while the display delta that stages B's output 901 is still
+    // on the wire.
     const snapshot: CellGalaxySnapshot = {
       cells: [cell(1), cell(2)],
       last_pulse_at_ms: 0,
@@ -63,84 +72,124 @@ describe('which Cells a block write flashes', () => {
         provenance: { mode: 'canonical', source: null, as_of: null, updated_at_ms: 0 },
       },
     };
-    const block: CellDelta[] = [
-      { type: 'birth', cell: cell(5) },
-      { type: 'birth', cell: cell(900) },
+    const linkDelta = (tx: string, from: number[], to: number[]): CellDelta => ({
+      type: 'link',
+      tx_hash: tx,
+      block: 10,
+      from_ids: from,
+      to_ids: to,
+      endpoint_anchors: [],
+      parents: [],
+      tag: null,
+      at_ms: 5_000,
+    });
+    const earlier: CellDelta[] = [{ type: 'birth', cell: cell(5) }];
+    const pulseFrame: CellDelta[] = [
+      { type: 'pulse', at_ms: 5_000, producer_key: null },
       { type: 'death', id: 77, at_ms: 5_000 },
-      {
-        type: 'link',
-        tx_hash: '0xabc',
-        block: 10,
-        from_ids: [5, 77],
-        to_ids: [900],
-        endpoint_anchors: [],
-        parents: [],
-        tag: null,
-        at_ms: 5_000,
-      },
+      { type: 'birth', cell: cell(900) },
+      linkDelta('0xa', [5, 77], [900]),
       {
         type: 'display',
         enter_ids: [77, 900],
         enter_cells: [cell(77, { death_at_ms: 5_000 }), cell(900)],
         exit_ids: [],
       },
+      { type: 'birth', cell: cell(901) },
+      linkDelta('0xb', [], [901]),
     ];
-    const cache = applyRevisionedCellDeltas(
+    const nextFrame: CellDelta[] = [{
+      type: 'display', enter_ids: [901], enter_cells: [cell(901)], exit_ids: [],
+    }];
+    const batch = (deltas: CellDelta[], revision: number) =>
+      deltas.map((delta) => ({ revision, delta }));
+    const before = applyRevisionedCellDeltas(
       fromCellsSnapshot(1, snapshot),
-      block.map((delta) => ({ revision: 2, delta })),
+      batch(earlier, 2),
     );
-    expect(cache.cells.has(77)).toBe(false);
-    expect(cache.displayResidents.has(77)).toBe(true);
-    expect(cache.cells.has(5)).toBe(true);
-    expect(cache.displayMembers.has(5)).toBe(false);
+    const atPulse = applyRevisionedCellDeltas(before, batch(pulseFrame, 3));
+    expect(atPulse.lastPulseAtMs).toBe(5_000);
+    expect(atPulse.cells.has(77)).toBe(false);
+    expect(atPulse.displayResidents.has(77)).toBe(true);
+    expect(atPulse.cells.has(901)).toBe(true);
+    expect(atPulse.displayMembers.has(901)).toBe(false);
 
-    // What the galaxy draws, through the same modules the frame runs.
+    // What the galaxy draws, through the same modules the frame runs, and
+    // what either cache home holds a record of.
+    const render = createCellRenderSetState();
     const slots = createCellSlotState();
-    syncCellSlots(
-      slots,
-      syncCellRenderSet(createCellRenderSetState(), cache, 12_000).cells,
-    );
-    const count = slots.cells.length;
-    const isDrawn = (id: number) => {
-      const slot = slots.slotOf.get(id);
-      return slot !== undefined && slot >= 0 && slot < count;
+    const drawnIn = (cache: typeof atPulse) => {
+      syncCellSlots(slots, syncCellRenderSet(render, cache, 12_000).cells);
+      const count = slots.cells.length;
+      return (id: number) => {
+        const slot = slots.slotOf.get(id);
+        return slot !== undefined && slot >= 0 && slot < count;
+      };
     };
+    const knownIn = (cache: typeof atPulse) => (id: number) =>
+      resolveStagedCell(cache, id) !== undefined;
 
-    // A cap of two: the resident and the newborn, and 5 takes no place.
-    expect(blockHighlightIds(cache.pulseLinks, 0, isDrawn, 2)).toEqual([77, 900]);
-    // Asked of `cells` instead, the block flashes 5 — which draws nothing —
-    // and its place pushes out the one spent Cell the viewer can see.
+    // A cap of two: the resident and the newborn are the drawn flashes. 5 and
+    // 901 have records and no slot — deferred, charged to their own limit,
+    // and 5 coming first in the block takes nothing from the drawn two.
     expect(blockHighlightIds(
-      cache.pulseLinks, 0, (id) => cache.cells.has(id), 2,
-    )).toEqual([5, 900]);
+      atPulse.pulseLinks, 0, drawnIn(atPulse), knownIn(atPulse), 2,
+    )).toEqual({ drawn: [77, 900], deferred: [5, 901] });
+
+    // The next batch stages 901: it now has a slot, so the stamp it was given
+    // draws (`writeCellBuffers` reads it into that slot). 5 never does.
+    const isDrawnNext = drawnIn(applyRevisionedCellDeltas(atPulse, batch(nextFrame, 4)));
+    expect(isDrawnNext(901)).toBe(true);
+    expect(isDrawnNext(5)).toBe(false);
   });
 
-  it('gives a refused id no place of the cap', () => {
-    const drawn = new Set([3, 4]);
+  it('gives a known, undrawn id no place of the drawn cap', () => {
     expect(blockHighlightIds(
       [link(10, [1, 2], [3, 4])],
       10,
-      (id) => drawn.has(id),
+      only(3, 4),
+      all,
       2,
-    )).toEqual([3, 4]);
+    )).toEqual({ drawn: [3, 4], deferred: [1, 2] });
+  });
+
+  it('holds each kind to its own limit, and never moves a drawn id into the deferred one', () => {
+    const links = [link(10, [1, 2, 3], [4, 5, 6])];
+    expect(blockHighlightIds(links, 10, none, all, 2))
+      .toEqual({ drawn: [], deferred: [1, 2] });
+    expect(blockHighlightIds(links, 10, all, all, 2))
+      .toEqual({ drawn: [1, 2], deferred: [] });
+    // Drawn past its cap is still drawn: it is not stamped as deferred.
+    expect(blockHighlightIds(links, 10, only(1, 2, 3, 4), all, 2))
+      .toEqual({ drawn: [1, 2], deferred: [5, 6] });
+  });
+
+  it('stamps nothing for an id in neither cache home', () => {
+    expect(blockHighlightIds([link(10, [1, 2], [3])], 10, none, none, 8))
+      .toEqual({ drawn: [], deferred: [] });
   });
 
   it('stops at the cap, in link order, inputs before outputs', () => {
     const links = [link(10, [1, 2], [3]), link(11, [4], [5, 6])];
-    expect(blockHighlightIds(links, 10, () => true, 4)).toEqual([1, 2, 3, 4]);
-    expect(blockHighlightIds(links, 10, () => true, 0)).toEqual([]);
+    expect(blockHighlightIds(links, 10, all, none, 4))
+      .toEqual({ drawn: [1, 2, 3, 4], deferred: [] });
+    expect(blockHighlightIds(links, 10, all, all, 0))
+      .toEqual({ drawn: [], deferred: [] });
   });
 
-  it('counts an id the block touches twice once', () => {
+  it('counts an id the block touches twice once, across both kinds', () => {
     // A tx spends an output an earlier tx of the same block created.
     const links = [link(10, [1], [2]), link(10, [2], [3]), link(11, [3, 1], [4])];
-    expect(blockHighlightIds(links, 10, () => true, 3)).toEqual([1, 2, 3]);
-    expect(blockHighlightIds(links, 10, () => true, 8)).toEqual([1, 2, 3, 4]);
+    expect(blockHighlightIds(links, 10, all, none, 3))
+      .toEqual({ drawn: [1, 2, 3], deferred: [] });
+    expect(blockHighlightIds(links, 10, only(1, 3), all, 8))
+      .toEqual({ drawn: [1, 3], deferred: [2, 4] });
   });
 
   it('reads only the links stamped since the last block', () => {
     const links = [link(9, [1], [2]), link(10, [3], [4])];
-    expect(blockHighlightIds(links, 10, () => true, 8)).toEqual([3, 4]);
+    expect(blockHighlightIds(links, 10, only(3), all, 8))
+      .toEqual({ drawn: [3], deferred: [4] });
   });
 });
 

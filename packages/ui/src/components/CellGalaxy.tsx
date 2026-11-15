@@ -2721,23 +2721,29 @@ function CellGalaxy({
         // state read as writes. "Touched" is asked of what is DRAWN — the same
         // id → slot lookup and draw count the flash upload writes through —
         // so a staged resident flashes and an off-stage record takes no place
-        // of the cap (`blockHighlightIds`).
+        // of the cap; an endpoint with a record and no slot yet is stamped as
+        // deferred, because the delta that stages it may still be on the wire
+        // (`blockHighlightIds`).
         const drawnSlotOf = cellSlotStateRef.current.slotOf;
         const drawnCount = drawCountRef.current;
         const flashAtS = blockTriggerSceneS + BLOCK_HIGHLIGHT_DELAY_S;
-        for (const cellId of blockHighlightIds(
+        const highlights = blockHighlightIds(
           cellsCache.pulseLinks,
           prevPulseAtMs,
           (id) => {
             const slot = drawnSlotOf.get(id);
             return slot !== undefined && slot >= 0 && slot < drawnCount;
           },
+          (id) => resolveStagedCell(cellsCache, id) !== undefined,
           MAX_BLOCK_HIGHLIGHTS,
-        )) {
-          const prev = cellFlashRef.current.get(cellId) ?? -1e9;
-          if (flashAtS > prev) {
-            cellFlashRef.current.set(cellId, flashAtS);
-            markCellFlashDirty(cellId, flashDirtyRef, flashDirtyIdsRef);
+        );
+        for (const ids of [highlights.drawn, highlights.deferred]) {
+          for (const cellId of ids) {
+            const prev = cellFlashRef.current.get(cellId) ?? -1e9;
+            if (flashAtS > prev) {
+              cellFlashRef.current.set(cellId, flashAtS);
+              markCellFlashDirty(cellId, flashDirtyRef, flashDirtyIdsRef);
+            }
           }
         }
       }

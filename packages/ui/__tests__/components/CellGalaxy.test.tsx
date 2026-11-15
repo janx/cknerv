@@ -25,6 +25,10 @@ import {
   writeCellExitStampSlots,
 } from '../../src/components/CellGalaxy';
 import {
+  collectCellFlashCandidates,
+  writeDirtyCellFlashSlots,
+} from '../../src/components/cellFlash';
+import {
   slotRangesUploadCost,
   slotUploadPolicy,
 } from '../../src/nerve/fabricSlots';
@@ -270,7 +274,15 @@ describe('CellGalaxy', () => {
     expect(flash).toContain(
       'return slot !== undefined && slot >= 0 && slot < drawnCount;',
     );
+    // An endpoint with a record in either home and no slot yet is stamped as
+    // deferred: the stream may still be carrying the delta that stages it.
+    expect(flash).toContain(
+      '(id) => resolveStagedCell(cellsCache, id) !== undefined,',
+    );
     expect(flash).toContain('MAX_BLOCK_HIGHLIGHTS,');
+    expect(flash).toContain(
+      'for (const ids of [highlights.drawn, highlights.deferred]) {',
+    );
     expect(flash).not.toContain('cellsCache.cells');
   });
 
@@ -728,6 +740,49 @@ describe('writeFlashSlots', () => {
 });
 
 describe('writeCellBuffers', () => {
+  it('draws a flash stamped before the Cell held a slot, on the frame it takes one', () => {
+    // A block's write flash can name a Cell the stage has not drawn yet — its
+    // staging delta is still on the wire when the pulse frame runs. The entry
+    // sits in `flashMap`; the exact-id writer has no slot to put it in and
+    // consumes it without a write; and the frame the Cell takes a slot, the
+    // slot sync names that slot and this writer reads the entry into it, where
+    // the candidate pass admits the still-pending window.
+    const stage = [mkCell(1), mkCell(2)];
+    const slots = createCellSlotState();
+    syncCellSlots(slots, stage);
+    const n = 4;
+    const t = {
+      posArr: new Float32Array(n * 3),
+      colorArr: new Float32Array(n * 3),
+      recordAtArr: new Float32Array(n * 2),
+      stageAtArr: new Float32Array(n * 2),
+      flashArr: new Float32Array(n).fill(-1e9),
+      sizeArr: new Float32Array(n),
+      memoryIdentityArr: new Float32Array(n * 4),
+      memorySeedArr: new Float32Array(n),
+    };
+    writeCellBuffers(stage, stage.length, (ms: number) => ms / 1000, new Map(), t);
+
+    const flashMap = new Map<number, number>([[9, 12]]);
+    expect(writeDirtyCellFlashSlots(
+      new Set([9]), slots.slotOf, stage.length, flashMap, t.flashArr,
+    )).toEqual([]);
+
+    const sync = syncCellSlots(slots, [...stage, mkCell(9)]);
+    const slot = slots.slotOf.get(9)!;
+    expect(sync.ranges.some(({ start, count }) => (
+      slot >= start && slot < start + count
+    ))).toBe(true);
+    writeCellBuffers(
+      sync.cells, sync.count, (ms: number) => ms / 1000, flashMap, t,
+      undefined, sync.ranges,
+    );
+    expect(t.flashArr[slot]).toBe(12);
+    const candidates = new Set<number>();
+    collectCellFlashCandidates(sync.ranges, t.flashArr, sync.count, 10, 0.5, candidates);
+    expect(candidates.has(slot)).toBe(true);
+  });
+
   it('reports the slots whose pick inputs changed, and fills the presence lane', () => {
     const cells = [mkCell(10), mkCell(20), mkCell(30)];
     cells[1].capacity = 900e8;
