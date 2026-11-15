@@ -5678,9 +5678,12 @@ describe('the hand-cut face', () => {
 // It stops at the package boundary for the same reason the Chinese sweep does:
 // `packages/ui` ships the woff2 and registers every `@font-face`, and a
 // guarantee about coverage is that package's to make. `ui-app/src/Jukebox.tsx`
-// renders `∞` and `♥`, which no face here carries, in a family string it
-// re-typed rather than imported — the same defect, out of this file's
-// jurisdiction, and unfixed. And `ui-app/index.html`'s pre-boot shell draws a
+// was the case in point: it wrote `∞` and `♥`, which no face here carries, in
+// a family string it re-typed rather than imported. It reads `HUD_FONTS.mono`
+// now, so its `↗` resolves from the symbol face like every other site's; the
+// `∞` after its two loop modes is a drawn mark; and `♥` is a track's artist
+// string — content, not copy — that reaches only a link's accessible name and
+// is drawn by no HUD face. And `ui-app/index.html`'s pre-boot shell draws a
 // `◇` in `ui-monospace` deliberately: it paints before any `@font-face`
 // exists, so there is no face for it to be wrong about.
 //

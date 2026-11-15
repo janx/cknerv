@@ -5,7 +5,7 @@ import {
   useState,
   type CSSProperties,
 } from 'react';
-import { HUD_COLORS, HUD_MOTION, rgba } from '@cknerv/ui';
+import { HUD_COLORS, HUD_FONTS, HUD_MOTION, HUD_TYPE, rgba } from '@cknerv/ui';
 import {
   createSoundCloudWidget,
   SOUNDCLOUD_EVENTS,
@@ -76,15 +76,19 @@ export const JUKEBOX_TRACKS = [
 export type JukeboxTrackId = (typeof JUKEBOX_TRACKS)[number]['id'];
 
 export const DEFAULT_JUKEBOX_TRACK_ID: JukeboxTrackId = 'michelle-vocal';
+/** Both modes play indefinitely, which each button says twice: in words, as
+ *  its accessible name (`selectorLabel`), and as the drawn `LoopMark` after its
+ *  label. The label is the word alone — the `∞` it used to end in is in no
+ *  face the HUD ships. */
 export const JUKEBOX_PLAYBACK_MODES = [
   {
     id: 'single',
-    label: 'SINGLE ∞',
+    label: 'SINGLE',
     selectorLabel: 'Repeat selected track indefinitely',
   },
   {
     id: 'random',
-    label: 'RANDOM ∞',
+    label: 'RANDOM',
     selectorLabel: 'Play tracks randomly indefinitely',
   },
 ] as const;
@@ -117,7 +121,11 @@ const CYAN = `var(--hud-cyanWire, ${HUD_COLORS.cyanWire})`;
 const ORANGE = `var(--hud-orange, ${HUD_COLORS.orange})`;
 const INK = `var(--hud-ink, ${HUD_COLORS.ink})`;
 const DIM = `var(--hud-dim, ${HUD_COLORS.dim})`;
-const MONO = "'Share Tech Mono', ui-monospace, monospace";
+// The voice is `HUD_FONTS.mono` and every size a `HUD_TYPE` rung, read at each
+// site. The module used to re-type the stack as `'Share Tech Mono',
+// ui-monospace, monospace` — the same face minus the symbol face the HUD
+// stacks put behind it, so its `↗` came out of whatever monospace the reader's
+// machine had — and to spell its rungs (7.5, 8.5, 14) as numbers.
 
 const JUKEBOX_STYLE_ID = 'cknerv-jukebox-style';
 
@@ -201,7 +209,7 @@ const floatingStyle: CSSProperties = {
   justifyContent: 'flex-end',
   gap: 12,
   pointerEvents: 'auto',
-  fontFamily: MONO,
+  fontFamily: HUD_FONTS.mono,
 };
 
 const panelStyle: CSSProperties = {
@@ -381,6 +389,39 @@ function JukeboxGlyph({ pulseKey }: { pulseKey: number }) {
         })}
       </span>
     </span>
+  );
+}
+
+/** "Indefinitely": the lemniscate after each playback mode's label. Drawn
+ *  rather than typed — `∞` is in no face the HUD ships, so as a character it
+ *  came out of whatever monospace the reader's machine had — in the idiom of
+ *  the HUD's own drawn marks (`DragAxisMark`, `primitives.tsx`): an inline SVG
+ *  stroked in `currentColor`, so it wears the button's ink (orange selected,
+ *  dim otherwise). Sized in `em`, so it follows the label's rung rather than a
+ *  pixel count of its own. `aria-hidden`: the button's accessible name already
+ *  says "indefinitely" in words, so the mark is never the sole carrier. */
+function LoopMark() {
+  return (
+    <svg
+      aria-hidden="true"
+      data-loop-mark
+      viewBox="0 0 12 6"
+      fill="none"
+      style={{
+        display: 'inline-block',
+        width: '1em',
+        height: '0.5em',
+        verticalAlign: 'middle',
+      }}
+    >
+      <path
+        d="M6 3C7.1 1.5 8.2 0.75 9.4 0.75C10.5 0.75 11.25 1.8 11.25 3C11.25 4.2 10.5 5.25 9.4 5.25C8.2 5.25 7.1 4.5 6 3C4.9 1.5 3.8 0.75 2.6 0.75C1.5 0.75 0.75 1.8 0.75 3C0.75 4.2 1.5 5.25 2.6 5.25C3.8 5.25 4.9 4.5 6 3Z"
+        stroke="currentColor"
+        strokeWidth={1.1}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
   );
 }
 
@@ -715,7 +756,7 @@ export default function Jukebox({ blockPulseAtMs }: JukeboxProps) {
               + `inset 0 0 16px ${rgba(HUD_COLORS.cyanWire, 0.05)}, `
               + `0 0 20px 9px ${rgba(HUD_COLORS.stageGround, 0.6)}`,
             color: CYAN,
-            font: `400 8.5px/1 ${MONO}`,
+            font: `400 ${HUD_TYPE.tech}px/1 ${HUD_FONTS.mono}`,
             letterSpacing: 1.05,
             cursor: 'pointer',
           }}
@@ -731,8 +772,8 @@ export default function Jukebox({ blockPulseAtMs }: JukeboxProps) {
               padding: '0 4px',
               background: HUD_COLORS.stageGround,
               color: DIM,
-              // The HUD's 7.5px legibility floor; below it the code is mush.
-              fontSize: 7.5,
+              // The HUD's legibility floor; below it the code is mush.
+              fontSize: HUD_TYPE.micro,
               letterSpacing: 1,
             }}
           >
@@ -770,8 +811,8 @@ export default function Jukebox({ blockPulseAtMs }: JukeboxProps) {
               alignItems: 'center',
               minHeight: 22,
               padding: '0 2px 5px',
-              fontFamily: MONO,
-              fontSize: 8.5,
+              fontFamily: HUD_FONTS.mono,
+              fontSize: HUD_TYPE.tech,
               letterSpacing: 1.05,
               color: DIM,
             }}
@@ -819,7 +860,7 @@ export default function Jukebox({ blockPulseAtMs }: JukeboxProps) {
                 border: `1px solid ${rgba(HUD_COLORS.cyanWire, 0.16)}`,
                 background: rgba(HUD_COLORS.ground, 0.3),
                 color: DIM,
-                font: `400 14px/16px ${MONO}`,
+                font: `400 ${HUD_TYPE.emphasis}px/16px ${HUD_FONTS.mono}`,
                 cursor: 'pointer',
               }}
             >
@@ -865,12 +906,12 @@ export default function Jukebox({ blockPulseAtMs }: JukeboxProps) {
                       ? `inset 0 0 15px ${rgba(HUD_COLORS.orange, 0.04)}`
                       : 'none',
                     color: selected ? ORANGE : DIM,
-                    font: `400 8.5px/15px ${MONO}`,
+                    font: `400 ${HUD_TYPE.tech}px/15px ${HUD_FONTS.mono}`,
                     letterSpacing: 1,
                     cursor: 'pointer',
                   }}
                 >
-                  {mode.label}
+                  {mode.label}{' '}<LoopMark />
                 </button>
               );
             })}
@@ -918,7 +959,7 @@ export default function Jukebox({ blockPulseAtMs }: JukeboxProps) {
                       ? `inset 0 0 15px ${rgba(HUD_COLORS.cyanWire, 0.04)}`
                       : 'none',
                     color: selected ? CYAN : DIM,
-                    font: `400 8.5px/15px ${MONO}`,
+                    font: `400 ${HUD_TYPE.tech}px/15px ${HUD_FONTS.mono}`,
                     letterSpacing: .9,
                     textAlign: 'left',
                     cursor: 'pointer',

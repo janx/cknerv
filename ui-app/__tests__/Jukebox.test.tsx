@@ -6,6 +6,7 @@ import {
   screen,
 } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { HUD_FONTS, HUD_TYPE } from '@cknerv/ui';
 import Jukebox, {
   DEFAULT_JUKEBOX_PLAYBACK_MODE,
   DEFAULT_JUKEBOX_TRACK_ID,
@@ -630,6 +631,88 @@ describe('Jukebox', () => {
 
     rerender(<Jukebox blockPulseAtMs={2_000} />);
     expect(container.querySelector('.cknerv-jukebox-bars')).not.toBe(bars);
+  });
+
+  it('speaks in the HUD mono voice, on the HUD ladder, closed and open', () => {
+    // Read off the rendered styles, against the tokens: the stack the way the
+    // browser serialises `HUD_FONTS.mono`, and the rung each site names.
+    const probe = document.createElement('div');
+    probe.style.fontFamily = HUD_FONTS.mono;
+    const mono = probe.style.fontFamily;
+    const rungs = new Set(Object.values(HUD_TYPE).map((size) => `${size}px`));
+
+    const { container } = render(<Jukebox />);
+    const floating = container.querySelector('[data-jukebox]') as HTMLElement;
+    const opener = screen.getByRole('button', { name: OPEN_LABEL });
+    const code = opener.querySelector('.cknerv-jukebox-code') as HTMLElement;
+    expect(floating.style.fontFamily).toBe(mono);
+    expect(opener.style.fontFamily).toBe(mono);
+    expect(opener.style.fontSize).toBe(`${HUD_TYPE.tech}px`);
+    expect(code.style.fontSize).toBe(`${HUD_TYPE.micro}px`);
+
+    const closedSizes = [...container.querySelectorAll<HTMLElement>('*')]
+      .map((element) => element.style.fontSize)
+      .filter((size) => size !== '');
+
+    fireEvent.click(opener);
+    const panel = screen.getByRole('dialog', { name: 'SoundCloud Jukebox' });
+    const header = panel.firstElementChild as HTMLElement;
+    const close = screen.getByRole('button', { name: 'Close Jukebox player' });
+    expect(header.style.fontFamily).toBe(mono);
+    expect(header.style.fontSize).toBe(`${HUD_TYPE.tech}px`);
+    expect(close.style.fontFamily).toBe(mono);
+    expect(close.style.fontSize).toBe(`${HUD_TYPE.emphasis}px`);
+    for (const control of [
+      ...JUKEBOX_PLAYBACK_MODES.map((mode) => mode.selectorLabel),
+      ...JUKEBOX_TRACKS.map((track) => track.selectorLabel),
+    ]) {
+      const button = screen.getByRole('button', { name: control });
+      expect(button.style.fontFamily).toBe(mono);
+      expect(button.style.fontSize).toBe(`${HUD_TYPE.tech}px`);
+    }
+
+    // And nothing anywhere in the module, closed or open, names a face other
+    // than the voice or a size between the rungs.
+    const elements = [...container.querySelectorAll<HTMLElement>('*')];
+    const sizes = [
+      ...closedSizes,
+      ...elements.map((element) => element.style.fontSize).filter((size) => size !== ''),
+    ];
+    expect(sizes.length).toBeGreaterThanOrEqual(8);
+    expect(sizes.filter((size) => !rungs.has(size))).toEqual([]);
+    expect(elements
+      .map((element) => element.style.fontFamily)
+      .filter((family) => family !== '' && family !== mono)).toEqual([]);
+  });
+
+  it('names both loop modes in words, and draws the mark it used to type', () => {
+    render(<Jukebox />);
+    fireEvent.click(screen.getByRole('button', { name: OPEN_LABEL }));
+
+    // The accessible names, in plain words — they carry "indefinitely", so the
+    // drawn mark never has to.
+    expect(JUKEBOX_PLAYBACK_MODES.map((mode) => mode.selectorLabel)).toEqual([
+      'Repeat selected track indefinitely',
+      'Play tracks randomly indefinitely',
+    ]);
+    for (const mode of JUKEBOX_PLAYBACK_MODES) {
+      const button = screen.getByRole('button', { name: mode.selectorLabel });
+      expect(button.getAttribute('data-jukebox-mode')).toBe(mode.id);
+
+      // The word, and no character a HUD face cannot draw: `∞` is in none.
+      expect(button.textContent?.trim()).toBe(mode.label);
+      expect(button.textContent).toMatch(/^[\x20-\x7e]*$/);
+
+      // The mark: drawn, in the button's ink, at the label's size, silent.
+      const marks = button.querySelectorAll('svg[data-loop-mark]');
+      expect(marks).toHaveLength(1);
+      const mark = marks[0] as SVGSVGElement;
+      expect(mark.getAttribute('aria-hidden')).toBe('true');
+      expect(mark.querySelector('path')?.getAttribute('stroke')).toBe('currentColor');
+      expect(mark.style.width).toMatch(/^[\d.]+em$/);
+      expect(mark.style.height).toMatch(/^[\d.]+em$/);
+    }
+    expect(JUKEBOX_PLAYBACK_MODES.map((mode) => mode.label)).toEqual(['SINGLE', 'RANDOM']);
   });
 
   it('keeps Jukebox interactions inside the floating control', () => {
