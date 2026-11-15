@@ -19,6 +19,7 @@ import {
   createFabricLandingQueue,
   drainFabricLandingQueue,
   enqueueFabricLanding,
+  FABRIC_RECONCILE_SCAN_CHUNK,
   fabricLandingBudgetMs,
 } from '../../src/nerve/fabricLandingQueue';
 import { resetFabricStats, snapshotFabricStats } from '../../src/nerve/fabricStats';
@@ -248,10 +249,41 @@ function oneShot(handles: NeuralFabricHandles, block: number): void {
   handles.setFabric(selection, cells, 100 + block);
 }
 
+/** The budget a 60 Hz frame gives the drain. */
+const SLICE_BUDGET_MS = fabricLandingBudgetMs(16.7);
+
+/** What one read of the drain's clock costs. The test owns the clock: a drain
+ *  handed `performance.now()` spends its budget only if the machine is slow
+ *  enough, and a fast one walks the whole reconcile inside one frame. */
+const CLOCK_QUANTUM_MS = 1;
+
+/** A clock that advances one quantum per read and never otherwise, so where
+ *  the budget cuts the drain is the same on every machine. */
+function steppedClock(quantumMs: number): () => number {
+  let now = 0;
+  return () => {
+    const read = now;
+    now += quantumMs;
+    return read;
+  };
+}
+
+/** Frames the drain takes over one whole reconcile of `edges` edges, derived
+ *  from the drain's own accounting. A frame issues its first step without
+ *  reading the clock and reads it once before each later step, so on the
+ *  stepped clock it issues ⌈budget / quantum⌉ steps and the next read finds
+ *  the budget spent. A whole item is one open, ⌈edges / scan chunk⌉ scan steps
+ *  (one at least: the step that finds the end) and one commit. */
+function expectedSlicedFrames(edges: number): number {
+  const stepsPerFrame = Math.ceil(SLICE_BUDGET_MS / CLOCK_QUANTUM_MS);
+  const scanSteps = Math.max(1, Math.ceil(edges / FABRIC_RECONCILE_SCAN_CHUNK));
+  return Math.ceil((1 + scanSteps + 1) / stepsPerFrame);
+}
+
 /** The same landing through the drain, with the budget a 60 Hz frame gives it
  *  — so the scan is cut wherever the budget falls, not at a tidy boundary.
- *  Returns what each simulated frame spent on it. */
-function sliced(handles: NeuralFabricHandles, block: number): number[] {
+ *  Returns how many simulated frames the drain took. */
+function sliced(handles: NeuralFabricHandles, block: number): number {
   const { cells, selection } = fabricStageChain()[block];
   const queue = createFabricLandingQueue();
   enqueueFabricLanding(queue, {
@@ -260,19 +292,19 @@ function sliced(handles: NeuralFabricHandles, block: number): number[] {
     passiveGraph: selection,
     delta: null,
   });
-  const frameMs: number[] = [];
-  while (queue.items.length > 0 && frameMs.length < 400) {
-    const startedAt = performance.now();
+  const nowMs = steppedClock(CLOCK_QUANTUM_MS);
+  let frames = 0;
+  while (queue.items.length > 0 && frames < 400) {
     drainFabricLandingQueue(queue, {
       handles,
-      budgetMs: fabricLandingBudgetMs(16.7),
+      budgetMs: SLICE_BUDGET_MS,
       nowSec: 100 + block,
-      nowMs: () => performance.now(),
+      nowMs,
     });
-    frameMs.push(performance.now() - startedAt);
+    frames += 1;
   }
   if (queue.items.length > 0) throw new Error('the drain never finished');
-  return frameMs;
+  return frames;
 }
 
 beforeEach(() => resetSlotWrites());
@@ -293,11 +325,17 @@ describe('a whole reconcile over the 12,000-Cell stage', () => {
   it('lands the same fabric when the drain slices it across frames', () => {
     const frames: number[] = [];
     const cut = applyChain((handles, block) => {
-      frames.push(sliced(handles, block).length);
+      frames.push(sliced(handles, block));
     });
-    // Not one pass pretending to be many: the chained applies each took the
-    // drain several frames.
-    expect(Math.max(...frames.slice(1))).toBeGreaterThanOrEqual(2);
+    // Not one pass pretending to be many: every apply took the drain exactly
+    // the frames its edge count, the scan chunk, the budget and the clock
+    // quantum say — and that is more than one.
+    const expected = Array.from(
+      { length: APPLIES },
+      (_, block) => expectedSlicedFrames(fabricStageChain()[block].selection.edges.length),
+    );
+    expect(Math.min(...expected)).toBeGreaterThan(1);
+    expect(frames).toEqual(expected);
     // Against the one-shot in THIS process first — that is the claim, and a
     // failure here is about the slicing. The committed record below is the
     // second, weaker guard: if both sides move together it is the fixture or
