@@ -18,7 +18,9 @@
 
 import { act, cleanup, render } from '@testing-library/react';
 import { useState } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi,
+} from 'vitest';
 
 // A partial mock: leva's real `<Leva>` still draws, so the DOM assertions
 // below are about the real panel — only `useControls` is wrapped, and it is
@@ -58,8 +60,65 @@ function Armed() {
 
 const controls = useControls as unknown as ReturnType<typeof vi.fn>;
 
+// No test leaves a timer armed. Every `window.setTimeout` armed while this
+// file runs is recorded until it fires or is cleared, and a test that has
+// cleaned up must leave none. A timer still armed when the file ends can fire
+// after vitest has torn jsdom down, and one that calls into React (leva's
+// does, see `letOpenPanelSettle`) then throws `window is not defined`: an
+// uncaught error that fails the run with every test green. Whether it fires
+// before the worker exits depends on how busy the machine is; whether it is
+// still armed does not.
+const armed = new Map<unknown, string>();
+let realSetTimeout: typeof window.setTimeout;
+let realClearTimeout: typeof window.clearTimeout;
+
+beforeAll(() => {
+  realSetTimeout = window.setTimeout;
+  realClearTimeout = window.clearTimeout;
+  window.setTimeout = ((
+    handler: (...args: unknown[]) => void,
+    delay?: number,
+    ...args: unknown[]
+  ) => {
+    const site = (new Error().stack?.split('\n')[2] ?? '').trim()
+      .replace(/^at .*node_modules\//, '');
+    const id = realSetTimeout(() => { armed.delete(id); handler(...args); }, delay);
+    armed.set(id, `${delay ?? 0} ms from ${site}`);
+    return id;
+  }) as typeof window.setTimeout;
+  window.clearTimeout = ((id?: number) => {
+    armed.delete(id);
+    realClearTimeout(id);
+  }) as typeof window.clearTimeout;
+});
+afterAll(() => {
+  window.setTimeout = realSetTimeout;
+  window.clearTimeout = realClearTimeout;
+});
+
 beforeEach(() => { resetTweaksPanelForTest(); controls.mockClear(); });
-afterEach(() => { cleanup(); resetTweaksPanelForTest(); });
+afterEach(() => {
+  cleanup();
+  resetTweaksPanelForTest();
+  const left = [...armed.values()];
+  armed.clear();
+  expect(left, 'timers still armed once the test has cleaned up').toEqual([]);
+});
+
+/**
+ * leva's title bar carries a filter field whose mount effect passes '' through
+ * `debounce(setFilter, 250)`: a 250 ms `window.setTimeout` that unmounting
+ * does not clear, and whose callback is a state setter on the panel's root.
+ * A test that opens the panel lets that timer run out here, inside `act`,
+ * while the page is still alive. The wait is armed after leva's with the same
+ * delay, so it cannot resolve before leva's has fired.
+ */
+const LEVA_FILTER_DEBOUNCE_MS = 250;
+async function letOpenPanelSettle() {
+  await act(() => new Promise<void>((resolve) => {
+    setTimeout(resolve, LEVA_FILTER_DEBOUNCE_MS);
+  }));
+}
 
 describe('the dev panel is armed by the backtick', () => {
   it('starts disarmed on an ordinary page', () => {
@@ -108,17 +167,18 @@ describe('the leva root is claimed whether or not the panel is open', () => {
     expect(document.querySelector('[class*="leva"]')).toBeNull();
   });
 
-  it('draws the panel when the store says it is open', () => {
+  it('draws the panel when the store says it is open', async () => {
     // The panel reads ONE state, and it is not its own: App has to know when
     // the visitor asked, so that it can mount the bridge in the same gesture.
     render(<Tweaks />);
     act(() => { toggleTweaksPanel(); });
     expect(document.querySelector('[class*="leva"]')).not.toBeNull();
+    await letOpenPanelSettle();
   });
 });
 
 describe('the panel is not App\'s to re-render', () => {
-  it('holds its render while its parent re-renders around it', () => {
+  it('holds its render while its parent re-renders around it', async () => {
     // `Tweaks` is App's first child and takes no props, so unmemoized it
     // re-ran — and re-registered its control with leva — on every App render:
     // once a block, plus every mempool tick, health poll and peers poll.
@@ -141,5 +201,6 @@ describe('the panel is not App\'s to re-render', () => {
     // change what it draws.
     act(() => { toggleTweaksPanel(); });
     expect(controls.mock.calls.length).toBeGreaterThan(atRest);
+    await letOpenPanelSettle();
   });
 });
