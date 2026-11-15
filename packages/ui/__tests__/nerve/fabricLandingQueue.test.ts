@@ -27,8 +27,11 @@ import {
 import {
   FRAME_BUDGET_BRIDGE_STEP,
   FRAME_BUDGET_FABRIC_DRAIN,
+  FRAME_BUDGET_PANEL_SOLVE,
   FRAME_BUDGET_PLAN_SLICE,
   FRAME_HEAVY_BUDGET_MS,
+  MAX_PENDING_RESERVATION_MS,
+  announceFrameBudgetWork,
   beginFrameBudget,
   frameBudgetRemainingMs,
   mayStartFrameWork,
@@ -268,15 +271,24 @@ describe('the fabric landing queue', () => {
     const h = makeHandles();
     queue.deltaStreak = 9;
     enqueueFabricLanding(queue, reconcileItem(4, 2));
-    const report = drainAll(queue, h);
-    expect(report.reconciled).toBe(1);
-    // Open the scratch, classify the selection against the persistent slots,
-    // then the one pass that decides deaths and admits births.
+    // Open the scratch and classify the selection against the persistent
+    // slots — and stop there, even with budget to spare: the step that
+    // finishes the scan ends its drain, so the commit never runs on whatever
+    // this drain promised the frame.
+    const scanned = drainAll(queue, h);
+    expect(scanned.reconciled).toBe(0);
     expect(h.calls).toEqual([
       { kind: 'begin', edges: 2, now: 100 },
       { kind: 'scan', from: 0, to: 2 },
-      { kind: 'commit', scanned: 2 },
     ]);
+    expect(queue.phase).toBe('commit');
+    expect(queue.landedVersion).toBe(-1);
+    // The one pass that decides deaths and admits births opens a drain of
+    // its own.
+    const committed = drainAll(queue, h);
+    expect(committed.reconciled).toBe(1);
+    expect(committed.steps).toBe(1);
+    expect(h.calls[2]).toEqual({ kind: 'commit', scanned: 2 });
     expect(queue.deltaStreak).toBe(0);
     expect(queue.landedVersion).toBe(4);
     expect(queue.reconcile).toBeNull();
@@ -564,7 +576,7 @@ describe('the whole reconcile, sliced', () => {
     expect(h.calls).toHaveLength(after);
   });
 
-  it('asks the frame for a whole heavy budget while a reconcile is at the head', () => {
+  it('asks the frame for a whole heavy budget for the open and the commit only', () => {
     const queue = createFabricLandingQueue();
     // Nothing pending: there is nothing to ask for.
     expect(fabricLandingEstimateMs(queue, 2.5)).toBe(2.5);
@@ -572,45 +584,98 @@ describe('the whole reconcile, sliced', () => {
     // A delta item is a chunked walk whose last cost predicts its next.
     expect(fabricLandingEstimateMs(queue, 2.5)).toBe(2.5);
     const whole = createFabricLandingQueue();
+    const h = stageHandles();
     enqueueFabricLanding(whole, reconcileItem(1, STAGE_EDGES));
+    // `open`: the cohort flush is of unknown size — the heavy budget.
+    expect(whole.phase).toBe('open');
     expect(fabricLandingEstimateMs(whole, 2.5)).toBe(FRAME_HEAVY_BUDGET_MS);
     // A drain that measured more than a frame keeps its own measurement.
     expect(fabricLandingEstimateMs(whole, 40)).toBe(40);
     expect(fabricLandingEstimateMs(whole, Number.NaN)).toBe(FRAME_HEAVY_BUDGET_MS);
+    // `scan`: a chunked walk cut by the drain's own budget — its last cost.
+    drainFabricLandingQueue(whole, {
+      handles: h.handles,
+      budgetMs: fabricLandingBudgetMs(16.7),
+      nowSec: 100,
+      nowMs: h.nowMs,
+    });
+    expect(whole.phase).toBe('scan');
+    expect(fabricLandingEstimateMs(whole, 2.5)).toBe(2.5);
+    expect(fabricLandingEstimateMs(whole, Number.NaN)).toBe(0);
+    // `commit`: the atomic pass — the heavy budget again.
+    while (whole.phase === 'scan') {
+      drainFabricLandingQueue(whole, {
+        handles: h.handles,
+        budgetMs: fabricLandingBudgetMs(16.7),
+        nowSec: 100,
+        nowMs: h.nowMs,
+      });
+    }
+    expect(whole.phase).toBe('commit');
+    expect(whole.items).toHaveLength(1);
+    expect(fabricLandingEstimateMs(whole, 2.5)).toBe(FRAME_HEAVY_BUDGET_MS);
+    expect(fabricLandingEstimateMs(whole, 40)).toBe(40);
   });
 });
 
 describe('the whole reconcile against the frame ledger', () => {
   beforeEach(() => resetFrameBudget());
 
+  /** What the drain did on one frame it asked on. */
+  interface DrainFrame {
+    /** The handle calls it issued, in order; empty when the ledger held it. */
+    calls: Call['kind'][];
+    /** What it promised the ledger. */
+    estimateMs: number;
+    /** It was admitted by the three-frame starvation escape. */
+    forced: boolean;
+    /** What it spent beyond its promise. */
+    overshootMs: number;
+  }
+
   /** The owner's frame, in the order its consumers ask in: the drain on the
    *  raw priority −1 callback, then the bridge step from the child layer, then
    *  the live-plan slice last. Lane L2's simulation, driven by the REAL queue
-   *  instead of a list of step costs. */
-  function runFrames(queue: ReturnType<typeof createFabricLandingQueue>, h: ReturnType<typeof makeHandles>) {
+   *  instead of a list of step costs. `competingMs` is a reservation another
+   *  consumer holds on every frame — the shape of a pending panel solve. */
+  function runFrames(
+    queue: ReturnType<typeof createFabricLandingQueue>,
+    h: ReturnType<typeof makeHandles>,
+    competingMs = 0,
+  ) {
     const heavyMs: number[] = [];
+    const drains: DrainFrame[] = [];
     let drainLast = 3;
+    if (competingMs > 0) announceFrameBudgetWork(FRAME_BUDGET_PANEL_SOLVE, competingMs);
     for (let frame = 1; frame <= 600; frame += 1) {
       beginFrameBudget(frame);
-      if (
-        queue.items.length > 0
-        && mayStartFrameWork(
-          FRAME_BUDGET_FABRIC_DRAIN,
-          fabricLandingEstimateMs(queue, drainLast),
-        )
-      ) {
-        const startedAt = h.nowMs();
-        drainFabricLandingQueue(queue, {
-          handles: h.handles,
-          budgetMs: Math.min(
-            fabricLandingBudgetMs(16.7),
-            frameBudgetRemainingMs(FRAME_BUDGET_FABRIC_DRAIN),
-          ),
-          nowSec: 100,
-          nowMs: h.nowMs,
+      if (queue.items.length > 0) {
+        const estimateMs = fabricLandingEstimateMs(queue, drainLast);
+        const forcedBefore = snapshotFrameBudget().forcedByStarvation;
+        const callsBefore = h.calls.length;
+        const admitted = mayStartFrameWork(FRAME_BUDGET_FABRIC_DRAIN, estimateMs);
+        const forced = snapshotFrameBudget().forcedByStarvation > forcedBefore;
+        const overshootBefore = snapshotFrameBudget().estimateOvershootMs;
+        if (admitted) {
+          const startedAt = h.nowMs();
+          drainFabricLandingQueue(queue, {
+            handles: h.handles,
+            budgetMs: Math.min(
+              fabricLandingBudgetMs(16.7),
+              frameBudgetRemainingMs(FRAME_BUDGET_FABRIC_DRAIN),
+            ),
+            nowSec: 100,
+            nowMs: h.nowMs,
+          });
+          drainLast = h.nowMs() - startedAt;
+          spendFrameBudget(FRAME_BUDGET_FABRIC_DRAIN, drainLast);
+        }
+        drains.push({
+          calls: h.calls.slice(callsBefore).map((c) => c.kind),
+          estimateMs,
+          forced,
+          overshootMs: snapshotFrameBudget().estimateOvershootMs - overshootBefore,
         });
-        drainLast = h.nowMs() - startedAt;
-        spendFrameBudget(FRAME_BUDGET_FABRIC_DRAIN, drainLast);
       }
       if (mayStartFrameWork(FRAME_BUDGET_BRIDGE_STEP, 2.1)) {
         spendFrameBudget(FRAME_BUDGET_BRIDGE_STEP, 2.1);
@@ -621,20 +686,85 @@ describe('the whole reconcile against the frame ledger', () => {
       heavyMs.push(snapshotFrameBudget().totalSpentMs);
       if (queue.items.length === 0) break;
     }
-    return { heavyMs, window: snapshotFrameBudget().window };
+    const ran = drains.filter((d) => d.calls.length > 0);
+    return {
+      heavyMs,
+      ran,
+      opened: ran.filter((d) => d.calls.includes('begin')),
+      scanOnly: ran.filter((d) => d.calls.every((kind) => kind === 'scan')),
+      committed: ran.filter((d) => d.calls.includes('commit')),
+      window: snapshotFrameBudget().window,
+    };
   }
 
-  it('never carries a frame past the heavy budget, and never lies about its cost', () => {
+  /** One full scan step on the stage's costs: the most a slice can overrun
+   *  its budget by, and so the most a scan frame can spend past a promise
+   *  that is the last scan frame's cost. */
+  const STAGE_SCAN_STEP_MS = STAGE_SCAN_MS_PER_EDGE * FABRIC_RECONCILE_SCAN_CHUNK;
+
+  it('never carries a frame past the heavy budget, and never admits an atomic pass on a slice\'s promise', () => {
     const queue = createFabricLandingQueue();
     const h = stageHandles();
     enqueueFabricLanding(queue, reconcileItem(1, STAGE_EDGES));
-    const { heavyMs, window } = runFrames(queue, h);
+    const { heavyMs, ran, opened, scanOnly, committed, window } = runFrames(queue, h);
     expect(queue.items).toHaveLength(0);
     expect(heavyMs.filter((ms) => ms > FRAME_HEAVY_BUDGET_MS)).toEqual([]);
-    // The drain asked for a whole frame and spent less: the ledger records no
-    // overshoot, which is the difference between a bounded grain and a
-    // 25 ms one admitted on a 3 ms promise.
-    expect(window.estimateOvershootMs).toBe(0);
+    // The commit lands in a drain of its own, and that drain, like the open's,
+    // asked for a whole frame and spent less: no overshoot, which is the
+    // difference between a bounded grain and a 25 ms one admitted on a 3 ms
+    // promise.
+    expect(committed.map((d) => d.calls)).toEqual([['commit']]);
+    expect(opened).toHaveLength(1);
+    expect(opened[0].calls[0]).toBe('begin');
+    for (const pass of [...opened, ...committed]) {
+      expect(pass.estimateMs).toBe(FRAME_HEAVY_BUDGET_MS);
+      expect(pass.overshootMs).toBe(0);
+    }
+    // A scan frame promises the last drain's cost, and a slice overruns its
+    // budget by at most the step it was inside — so its promise is short by
+    // less than one step, the same bound every chunked walk here lives by.
+    expect(scanOnly.length).toBeGreaterThan(0);
+    expect(opened.length + scanOnly.length + committed.length).toBe(ran.length);
+    for (const scan of scanOnly) {
+      expect(scan.estimateMs).toBeLessThan(FRAME_HEAVY_BUDGET_MS);
+      expect(scan.overshootMs).toBeLessThan(STAGE_SCAN_STEP_MS);
+    }
     expect(window.forcedByStarvation).toBe(0);
+  });
+
+  // The stage's own scan happens to finish on the step its budget runs out;
+  // half of it finishes with budget to spare, which is the case the drain's
+  // stop at the end of the scan exists for.
+  it.each([
+    ['the stage', STAGE_EDGES],
+    ['half the stage, whose scan ends with budget to spare', STAGE_EDGES / 2],
+  ])('admits the scan beside a competing reservation, and holds back only the atomic passes (%s)', (_stage, edges) => {
+    const queue = createFabricLandingQueue();
+    const h = stageHandles();
+    enqueueFabricLanding(queue, reconcileItem(1, edges));
+    // Half the frame held for another consumer on every frame — the most a
+    // pending reservation may take (D-6). No frame then has the 12 ms an
+    // atomic pass asks for.
+    const { heavyMs, ran, opened, scanOnly, committed } = runFrames(
+      queue,
+      h,
+      MAX_PENDING_RESERVATION_MS,
+    );
+    expect(queue.items).toHaveLength(0);
+    expect(queue.landedVersion).toBe(1);
+    expect(heavyMs.filter((ms) => ms > FRAME_HEAVY_BUDGET_MS)).toEqual([]);
+    // Every frame that only scanned was admitted on its own promise, beside
+    // the reservation — never by the starvation escape.
+    expect(scanOnly.length).toBeGreaterThan(0);
+    expect(scanOnly.filter((d) => d.forced)).toEqual([]);
+    // The commit still lands alone: a drain of its own, on the heavy promise,
+    // and through the escape, since nothing smaller is honest.
+    expect(committed).toEqual([
+      { calls: ['commit'], estimateMs: FRAME_HEAVY_BUDGET_MS, forced: true, overshootMs: 0 },
+    ]);
+    // The open and the commit are the only passes the escape carries — the
+    // live gate's reading: at most two forced admissions per whole reconcile.
+    expect(opened.map((d) => d.forced)).toEqual([true]);
+    expect(ran.filter((d) => d.forced)).toHaveLength(2);
   });
 });

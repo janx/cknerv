@@ -143,13 +143,23 @@ export interface FabricWholeReconcile {
  *
  * Every item in this queue but one is a chunked walk whose last cost predicts
  * its next, and that is what the drain has always asked with. A WHOLE
- * reconcile is a different animal: its atomic pass walks every state the
- * fabric holds and admits everything the selection added, and the last grow
- * chunk's three milliseconds predict nothing about it — which is how a 25 ms
- * frame came to be admitted on a 3 ms promise. Asking for a whole frame's
- * heavy budget instead is the honest estimate: the reconcile lands on a frame
- * nothing else has claimed, or, after three frames held, on one it shares —
- * which is what the starvation escape is for.
+ * reconcile is a different animal in two of its three phases: its atomic pass
+ * walks every state the fabric holds and admits everything the selection
+ * added, its opening flushes a staggered remainder of unknown size, and the
+ * last grow chunk's three milliseconds predict nothing about either — which is
+ * how a 25 ms frame came to be admitted on a 3 ms promise. For `open` and
+ * `commit`, asking for a whole frame's heavy budget is the honest estimate:
+ * the pass lands on a frame nothing else has claimed, or, after three frames
+ * held, on one it shares — which is what the starvation escape is for.
+ *
+ * The `scan` between them is a chunked walk like any other — cut by the
+ * drain's own budget, a fraction of a grow's cost per edge — so it asks with
+ * its last cost. Asking the heavy budget for it too held every scan frame
+ * behind any other consumer's reservation (the live-plan slice, a pending
+ * panel solve) until the escape forced it through. The two promises stay
+ * apart because the drain keeps them apart: the step that finishes the scan
+ * ends its drain, so the commit always starts a drain of its own, admitted on
+ * the heavy promise.
  */
 export function fabricLandingEstimateMs(
   queue: FabricLandingQueue,
@@ -157,6 +167,7 @@ export function fabricLandingEstimateMs(
 ): number {
   const last = Number.isFinite(lastDrainMs) && lastDrainMs > 0 ? lastDrainMs : 0;
   return queue.items[0]?.delta === null
+    && (queue.phase === 'open' || queue.phase === 'commit')
     ? Math.max(last, FRAME_HEAVY_BUDGET_MS)
     : last;
 }
@@ -267,7 +278,8 @@ export function fabricLandingItem(
 /** Where the head item stands.
  *  - `open` — nothing applied yet (kills, or the whole reconcile, come next)
  *  - `scan` — a whole reconcile's classifying walk, at `reconcile.scanned`
- *  - `commit` — that walk is done and its one atomic pass is next
+ *  - `commit` — that walk is done and its one atomic pass is next, as the
+ *    first step of a drain of its own
  *  - `grow` — kills done, grows in progress at `growCursor`
  *  - `prune` — grows done, only the periodic reconcile is left */
 export type FabricLandingPhase = 'open' | 'scan' | 'commit' | 'grow' | 'prune';
@@ -441,8 +453,18 @@ export function drainFabricLandingQueue(
       // A scan over an immutable edge list, cut wherever the budget falls: it
       // writes its findings into the scratch and never into the fabric, so the
       // cut costs nothing but the scratch if the landing is superseded.
-      if (handles.stepSetFabric(reconcile, scanChunk)) queue.phase = 'commit';
+      const scanned = handles.stepSetFabric(reconcile, scanChunk);
       steps += 1;
+      if (scanned) {
+        // The scan is done, and this drain may have been admitted on a scan's
+        // promise — its last cost, not the commit's. So it ends here, and the
+        // commit opens the next drain, which asks the ledger for the heavy
+        // budget it needs (`fabricLandingEstimateMs`). One frame per whole
+        // reconcile is the price of never running the atomic pass on a
+        // promise made for a slice.
+        queue.phase = 'commit';
+        break;
+      }
       continue;
     }
 

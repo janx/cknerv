@@ -279,12 +279,14 @@ function steppedClock(quantumMs: number): () => number {
  *  from the drain's own accounting. A frame issues its first step without
  *  reading the clock and reads it once before each later step, so on the
  *  stepped clock it issues ⌈budget / quantum⌉ steps and the next read finds
- *  the budget spent. A whole item is one open, ⌈edges / scan chunk⌉ scan steps
- *  (one at least: the step that finds the end) and one commit. */
+ *  the budget spent. A whole item is one open and ⌈edges / scan chunk⌉ scan
+ *  steps (one at least: the step that finds the end), packed into such frames
+ *  — the step that finds the end also ends its drain, wherever the budget
+ *  stands — and then one commit, which always takes a drain of its own. */
 function expectedSlicedFrames(edges: number): number {
   const stepsPerFrame = Math.ceil(SLICE_BUDGET_MS / CLOCK_QUANTUM_MS);
   const scanSteps = Math.max(1, Math.ceil(edges / FABRIC_RECONCILE_SCAN_CHUNK));
-  return Math.ceil((1 + scanSteps + 1) / stepsPerFrame);
+  return Math.ceil((1 + scanSteps) / stepsPerFrame) + 1;
 }
 
 /** The same landing through the drain, with the budget a 60 Hz frame gives it
