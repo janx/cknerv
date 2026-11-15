@@ -603,6 +603,170 @@ describe('a whole reconcile under a chained landing', () => {
   }, 300_000);
 });
 
+// A whole reconcile big enough to STAGGER leaves part of its diff parked
+// (`fabricCohorts`): adds that have no state yet, and kills of states that
+// are still alive. The deltas behind it are stated against the WHOLE build,
+// so they speak about exactly those keys — and a parked entry carried out
+// after a later item's word would undo that word. The live shape is a cold
+// boot in a composition storm: a whole reconcile replacing most of the stage,
+// then patched landings within half a second.
+//
+// Here the fabric is rehydrated from block 0 and reconciled WHOLE to block
+// 16 (1,393 adds and 1,393 deaths against a stagger threshold of 1,500: 750
+// of each land now, 643 of each are parked for one cohort), and the next
+// landing removes the newest of block 16's own additions — the tail of the
+// parked adds — and brings back the newest of block 0's removed edges — the
+// tail of the parked kills.
+const STAGGERED_BLOCK = 16;
+/** Keys of each kind the chained landing names. */
+const BACKLOG_KEYS = 20;
+/** Sim seconds: the whole reconcile and its delta, then a pump past every
+ *  cohort the stagger can have scheduled. */
+const STAGGER_SEC = 101;
+const PUMP_UNTIL_SEC = 106;
+
+interface StaggeredLanding {
+  /** Build N+1: build N less `withdrawn`, plus `restored`. */
+  readonly next: NeighborEdge[];
+  /** The newest of build N's additions over the rehydrated fabric. */
+  readonly withdrawn: NeighborEdge[];
+  /** The newest of the rehydrated fabric's edges build N dropped, among
+   *  those whose Cells build N+1 still stages. */
+  readonly restored: NeighborEdge[];
+}
+
+function staggeredLanding(): StaggeredLanding {
+  const chain = fabricStageChain();
+  const before = chain[REHYDRATED_BLOCK].selection.edges;
+  const whole = chain[STAGGERED_BLOCK].selection.edges;
+  const cells = chain[STAGGERED_BLOCK].cells;
+  const beforeKeys = new Set(sortedKeys(before));
+  const wholeKeys = new Set(sortedKeys(whole));
+  const withdrawn = whole
+    .filter((e) => !beforeKeys.has(fabricEdgeKey(e.from, e.to)))
+    .slice(-BACKLOG_KEYS);
+  const restored = before
+    .filter((e) => !wholeKeys.has(fabricEdgeKey(e.from, e.to))
+      && cells.has(e.from) && cells.has(e.to))
+    .slice(-BACKLOG_KEYS);
+  const gone = new Set(sortedKeys(withdrawn));
+  const next = [
+    ...whole.filter((e) => !gone.has(fabricEdgeKey(e.from, e.to))),
+    ...restored,
+  ].sort((a, b) => a.from - b.from || a.to - b.to);
+  return { next, withdrawn, restored };
+}
+
+/** Run the pump the way frames do, past every cohort. */
+function pumpCohorts(handles: NeuralFabricHandles): void {
+  for (let t = STAGGER_SEC; t <= PUMP_UNTIL_SEC; t += 0.125) handles.emitFabric(t);
+}
+
+interface StaggerReading {
+  missing: string[];
+  extra: string[];
+}
+
+function againstSelection(
+  handles: NeuralFabricHandles,
+  selection: readonly NeighborEdge[],
+): StaggerReading {
+  const live = new Set(handles.collectLiveEdgeKeys());
+  const wanted = new Set(sortedKeys(selection));
+  return {
+    missing: [...wanted].filter((key) => !live.has(key)).sort(),
+    extra: [...live].filter((key) => !wanted.has(key)).sort(),
+  };
+}
+
+describe('a staggered whole reconcile under the landings behind it', () => {
+  it('stages the case: the next landing names keys still parked in the backlog', () => {
+    const chain = fabricStageChain();
+    const { withdrawn, restored } = staggeredLanding();
+    expect(withdrawn).toHaveLength(BACKLOG_KEYS);
+    expect(restored).toHaveLength(BACKLOG_KEYS);
+    const handles = rehydratedFabric();
+    handles.setFabric(
+      heldSelection(STAGGERED_BLOCK),
+      chain[STAGGERED_BLOCK].cells,
+      STAGGER_SEC,
+    );
+    const live = new Set(handles.collectLiveEdgeKeys());
+    // The diff staggered: block 16's newest additions are not in yet, and
+    // block 0's newest drops are not dying yet — both still parked.
+    expect(sortedKeys(withdrawn).filter((key) => live.has(key))).toEqual([]);
+    expect(sortedKeys(restored).filter((key) => !live.has(key))).toEqual([]);
+  }, 300_000);
+
+  it('lands on the last build\'s selection through the drain, once the cohorts are in', () => {
+    const chain = fabricStageChain();
+    const { next } = staggeredLanding();
+    const handles = rehydratedFabric();
+    const queue = createFabricLandingQueue();
+    const nowMs = steppedClock(CLOCK_QUANTUM_MS);
+    // Landing N, whole; landing N+1 chains onto the list N published.
+    const held = heldSelection(STAGGERED_BLOCK);
+    handles.setTrunkTier(held);
+    enqueueFabricLanding(queue, fabricLandingItem(
+      STAGGERED_BLOCK,
+      chain[STAGGERED_BLOCK].cells,
+      held,
+      held.edges.slice(),
+      null,
+    ));
+    const delta = applyPassiveSelectionPatch(
+      held,
+      collectPassiveSelectionPatch(held.edges, next),
+    );
+    handles.setTrunkTier(held);
+    enqueueFabricLanding(queue, fabricLandingItem(
+      STAGGERED_BLOCK + 1,
+      chain[STAGGERED_BLOCK].cells,
+      held,
+      held.edges.slice(),
+      delta,
+    ));
+    for (let frames = 0; queue.items.length > 0; frames += 1) {
+      if (frames >= 400) throw new Error('the drain never finished');
+      drainFabricLandingQueue(queue, {
+        handles,
+        budgetMs: SLICE_BUDGET_MS,
+        nowSec: STAGGER_SEC,
+        nowMs,
+      });
+    }
+    pumpCohorts(handles);
+    expect(againstSelection(handles, next)).toEqual({ missing: [], extra: [] });
+  }, 300_000);
+
+  it('lands on the last build\'s selection after a one-shot reconcile too', () => {
+    const chain = fabricStageChain();
+    const { next } = staggeredLanding();
+    const handles = rehydratedFabric();
+    const held = heldSelection(STAGGERED_BLOCK);
+    handles.setFabric(held, chain[STAGGERED_BLOCK].cells, STAGGER_SEC);
+    const delta = applyPassiveSelectionPatch(
+      held,
+      collectPassiveSelectionPatch(held.edges, next),
+    );
+    const queue = createFabricLandingQueue();
+    enqueueFabricLanding(queue, {
+      version: STAGGERED_BLOCK + 1,
+      cells: chain[STAGGERED_BLOCK].cells,
+      passiveGraph: held,
+      delta,
+    });
+    drainFabricLandingQueue(queue, {
+      handles,
+      budgetMs: Number.POSITIVE_INFINITY,
+      nowSec: STAGGER_SEC,
+      nowMs: () => 0,
+    });
+    pumpCohorts(handles);
+    expect(againstSelection(handles, next)).toEqual({ missing: [], extra: [] });
+  }, 300_000);
+});
+
 describe('what a whole reconcile freezes into a new edge', () => {
   it('takes the landing\'s exact weight, not the weight its record was left at', () => {
     // T12 lets a surviving record keep a weight up to `PASSIVE_WEIGHT_GRAIN`

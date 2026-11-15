@@ -11,10 +11,14 @@
 // costs nothing per frame until it is admitted (a future-born edge would
 // still sit in the animating set and be rewritten every frame).
 //
-// This module is pure maths so the plan shape is unit-testable; the queue
-// itself (which holds edges + a cells snapshot) lives in NeuralFabric.
+// This module is pure so the plan shape and the backlog's one rule are
+// unit-testable; NeuralFabric owns the backlog (it holds edges + a cells
+// snapshot) and does the admitting and killing.
 // tweakSchema imports the three defaults below so the live-tuning panel has
 // ONE authority, not a shadowed copy.
+
+import type { Cell } from '@cknerv/types';
+import type { NeighborEdge } from '../geometry/neighborGraph';
 
 /** Diff churn (added + dying) above which a setFabric reconciliation is
  *  staggered. At or below it every edge is applied synchronously — the
@@ -110,4 +114,128 @@ export function planFabricCohorts(
     });
   }
   return { immediateAdds, immediateKills, cohorts };
+}
+
+/** One parked add of a staggered diff. */
+export interface FabricCohortAdd {
+  key: string;
+  edge: NeighborEdge;
+  /** The landing's exact arbor weight for this edge, carried with the edge so
+   *  a cohort admitted seconds later freezes the brightness the reconcile
+   *  that queued it would have frozen. */
+  weight: number | undefined;
+}
+
+/**
+ * The parked remainder of ONE oversized whole-reconcile diff, and what later
+ * items have said since about the keys in it.
+ *
+ * Parked entries cost nothing per frame until their cohort is due (unlike
+ * future-bornAt staggering, which would keep every key in the animating set
+ * from t0). At most one backlog exists: the next whole reconcile flushes it
+ * before diffing, so a diff always runs against complete edge states.
+ *
+ * ⚠️ A parked entry is a decision about build N, carried out seconds later.
+ * The items behind that reconcile are stated against build N too, so they
+ * name exactly these keys: a delta removes an edge build N added (still
+ * parked: no state, so the kill finds nothing to kill), or brings back an
+ * edge build N dropped (still parked: a live state, so the grow finds nothing
+ * to grow). Carried out after that, the parked entry undoes the later word —
+ * an edge the selection dropped is admitted, an edge it restored is killed —
+ * and no delta names either key again: the extra waits for the periodic
+ * prune, the missing edge for the next whole reconcile. So a later item's
+ * word about a key WINS over a parked entry: any kill overrules a parked add
+ * of its key, any grow overrules a parked kill. Recorded per key as the word
+ * is spoken (O(1), no scan of the backlog), read when the entry comes due.
+ */
+export interface FabricCohortBacklog {
+  /** Cell snapshot from the queuing reconcile, so a parked admission runs
+   *  the exact insertion maths the immediate path ran. */
+  readonly cells: ReadonlyMap<number, Cell>;
+  readonly adds: readonly FabricCohortAdd[];
+  /** Keys still alive in the fabric whose gc-fade is scheduled later. Until
+   *  their slice comes due they stay untouched — alive. */
+  readonly kills: readonly string[];
+  readonly cohorts: readonly FabricCohortSlice[];
+  /** Next cohort not yet carried out (slices before it are in). */
+  next: number;
+  /** Keys a later kill named: their parked adds are void. */
+  readonly overruledAdds: Set<string>;
+  /** Keys a later grow named: their parked kills are void. */
+  readonly overruledKills: Set<string>;
+}
+
+export function createFabricCohortBacklog(
+  cells: ReadonlyMap<number, Cell>,
+  adds: readonly FabricCohortAdd[],
+  kills: readonly string[],
+  cohorts: readonly FabricCohortSlice[],
+): FabricCohortBacklog {
+  return {
+    cells,
+    adds,
+    kills,
+    cohorts,
+    next: 0,
+    overruledAdds: new Set(),
+    overruledKills: new Set(),
+  };
+}
+
+/** A later item killed `key`: a parked add of it is never admitted. Any kill
+ *  counts — a delta's, the prune's, a Cell's death. A key the backlog does
+ *  not hold costs one Set entry that nothing reads. */
+export function overruleParkedAdd(backlog: FabricCohortBacklog, key: string): void {
+  backlog.overruledAdds.add(key);
+}
+
+/** A later item grew `key`: a parked kill of it is never applied. */
+export function overruleParkedKill(backlog: FabricCohortBacklog, key: string): void {
+  backlog.overruledKills.add(key);
+}
+
+/**
+ * Carry out every cohort due at `now`, in order, handing each parked entry
+ * that still stands to the fabric — adds before kills within a cohort, as the
+ * plan slices them. Advances `next`; true once every cohort is out, when the
+ * owner drops the backlog.
+ */
+export function takeDueFabricCohorts(
+  backlog: FabricCohortBacklog,
+  now: number,
+  admit: (add: FabricCohortAdd) => void,
+  kill: (key: string) => void,
+): boolean {
+  while (
+    backlog.next < backlog.cohorts.length
+    && backlog.cohorts[backlog.next].startAt <= now
+  ) {
+    const slice = backlog.cohorts[backlog.next];
+    backlog.next += 1;
+    for (let i = slice.addStart; i < slice.addEnd; i += 1) {
+      const add = backlog.adds[i];
+      if (!backlog.overruledAdds.has(add.key)) admit(add);
+    }
+    for (let i = slice.killStart; i < slice.killEnd; i += 1) {
+      const key = backlog.kills[i];
+      if (!backlog.overruledKills.has(key)) kill(key);
+    }
+  }
+  return backlog.next >= backlog.cohorts.length;
+}
+
+/** The flush a newer whole reconcile opens with: every parked add not yet
+ *  admitted and not overruled. Parked kills are not visited — the newer
+ *  reconcile re-derives their fate against its own selection. */
+export function forEachStandingParkedAdd(
+  backlog: FabricCohortBacklog,
+  visit: (add: FabricCohortAdd) => void,
+): void {
+  for (let c = backlog.next; c < backlog.cohorts.length; c += 1) {
+    const slice = backlog.cohorts[c];
+    for (let i = slice.addStart; i < slice.addEnd; i += 1) {
+      const add = backlog.adds[i];
+      if (!backlog.overruledAdds.has(add.key)) visit(add);
+    }
+  }
 }

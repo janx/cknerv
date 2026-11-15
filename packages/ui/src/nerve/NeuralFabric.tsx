@@ -56,7 +56,16 @@ import {
   mergeFabricSlotRanges,
   type FabricSlotRange,
 } from './fabricSlots';
-import { planFabricCohorts, type FabricCohortSlice } from './fabricCohorts';
+import {
+  createFabricCohortBacklog,
+  forEachStandingParkedAdd,
+  overruleParkedAdd,
+  overruleParkedKill,
+  planFabricCohorts,
+  takeDueFabricCohorts,
+  type FabricCohortAdd,
+  type FabricCohortBacklog,
+} from './fabricCohorts';
 import type { FabricWholeReconcile } from './fabricLandingQueue';
 import {
   enableFabricLifecycleMaterial,
@@ -520,37 +529,6 @@ interface RecallApertureState {
  *  which is the absent `w` every consumer already knows how to answer. */
 function weightOf(packed: number | undefined): number | undefined {
   return packed === undefined || Number.isNaN(packed) ? undefined : packed;
-}
-
-/** One deferred add candidate of a staggered setFabric diff. */
-interface PendingFabricAdd {
-  key: string;
-  edge: NeighborEdge;
-  /** The landing's exact arbor weight for this edge, carried with the edge so
-   *  a cohort admitted seconds later freezes the brightness the reconcile
-   *  that queued it would have frozen. */
-  weight: number | undefined;
-}
-
-/** Deferred remainder of ONE oversized setFabric diff (cohort staggering —
- *  see fabricCohorts.ts). At most one pending set ever exists: a newer
- *  authoritative graph flushes it before diffing, so diff semantics always
- *  run against complete edge states. Queued entries cost nothing per frame
- *  until admitted (unlike future-bornAt staggering, which would keep every
- *  key in the animating set from t0). */
-interface PendingFabricCohorts {
-  /** Cell snapshot from the queuing setFabric call, so a deferred
-   *  admission runs the exact insertion maths the immediate path ran
-   *  (pos_seed is a pure function of cell id — see memory: never
-   *  32-bit-pack or freeze-derive a cell id). */
-  cells: ReadonlyMap<number, Cell>;
-  adds: PendingFabricAdd[];
-  /** Keys still alive in edgeStates whose gc-fade is scheduled later.
-   *  Until their slice comes due they stay untouched — alive. */
-  kills: string[];
-  cohorts: FabricCohortSlice[];
-  /** Next unadmitted cohort index (slices before it are already in). */
-  next: number;
 }
 
 function recallApertureScaleAt(
@@ -1392,10 +1370,12 @@ export default function NeuralFabric({
    * both renderOrder consumers skip missing states, so tombstones only cost
    * iteration time. */
   const renderOrderTombstonesRef = useRef(0);
-  /** Deferred remainder of one oversized setFabric diff. The emitFabric
-   * pump admits due cohorts; a newer setFabric flushes the rest first.
-   * Persistent across handle re-creations, like the edge states. */
-  const pendingCohortsRef = useRef<PendingFabricCohorts | null>(null);
+  /** Parked remainder of one oversized setFabric diff (`fabricCohorts`). The
+   * emitFabric pump carries out due cohorts; a newer setFabric flushes the
+   * rest first; `killEdges` / `growEdges` overrule the parked entries of the
+   * keys they name. Persistent across handle re-creations, like the edge
+   * states. */
+  const pendingCohortsRef = useRef<FabricCohortBacklog | null>(null);
   // Snapshot of the last-applied Cell-mesh tweak values, seeded from the
   // schema defaults so a closed/untouched panel matches on the first
   // frame and forces NO spurious redraw (zero-drift). The change-detector
@@ -2072,40 +2052,33 @@ export default function NeuralFabric({
       };
       // A NEW authoritative graph supersedes any still-queued cohorts of
       // the previous one, and the walk below must run against COMPLETE
-      // states. Flush first: deferred adds are admitted as fully-grown
+      // states. Flush first: parked adds are admitted as fully-grown
       // stable edges (their grow-in moment has passed — no animation
-      // reset, just one incremental snap write each); deferred kills are
-      // simply dropped, because every queued-kill edge is still alive in
-      // `states`, so the commit re-derives its fate against the NEW graph —
-      // it dies at `now` if still absent, or stays quietly stable if it
-      // returned (better than a kill+revive alpha pop).
+      // reset, just one incremental snap write each), except those a later
+      // kill overruled; parked kills are simply dropped, because every
+      // queued-kill edge is still alive in `states`, so the commit
+      // re-derives its fate against the NEW graph — it dies at `now` if
+      // still absent, or stays quietly stable if it returned (better than a
+      // kill+revive alpha pop).
       const pendingFlush = pendingCohortsRef.current;
       if (pendingFlush) {
         pendingCohortsRef.current = null;
         const grownBornAt = now - GROWTH_MS / 1000;
-        for (
-          let cohortIdx = pendingFlush.next;
-          cohortIdx < pendingFlush.cohorts.length;
-          cohortIdx += 1
-        ) {
-          const slice = pendingFlush.cohorts[cohortIdx];
-          for (let i = slice.addStart; i < slice.addEnd; i += 1) {
-            const { key, edge, weight } = pendingFlush.adds[i];
-            // growEdges may have raced the key in; keep fresher state.
-            if (states.has(key)) continue;
-            const admitted = admitFabricEdge(
-              key,
-              edge,
-              pendingFlush.cells,
-              grownBornAt,
-              weight,
-            );
-            if (admitted === 'missing-cell') continue;
-            reconcile.flushAdmitted += 1;
-            if (admitted === 'unslotted') reconcile.overflowed = true;
-            else renderOrderRef.current.push(key);
-          }
-        }
+        forEachStandingParkedAdd(pendingFlush, ({ key, edge, weight }) => {
+          // growEdges may have raced the key in; keep fresher state.
+          if (states.has(key)) return;
+          const admitted = admitFabricEdge(
+            key,
+            edge,
+            pendingFlush.cells,
+            grownBornAt,
+            weight,
+          );
+          if (admitted === 'missing-cell') return;
+          reconcile.flushAdmitted += 1;
+          if (admitted === 'unslotted') reconcile.overflowed = true;
+          else renderOrderRef.current.push(key);
+        });
       }
       return reconcile;
     };
@@ -2233,7 +2206,7 @@ export default function NeuralFabric({
       const immediateKills = plan
         ? plan.immediateKills
         : dyingCandidates.length;
-      let deferredAdds: PendingFabricAdd[] | null = null;
+      let deferredAdds: FabricCohortAdd[] | null = null;
       let addIndex = 0;
       for (const [key, e] of addCandidates) {
         const weight = addWeights[addIndex];
@@ -2274,13 +2247,12 @@ export default function NeuralFabric({
         reportBootNerveGrowth(now + GROWTH_MS / 1000);
       }
       if (plan && (deferredAdds || deferredKills)) {
-        pendingCohortsRef.current = {
+        pendingCohortsRef.current = createFabricCohortBacklog(
           cells,
-          adds: deferredAdds ?? [],
-          kills: deferredKills ?? [],
-          cohorts: plan.cohorts,
-          next: 0,
-        };
+          deferredAdds ?? [],
+          deferredKills ?? [],
+          plan.cohorts,
+        );
       }
       fabricStats.observeDiff({
         atSec: now,
@@ -2396,11 +2368,15 @@ export default function NeuralFabric({
         // sim-seconds against the same clock (a future value staggers).
         const now = simClock.elapsedSec;
         const states = edgeStatesRef.current;
+        const backlog = pendingCohortsRef.current;
         let statsAdded = 0;
         let statsRevived = 0;
         let growOverflowed = false;
         for (const e of edges) {
           const key = fabricEdgeKey(e.from, e.to);
+          // A later word than the parked diff: a kill parked for this key
+          // must not undo this grow when its cohort comes due.
+          if (backlog) overruleParkedKill(backlog, key);
           const existing = states.get(key);
           if (existing) {
             // Re-adding a dying edge: revive it (clear death, snap to
@@ -2473,8 +2449,13 @@ export default function NeuralFabric({
       },
       killEdges(keys, dyingAt, kind, deadEndByKey) {
         const states = edgeStatesRef.current;
+        const backlog = pendingCohortsRef.current;
         let statsDying = 0;
         for (const key of keys) {
+          // A later word than the parked diff: an add parked for this key —
+          // which has no state yet, so the kill below finds nothing — must
+          // not be admitted when its cohort comes due.
+          if (backlog) overruleParkedAdd(backlog, key);
           const st = states.get(key);
           // Skip unknown or already-dying edges — the latter keeps the
           // death clock from resetting if a kill is issued twice.
@@ -2582,16 +2563,15 @@ export default function NeuralFabric({
           const pumpStates = edgeStatesRef.current;
           let cohortChanged = false;
           let cohortOverflowed = false;
-          while (
-            pendingCohorts.next < pendingCohorts.cohorts.length
-            && pendingCohorts.cohorts[pendingCohorts.next].startAt <= now
-          ) {
-            const slice = pendingCohorts.cohorts[pendingCohorts.next];
-            pendingCohorts.next += 1;
-            for (let i = slice.addStart; i < slice.addEnd; i += 1) {
-              const { key, edge, weight } = pendingCohorts.adds[i];
+          // Only the entries no later kill or grow overruled come out here
+          // (`takeDueFabricCohorts`); the checks below are about the state
+          // the fabric holds now.
+          const exhausted = takeDueFabricCohorts(
+            pendingCohorts,
+            now,
+            ({ key, edge, weight }) => {
               // growEdges may have raced this key in — keep fresher state.
-              if (pumpStates.has(key)) continue;
+              if (pumpStates.has(key)) return;
               // Admission time IS the birth time: a queued edge grows the
               // moment it enters, so no future-bornAt values exist on this
               // path (growEdges' documented future-stagger contract stays
@@ -2603,29 +2583,26 @@ export default function NeuralFabric({
                 now,
                 weight,
               );
-              if (admitted === 'missing-cell') continue;
+              if (admitted === 'missing-cell') return;
               cohortChanged = true;
               // Always joined (even unslotted) so the compacting walk can
               // find — and eventually reap — the state.
               renderOrderRef.current.push(key);
               if (admitted === 'unslotted') cohortOverflowed = true;
-            }
-            for (let i = slice.killStart; i < slice.killEnd; i += 1) {
-              const key = pendingCohorts.kills[i];
+            },
+            (key) => {
               const st = pumpStates.get(key);
               // Unknown or already dying (a real killEdges beat us):
               // keep the existing clock — killEdges idempotency.
-              if (!st || st.dyingAt !== null) continue;
+              if (!st || st.dyingAt !== null) return;
               st.dyingAt = now;
               st.deathKind = 'gc';
               writeLifecycleSlot(key, st);
               queueReap(key, st);
               cohortChanged = true;
-            }
-          }
-          if (pendingCohorts.next >= pendingCohorts.cohorts.length) {
-            pendingCohortsRef.current = null;
-          }
+            },
+          );
+          if (exhausted) pendingCohortsRef.current = null;
           if (cohortChanged) emitDirtyRef.current = true;
           // Slot-space exhaustion mid-stagger follows the growEdges
           // convention: arm the compacting structural walk.

@@ -3,7 +3,13 @@ import {
   FABRIC_COHORT_INTERVAL_S,
   FABRIC_COHORT_SIZE,
   FABRIC_STAGGER_THRESHOLD,
+  createFabricCohortBacklog,
+  forEachStandingParkedAdd,
+  overruleParkedAdd,
+  overruleParkedKill,
   planFabricCohorts,
+  takeDueFabricCohorts,
+  type FabricCohortAdd,
   type FabricCohortPlan,
 } from '../../src/nerve/fabricCohorts';
 
@@ -132,5 +138,75 @@ describe('planFabricCohorts', () => {
       cohortSize: FABRIC_COHORT_SIZE,
       cohortIntervalS: FABRIC_COHORT_INTERVAL_S,
     })).toBeNull(); // NaN threshold → shipped default 1500 → 10 ≤ 1500
+  });
+});
+
+describe('the parked backlog: a later word wins', () => {
+  /** Four parked adds and four parked kills over two cohorts at 1.25 / 1.5. */
+  function backlog() {
+    const adds: FabricCohortAdd[] = ['a1', 'a2', 'a3', 'a4'].map((key, i) => ({
+      key,
+      edge: { from: i, to: i + 100, d: 1 },
+      weight: undefined,
+    }));
+    const plan = planFabricCohorts(4, 4, 1, {
+      staggerThreshold: 0,
+      cohortSize: 2,
+      cohortIntervalS: 0.25,
+    });
+    expect(plan).not.toBeNull();
+    expect(plan!.cohorts.map((c) => c.startAt)).toEqual([1.25, 1.5]);
+    return createFabricCohortBacklog(new Map(), adds, ['k1', 'k2', 'k3', 'k4'], plan!.cohorts);
+  }
+
+  function take(b: ReturnType<typeof backlog>, now: number) {
+    const admitted: string[] = [];
+    const killed: string[] = [];
+    const done = takeDueFabricCohorts(
+      b,
+      now,
+      (add) => admitted.push(add.key),
+      (key) => killed.push(key),
+    );
+    return { admitted, killed, done };
+  }
+
+  it('carries out every parked entry no later word named, cohort by cohort', () => {
+    const b = backlog();
+    expect(take(b, 1.2)).toEqual({ admitted: [], killed: [], done: false });
+    expect(take(b, 1.25)).toEqual({ admitted: ['a1', 'a2'], killed: ['k1', 'k2'], done: false });
+    expect(take(b, 9)).toEqual({ admitted: ['a3', 'a4'], killed: ['k3', 'k4'], done: true });
+    expect(take(b, 10)).toEqual({ admitted: [], killed: [], done: true });
+  });
+
+  it('never admits an add a later kill named, nor applies a kill a later grow named', () => {
+    const b = backlog();
+    // Build N+1 drops an edge build N added (still parked) and brings back
+    // an edge build N dropped (its kill still parked) — in both cohorts.
+    overruleParkedAdd(b, 'a1');
+    overruleParkedAdd(b, 'a4');
+    overruleParkedKill(b, 'k2');
+    overruleParkedKill(b, 'k3');
+    // A key the backlog does not hold is harmless.
+    overruleParkedAdd(b, 'elsewhere');
+    overruleParkedKill(b, 'elsewhere');
+    expect(take(b, 1.25)).toEqual({ admitted: ['a2'], killed: ['k1'], done: false });
+    expect(take(b, 1.5)).toEqual({ admitted: ['a3'], killed: ['k4'], done: true });
+  });
+
+  it('keeps the two words apart: a kill does not save a parked kill, nor a grow a parked add', () => {
+    const b = backlog();
+    overruleParkedAdd(b, 'k1');
+    overruleParkedKill(b, 'a1');
+    expect(take(b, 1.25)).toEqual({ admitted: ['a1', 'a2'], killed: ['k1', 'k2'], done: false });
+  });
+
+  it('flushes only the standing adds that have not come due', () => {
+    const b = backlog();
+    take(b, 1.25);
+    overruleParkedAdd(b, 'a3');
+    const flushed: string[] = [];
+    forEachStandingParkedAdd(b, (add) => flushed.push(add.key));
+    expect(flushed).toEqual(['a4']);
   });
 });

@@ -498,7 +498,28 @@ describe('NeuralFabric oversized-diff cohort staggering', () => {
     // idempotency (never reset an in-flight death clock).
     const pump = emitBody.slice(0, dirtyGateAt);
     expect(pump).toContain('st.dyingAt = now');
-    expect(pump).toContain('if (!st || st.dyingAt !== null) continue');
+    expect(pump).toContain('if (!st || st.dyingAt !== null) return');
+    // Only what no later item overruled comes due (the rule is pure and
+    // tested in fabricCohorts.test.ts).
+    expect(pump).toContain('takeDueFabricCohorts(');
+  });
+
+  it('lets a later kill or grow overrule the parked entry of its key', () => {
+    // Every writer of a key's fate speaks to the backlog as it writes: a kill
+    // overrules a parked add (the kill itself finds no state to kill), a grow
+    // a parked kill — before the existence test that would skip the key.
+    const killBody = SRC.slice(SRC.indexOf('killEdges(keys, dyingAt, kind, deadEndByKey) {'));
+    expect(killBody.indexOf('if (backlog) overruleParkedAdd(backlog, key);'))
+      .toBeGreaterThan(-1);
+    expect(killBody.indexOf('if (backlog) overruleParkedAdd(backlog, key);'))
+      .toBeLessThan(killBody.indexOf('if (!st || st.dyingAt !== null) continue;'));
+    const growBody = SRC.slice(SRC.indexOf('growEdges(edges, cells, bornAtByKey, dirByKey) {'));
+    expect(growBody.indexOf('if (backlog) overruleParkedKill(backlog, key);'))
+      .toBeGreaterThan(-1);
+    expect(growBody.indexOf('if (backlog) overruleParkedKill(backlog, key);'))
+      .toBeLessThan(growBody.indexOf('const existing = states.get(key);'));
+    // The open's flush skips an overruled add too.
+    expect(SRC).toContain('forEachStandingParkedAdd(pendingFlush, ');
   });
 
   it('meters passive-fabric uploads through fabricUploadBytes', () => {
