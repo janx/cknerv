@@ -26,6 +26,7 @@ import {
 } from '../../../src/derives/cellConstellation.derive';
 import { HUD_MOTION } from '../../../src/components/hud/hudTheme';
 import { RAILS_1920 } from '../../fixtures/cellConstellationMatrix';
+import { censusConstellationWrites } from '../../helpers/constellationWriteCensus';
 
 afterEach(cleanup);
 
@@ -1717,6 +1718,76 @@ describe('a seat that moved is travelled to (P4)', () => {
     expect(cell.handles.panels.specimen.tween).not.toBeNull();
     // …and the journey it is on still ends where it was going.
     expect(cell.handles.panels.specimen.tween?.toY).toBe(cell.seatOf('specimen')?.y);
+  });
+
+  it('⚠️ gives a host that replaced a travelling plate its whole seat, and then writes nothing more', () => {
+    // F11. The seat record says what was written AND to which element, and
+    // every gate skips a write the record already holds. A replacement element
+    // holds none of it. The journey's step used to claim the new element with a
+    // transform alone, and the writer behind it then read the cached width as
+    // written: the plate stood on its seat with no width — and, on a journey
+    // whose height does not change, with no height either. No trigger is known
+    // (an instrument that remounts invalidates the frame, which drops the
+    // journey); this replaces the host in the middle of one, which the writer
+    // must survive all the same.
+    const cell = reSeated();
+    const panel = cell.handles.panels.analysis;
+    cell.journey(80);
+    cell.step();
+    expect(panel.tween).not.toBeNull();
+    const old = panel.host!;
+    const fresh = document.createElement('div');
+    panel.host = fresh;
+    const census = censusConstellationWrites({
+      handles: cell.handles, slots: OPEN, hosts: {}, groups: {},
+    });
+
+    // One frame: the journey steps on the new element, then the writer runs.
+    cell.journey(120);
+    cell.step();
+    const seat = cell.seatOf('analysis')!;
+    expect(panel.positionedHost).toBe(fresh);
+    expect(panel.tween, 'still on its way').not.toBeNull();
+    expect(fresh.style.transform).toBe(`translate3d(${panel.seatX}px, ${panel.seatY}px, 0)`);
+    expect(fresh.style.width).toBe(`${seat.width}px`);
+    expect(fresh.style.width).toBe(old.style.width);
+    expect(Number.isFinite(panel.seatHeight)).toBe(true);
+    expect(fresh.style.height).toBe(`${panel.seatHeight}px`);
+    expect(census.same, `same-value writes: ${JSON.stringify(census.byKey)}`).toBe(0);
+
+    // The claim is made once. A frame that moves nothing — the journey's clock
+    // held, the Cell where it was — writes nothing to the new element.
+    census.reset();
+    cell.step();
+    expect(census.total(), `writes on a still frame: ${JSON.stringify(census.byKey)}`).toBe(0);
+
+    cell.journey(80 + HUD_MOTION.seat);
+    cell.step();
+    expect(cell.travelling()).toBe(false);
+    expect(fresh.style.transform).toBe(transformOf(seat));
+    expect(fresh.style.width).toBe(`${seat.width}px`);
+    expect(fresh.style.height).toBe(`${seat.height}px`);
+    census.reset();
+    cell.step();
+    expect(census.total(), `writes on a settled frame: ${JSON.stringify(census.byKey)}`).toBe(0);
+  });
+
+  it('gives the replacement its whole seat when the camera put the journey at its end', () => {
+    // The same claim from the journey's other writer: a camera move snaps it to
+    // its end, onto whichever element the instrument holds by then.
+    const cell = reSeated();
+    const panel = cell.handles.panels.analysis;
+    cell.journey(80);
+    cell.step();
+    const fresh = document.createElement('div');
+    panel.host = fresh;
+    suspendConstellationFrame(cell.handles, 900, 720, 1920, 1080, EDGE);
+    expect(cell.travelling()).toBe(false);
+    cell.until(() => panel.positionedHost === fresh && cell.handles.layoutJob === null);
+    const seat = cell.seatOf('analysis')!;
+    expect(fresh.style.transform).toBe(transformOf(seat));
+    expect(fresh.style.width).toBe(`${seat.width}px`);
+    expect(fresh.style.height).toBe(`${seat.height}px`);
   });
 
   it('steps after a drifting cell once, and shows no leader while it walks', () => {

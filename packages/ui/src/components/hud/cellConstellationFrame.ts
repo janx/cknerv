@@ -229,7 +229,8 @@ export interface ConstellationPanelHandle {
   /** Where this plate was last WRITTEN, and to which host. It is kept here so
    * a travel never has to read a transform back out of the DOM, and so a
    * replacement DOM node — which has no seat of its own — is placed at once
-   * rather than flown in from the seat of the node it replaced. */
+   * rather than flown in from the seat of the node it replaced. Every writer
+   * takes the host through `claimSeatHost` before it reads any of the four. */
   seatX: number;
   seatY: number;
   seatWidth: number;
@@ -583,6 +584,31 @@ function panelHostIsPositioned(panel: ConstellationPanelHandle): boolean {
     && panel.host.style.visibility !== 'hidden';
 }
 
+/**
+ * Make the seat record describe `host`, and the one place it changes hands.
+ *
+ * Every write of a plate's transform, width or height is gated on the record —
+ * a value it already holds is not written again — so the record is only
+ * honest about the element it was written to. A host it does not describe (a
+ * replacement DOM node, or a plate the writer withdrew) carries none of it,
+ * and the claim forgets all four values before any gate reads one: each writer
+ * after it then writes its property to the new element once. Every writer
+ * claims first, so no path can claim with one property and leave the others
+ * standing on a cache of the old element.
+ *
+ * ⚠️ NaN is the mechanism: every gate is `!==`, and `NaN !== v` holds for any
+ * `v`, so a forgotten value is always written. A gate written as `<`, `>` or a
+ * tolerance would read NaN as "no change" and skip the write.
+ */
+function claimSeatHost(panel: ConstellationPanelHandle, host: HTMLDivElement): void {
+  if (panel.seatHost === host) return;
+  panel.seatHost = host;
+  panel.seatX = Number.NaN;
+  panel.seatY = Number.NaN;
+  panel.seatWidth = Number.NaN;
+  panel.seatHeight = Number.NaN;
+}
+
 /** WHERE a plate stands, and the one record of it. Split from the size below
  *  so the clamped-height presentation can tell a plate about its new rows
  *  without taking the transform away from a travel that owns it. */
@@ -592,12 +618,12 @@ function writePanelPosition(
   x: number,
   y: number,
 ): void {
-  if (panel.seatHost !== host || panel.seatX !== x || panel.seatY !== y) {
+  claimSeatHost(panel, host);
+  if (panel.seatX !== x || panel.seatY !== y) {
     host.style.transform = `translate3d(${x}px, ${y}px, 0)`;
   }
   panel.seatX = x;
   panel.seatY = y;
-  panel.seatHost = host;
 }
 
 /** HOW BIG a plate is drawn, and whether its content is cut. The width is
@@ -611,8 +637,9 @@ function writePanelSize(
   height: number,
   capped: boolean,
 ): void {
-  if (panel.seatWidth !== width || panel.seatHost !== host) host.style.width = `${width}px`;
-  if (panel.seatHeight !== height || panel.seatHost !== host) host.style.height = `${height}px`;
+  claimSeatHost(panel, host);
+  if (panel.seatWidth !== width) host.style.width = `${width}px`;
+  if (panel.seatHeight !== height) host.style.height = `${height}px`;
   setDataOnChange(host, 'cellPanelCapped', capped ? 'true' : 'false');
   panel.seatWidth = width;
   panel.seatHeight = height;
@@ -672,8 +699,10 @@ function writePanelPlacement(
       startedMs: handles.seatClock(),
     };
     // The width and the cut are the answer's, from this frame. Only the three
-    // quantities that carry the plate across the stage are travelled.
-    if (panel.seatWidth !== placement.width || panel.seatHost !== host) {
+    // quantities that carry the plate across the stage are travelled. (A plate
+    // travels only from a seat on this host, so the claim keeps the record.)
+    claimSeatHost(panel, host);
+    if (panel.seatWidth !== placement.width) {
       host.style.width = `${placement.width}px`;
       panel.seatWidth = placement.width;
     }
@@ -729,6 +758,7 @@ function writeSeatTweenAt(
 ): void {
   const host = panel.host;
   if (!host) return;
+  claimSeatHost(panel, host);
   const x = tween.fromX + (tween.toX - tween.fromX) * eased;
   const y = tween.fromY + (tween.toY - tween.fromY) * eased;
   const height = tween.fromHeight + (tween.toHeight - tween.fromHeight) * eased;
