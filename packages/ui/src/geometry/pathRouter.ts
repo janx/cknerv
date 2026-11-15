@@ -15,6 +15,7 @@
 // byte-identical results (pinned against the Set/Map reference in the tests).
 
 import { FIELD_HALF_X, FIELD_HALF_Z } from '../helix';
+import { stagedCellMapRevision } from './cellRenderSet';
 import type { NeighborAdjacency } from './neighborGraph';
 
 /** Maximum hops a pulse will travel. Has to be high enough that
@@ -100,10 +101,13 @@ export interface RouteScratch {
    *  This is the rescue's validity gate — what the caller used to pass as a
    *  predicate, answered out of the scratch instead. */
   validBits: Uint32Array;
-  /** The publish the table was resolved against, and the generation counting
-   *  it. A rescue over a NEW publish resolves what it reaches again; one over
-   *  the publish already in the table touches no hash at all. */
+  /** The publish the table was resolved against — the map instance and its
+   *  `stagedCellMapRevision` — and the generation counting it. A rescue over
+   *  a NEW publish (another instance, or the same one patched since) resolves
+   *  what it reaches again; one over the publish already in the table touches
+   *  no hash at all. */
   posSource: ReadonlyMap<number, RescuePositioned> | null;
+  posRevision: number;
   posGeneration: number;
   /** slot → neighbour slots in the adjacency Set's own iteration order,
    *  or null before the node was first expanded. */
@@ -144,6 +148,7 @@ export function createRouteScratch(
     posStamp: new Int32Array(cap),
     validBits: new Uint32Array((cap + 31) >> 5),
     posSource: null,
+    posRevision: 0,
     posGeneration: 0,
     neighbourSlots: [],
     neighbourSource: [],
@@ -523,20 +528,29 @@ export interface RescueOriginOptions {
   scratch?: RouteScratch;
 }
 
-/** Point the scratch's position table at a publish. Same instance as last
- *  time → every slot the table already holds stays valid, which is what makes
- *  a block's second rescue attempt free; a different instance → a new
- *  generation, and what the next walk reaches is resolved against it.
+/** Point the scratch's position table at a publish as it stands now. The
+ *  same instance at the same revision as last time → every slot the table
+ *  already holds stays valid, which is what makes a block's second rescue
+ *  attempt free; anything else → a new generation, and what the next walk
+ *  reaches is resolved against the map as it is.
  *
- *  Keying on the instance is the rule the neighbour cache already lives by
- *  one level up: a published Cell map is replaced, never edited (the reducer
- *  copies on write), so an unchanged instance is a publish that has not moved. */
+ *  ⚠️ The instance alone is not the publish. The retained canonical map is
+ *  replaced, never edited (the reducer copies on write), but the staged map a
+ *  display plane routes over is ONE instance that `syncCellRenderMap` patches
+ *  in place for the life of the page — so a bit keyed on the instance alone
+ *  would never expire: a Cell the stage dropped would stay routable, and one
+ *  that left and came back would stay untraversable. That patcher counts its
+ *  patches (`stagedCellMapRevision`, `0` for a map nothing patches), and the
+ *  count is read HERE, at use time, so a batch that holds the map across
+ *  frames cannot carry a stale one. */
 function beginPositions(
   scratch: RouteScratch,
   cells: ReadonlyMap<number, RescuePositioned>,
 ): void {
-  if (scratch.posSource === cells) return;
+  const revision = stagedCellMapRevision(cells);
+  if (scratch.posSource === cells && scratch.posRevision === revision) return;
   scratch.posSource = cells;
+  scratch.posRevision = revision;
   if (scratch.posGeneration === 0x7fffffff) {
     scratch.posStamp.fill(0);
     scratch.posGeneration = 0;

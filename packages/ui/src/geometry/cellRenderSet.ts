@@ -231,6 +231,29 @@ export function createCellRenderMapState(): CellRenderMapState {
   return { map: new Map(), cells: null };
 }
 
+/** How many times `syncCellRenderMap` has patched or rebuilt each map it
+ *  hands out. Module-level and weak, so the count lives exactly as long as the
+ *  map and travels with it to every consumer that holds the handle. */
+const stagedCellMapRevisions = new WeakMap<ReadonlyMap<number, unknown>, number>();
+
+/** The revision of a staged id→Cell map: `0` for a map nothing has patched,
+ *  and one more on every patch or rebuild `syncCellRenderMap` makes of it.
+ *
+ *  The staged map is ONE instance patched in place (its identity is a handle,
+ *  never a change signal — see `syncCellRenderMap`), so whatever a consumer
+ *  derives from its CONTENT and keeps across calls has to be keyed on the pair
+ *  (instance, revision), and the revision read when the content is used. A
+ *  map no one patches in place — the retained canonical map, which the
+ *  reducer replaces instead — stays at `0`, and its instance is the whole
+ *  key, as it always was. */
+export function stagedCellMapRevision(map: ReadonlyMap<number, unknown>): number {
+  return stagedCellMapRevisions.get(map) ?? 0;
+}
+
+function bumpStagedCellMapRevision(map: ReadonlyMap<number, unknown>): void {
+  stagedCellMapRevisions.set(map, stagedCellMapRevision(map) + 1);
+}
+
 /** Keep an id→Cell view of the render list in step with one cursor at
  * O(churn), instead of rebuilding the whole map every time the list moves.
  * `ranges` already names every slot whose Cell object changed and `exited`
@@ -239,8 +262,10 @@ export function createCellRenderMapState(): CellRenderMapState {
  * The map is patched IN PLACE: its identity is a handle, never a change
  * signal. Consumers read it at use time (per frame, per batch, or through
  * the request/response generation guards that actually prove which build a
- * map belongs to) — nothing memoizes on it, which is what makes O(churn)
- * possible at all.
+ * map belongs to) — nothing memoizes on its identity, which is what makes
+ * O(churn) possible at all. A consumer that keeps something derived from its
+ * content keys on `stagedCellMapRevision` as well, which every patch and
+ * rebuild below advances.
  *
  * Advance this with EVERY update the cursor publishes: a skipped generation
  * leaves the patch describing a base the map no longer holds. That is
@@ -255,9 +280,11 @@ export function syncCellRenderMap(
   if (state.cells !== update.previousCells) {
     state.map = cellRenderMap(update.cells);
     state.cells = update.cells;
+    bumpStagedCellMapRevision(state.map);
     return state.map;
   }
   const { map } = state;
+  bumpStagedCellMapRevision(map);
   // Departures first: an id the same patch removed and re-added is in
   // neither list, and a slot a departure freed is republished as a range.
   for (const id of update.exited) map.delete(id);

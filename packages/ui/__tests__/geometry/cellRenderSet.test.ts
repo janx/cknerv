@@ -16,6 +16,7 @@ import {
   createCellRenderMapState,
   createCellRenderSetState,
   OVERLAY_SLOT_POOL,
+  stagedCellMapRevision,
   syncCellRenderMap,
   syncCellRenderSet,
   type CellRenderSetState,
@@ -937,5 +938,50 @@ describe('syncCellRenderMap', () => {
     expect(rebuilt).not.toBe(map);
     expectMapMirrors(rebuilt, latest.cells);
     expect(rebuilt.has(1)).toBe(false);
+  });
+
+  it('counts every patch and rebuild of the map it hands out, and nothing else', () => {
+    // The map's identity is a handle, so its revision is the change signal a
+    // consumer that keeps something derived from its content keys on.
+    expect(stagedCellMapRevision(new Map())).toBe(0);
+    const start = fromCellsSnapshot(
+      1,
+      snapshotWithDisplay([cell(1), cell(2), cell(3)], [1, 2]),
+    );
+    const cursor = createCellRenderSetState();
+    const mapState = createCellRenderMapState();
+    const map = syncCellRenderMap(
+      mapState,
+      syncCellRenderSet(cursor, start, 12_000),
+    );
+    expect(stagedCellMapRevision(map)).toBe(1);
+
+    // A list that holds still is not a patch.
+    const replay = syncCellRenderSet(cursor, start, 12_000);
+    expect(syncCellRenderMap(mapState, replay)).toBe(map);
+    expect(stagedCellMapRevision(map)).toBe(1);
+
+    // A departure patched in place moves it, on the same instance.
+    const thinned = applyCellDelta(start, displayDelta({ exit_ids: [1] }));
+    expect(syncCellRenderMap(
+      mapState,
+      syncCellRenderSet(cursor, thinned, 12_000),
+    )).toBe(map);
+    expect(stagedCellMapRevision(map)).toBe(2);
+
+    // A rebuild hands out a new map with a count of its own; the old one
+    // keeps what it had.
+    const grown = applyRevisionedCellDeltas(thinned, [
+      { revision: 2, delta: displayDelta({ enter_ids: [3] }) },
+    ]);
+    syncCellRenderSet(cursor, grown, 12_000);
+    const regrown = applyCellDelta(grown, displayDelta({ enter_ids: [1] }));
+    const rebuilt = syncCellRenderMap(
+      mapState,
+      syncCellRenderSet(cursor, regrown, 12_000),
+    );
+    expect(rebuilt).not.toBe(map);
+    expect(stagedCellMapRevision(rebuilt)).toBe(1);
+    expect(stagedCellMapRevision(map)).toBe(2);
   });
 });

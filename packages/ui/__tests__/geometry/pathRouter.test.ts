@@ -816,3 +816,124 @@ describe('typed-array search engine — byte-identical to the Set/Map reference'
     expect(scratch.slotCount).toBe(0);
   });
 });
+
+// ── the rescue table over a stage patched in place ───────────────────
+//
+// Under a server display plane the staged id→Cell map is ONE instance for the
+// page's life: `syncCellRenderMap` patches it at O(churn) rather than
+// replacing it. So the instance alone says nothing about whether the stage
+// moved, and a validity bit resolved against it has to expire when it does.
+
+import {
+  createCellRenderMapState,
+  syncCellRenderMap,
+  type CellRenderMapState,
+} from '../../src/geometry/cellRenderSet';
+
+describe('the rescue table follows a stage patched in place', () => {
+  /** One cursor step of the staged list, in the shape `syncCellRenderSet`
+   *  publishes: the list, the list it was computed against, every slot whose
+   *  Cell changed, and the ids that left. */
+  function stage(
+    state: CellRenderMapState,
+    next: Cell[],
+    exited: number[] = [],
+  ): Map<number, Cell> {
+    const previous = state.cells ?? [];
+    const ranges: { start: number; count: number }[] = [];
+    next.forEach((cell, slot) => {
+      if (previous[slot] !== cell) ranges.push({ start: slot, count: 1 });
+    });
+    return syncCellRenderMap(state, {
+      cells: next,
+      previousCells: previous,
+      ranges,
+      membershipChanged: true,
+      entered: [],
+      exited,
+      topologyChanged: true,
+      topologyVersion: 0,
+      mode: 'incremental',
+    });
+  }
+
+  //   8 — 7 — 6 — 5 — 4 — 3 — 2 — 1 — 9 — 10 — … — 15
+  // `1` is the destination. The `2…8` arm runs out along +x towards the
+  // anchor; the `9…15` arm runs the other way. The adjacency keeps every edge
+  // throughout: a stage exit reaches the map on the frame it is seen, and the
+  // graph only on a later build.
+  const ARM: number[] = [2, 3, 4, 5, 6, 7, 8];
+  const BACK: number[] = [9, 10, 11, 12, 13, 14, 15];
+  const graph = mkGraph([
+    [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [7, 8],
+    [1, 9], [9, 10], [10, 11], [11, 12], [12, 13], [13, 14], [14, 15],
+  ]);
+  const ALL = [
+    seededCell(1, [0, 0, 0]),
+    ...ARM.map((id, i) => seededCell(id, [10 * (i + 1), 0, 0])),
+    ...BACK.map((id, i) => seededCell(id, [-10 * (i + 1), 0, 0])),
+  ];
+  const ANCHOR: [number, number, number] = [100, 0, 0];
+  const without = (...ids: number[]) => ALL.filter((c) => !ids.includes(c.id));
+
+  /** The rescue over the stage as it is NOW, and what the reference walk
+   *  answers over the same membership. */
+  function rescueOver(map: Map<number, Cell>, scratch: RouteScratch) {
+    return {
+      path: rescueOrigin(graph, 1, anchorProximity(map, ANCHOR), { scratch }),
+      reference: referenceRescueOrigin(
+        graph, 1, anchorProximityScore(map, ANCHOR),
+        { valid: (id) => map.has(id) },
+      ),
+    };
+  }
+
+  it('neither starts at nor crosses a Cell the stage dropped since the last rescue', () => {
+    const state = createCellRenderMapState();
+    const scratch = createRouteScratch();
+    const map = stage(state, ALL);
+    expect(rescueOver(map, scratch).path).toEqual([8, 7, 6, 5, 4, 3, 2, 1]);
+    // A second attempt over a stage that has not moved is still free: the
+    // table it resolved stands, and no hash is asked again.
+    const generation = scratch.posGeneration;
+    expect(rescueOver(map, scratch).path).toEqual([8, 7, 6, 5, 4, 3, 2, 1]);
+    expect(scratch.posGeneration).toBe(generation);
+
+    // The best origin leaves the stage. The map is patched, not replaced.
+    expect(stage(state, without(8), [8])).toBe(map);
+    const afterOrigin = rescueOver(map, scratch);
+    expect(afterOrigin.path).toEqual([7, 6, 5, 4, 3, 2, 1]);
+    expect(afterOrigin.path).toEqual(afterOrigin.reference);
+
+    // Then a Cell the route used to cross. Beyond it the arm is unreachable,
+    // so the rescue comes in along the other one.
+    expect(stage(state, without(8, 3), [3])).toBe(map);
+    const afterHop = rescueOver(map, scratch);
+    expect(afterHop.path).not.toContain(3);
+    expect(afterHop.path).toEqual([14, 13, 12, 11, 10, 9, 1]);
+    expect(afterHop.path).toEqual(afterHop.reference);
+
+    // Both come back: traversable again, and the best origin again.
+    expect(stage(state, ALL)).toBe(map);
+    const restored = rescueOver(map, scratch);
+    expect(restored.path).toEqual([8, 7, 6, 5, 4, 3, 2, 1]);
+    expect(restored.path).toEqual(restored.reference);
+  });
+
+  it('crosses a Cell again once it is back on the stage', () => {
+    // The table resolves the arm while `3` is off the stage, so its bit says
+    // "not in the publish" — and the publish is the same instance when `3`
+    // returns.
+    const state = createCellRenderMapState();
+    const scratch = createRouteScratch();
+    const map = stage(state, ALL);
+    expect(stage(state, without(3), [3])).toBe(map);
+    const away = rescueOver(map, scratch);
+    expect(away.path).toEqual([14, 13, 12, 11, 10, 9, 1]);
+
+    expect(stage(state, ALL)).toBe(map);
+    const back = rescueOver(map, scratch);
+    expect(back.path).toEqual([8, 7, 6, 5, 4, 3, 2, 1]);
+    expect(back.path).toEqual(back.reference);
+  });
+});
