@@ -65,7 +65,9 @@ import {
   ConsensusRouteCamera,
   ConsensusWriteSeal,
   HUD_COLORS,
+  HUD_FONTS,
   HUD_MOTION,
+  HUD_TYPE,
   HudOverlay,
   useCoarsePointer,
   useReducedMotion,
@@ -2398,6 +2400,10 @@ export default function App({
           it — there is no shortage of Cells here, there is no renderer. */}
       {glContextLost ? <GlContextLostNotice /> : null}
 
+      {/* The other centre-stage system line, so it speaks in the same voice
+          as the GL-loss notice's heading (`StageNotice.tsx`): the mono voice,
+          the `label` rung, 1.2 tracking. It used to re-type the stack without
+          the symbol face behind it and sit at 10px, a size on no rung. */}
       {showableCellCount === 0 && !glContextLost ? (
         <div
           data-empty-stage={cellsCache.backfill ? 'populating' : 'empty'}
@@ -2409,9 +2415,9 @@ export default function App({
             zIndex: 2,
             transform: 'translate(-50%, -50%)',
             color: HUD_COLORS.dim,
-            fontFamily: "'Share Tech Mono', ui-monospace, monospace",
-            fontSize: 10,
-            letterSpacing: 1.4,
+            fontFamily: HUD_FONTS.mono,
+            fontSize: HUD_TYPE.label,
+            letterSpacing: 1.2,
             textAlign: 'center',
             pointerEvents: 'none',
           }}

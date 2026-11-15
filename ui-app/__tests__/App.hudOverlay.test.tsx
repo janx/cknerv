@@ -1,7 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { HudOverlay } from '@cknerv/ui';
+import { HUD_FONTS, HUD_TYPE, HudOverlay } from '@cknerv/ui';
 
 const APP_SOURCE = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf8');
 
@@ -298,5 +298,92 @@ describe('HudOverlay wiring', () => {
     expect(cameraWiring).not.toContain('recordSwitchPending');
     expect(cameraWiring).not.toContain('selectedCell');
     expect(cameraWiring).toContain('recordTraceReadout={memoryTraceReadout}');
+  });
+});
+
+/** The modules `App.renderCounts.test.tsx` replaces (the canvas, the scene
+ *  roots, the HUD, the sockets), installed for the one mount below rather than
+ *  hoisted: every other case in this file reads the source and the real
+ *  `@cknerv/ui`. */
+const HARNESSED = [
+  '@react-three/fiber',
+  '@react-three/drei',
+  '@cknerv/ui',
+  '@cknerv/cache',
+  '../src/connect',
+  '../src/Tweaks',
+  '../src/Jukebox',
+] as const;
+
+describe('the empty-stage notice', () => {
+  afterEach(async () => {
+    const { cleanup } = await import('@testing-library/react');
+    cleanup();
+    for (const path of HARNESSED) vi.doUnmock(path);
+  });
+
+  it('speaks in the GL-loss heading\'s voice, read off the tokens', async () => {
+    vi.doMock('@react-three/fiber', async () => (
+      await import('./helpers/appHarness')
+    ).fiberMock());
+    vi.doMock('@react-three/drei', async () => (
+      await import('./helpers/appHarness')
+    ).dreiMock());
+    vi.doMock('@cknerv/ui', async (importOriginal) => (
+      await import('./helpers/appHarness')
+    ).uiMock(await importOriginal() as Record<string, unknown>));
+    vi.doMock('@cknerv/cache', async (importOriginal) => (
+      await import('./helpers/appHarness')
+    ).cacheMock(await importOriginal() as Record<string, unknown>));
+    vi.doMock('../src/connect', async (importOriginal) => (
+      await import('./helpers/appHarness')
+    ).connectMock(await importOriginal() as Record<string, unknown>));
+    vi.doMock('../src/Tweaks', async () => (
+      await import('./helpers/appHarness')
+    ).tweaksMock());
+    vi.doMock('../src/Jukebox', async () => (
+      await import('./helpers/appHarness')
+    ).jukeboxMock());
+
+    const { act, render } = await import('@testing-library/react');
+    const { default: App } = await import('../src/App');
+    const { GlContextLostNotice } = await import('../src/StageNotice');
+    const harness = await import('./helpers/appHarness');
+
+    // The real App over a stage that holds nothing: the display plane is on
+    // (the fixture's budget stands) and stages no member, so the count the
+    // notice reads is zero.
+    harness.resetHarness();
+    harness.seedCaches();
+    const props = harness.appProps();
+    const display = props.initialCells.display;
+    if (display == null) throw new Error('the cells fixture lost its display section');
+    render(<App {...props} initialCells={{
+      ...props.initialCells,
+      cells: [],
+      display: { ...display, members: [], residents: [] },
+    }} />);
+    await act(async () => { await Promise.resolve(); });
+
+    const notice = document.querySelector('[data-empty-stage]') as HTMLElement | null;
+    expect(notice, 'no empty-stage notice over an empty stage').not.toBeNull();
+
+    // The other centre-stage system line, as the browser holds it.
+    const { container: gl } = render(<GlContextLostNotice />);
+    const frame = gl.querySelector('[data-gl-context="lost"]') as HTMLElement;
+    const heading = frame.firstElementChild as HTMLElement;
+
+    // One voice: the frame's face and rung, the heading's tracking.
+    expect(notice?.style.fontFamily).toBe(frame.style.fontFamily);
+    expect(notice?.style.fontSize).toBe(frame.style.fontSize);
+    expect(notice?.style.letterSpacing).toBe(heading.style.letterSpacing);
+
+    // …and those are the tokens, not a copy that happens to agree with them:
+    // the stack serialised the way the browser serialises the token, and the
+    // rung the theme names.
+    const probe = document.createElement('div');
+    probe.style.fontFamily = HUD_FONTS.mono;
+    expect(notice?.style.fontFamily).toBe(probe.style.fontFamily);
+    expect(notice?.style.fontSize).toBe(`${HUD_TYPE.label}px`);
   });
 });
