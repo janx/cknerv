@@ -131,6 +131,10 @@ export function chargeBootFault(detail: string): BootPhaseId | null {
   return line.id;
 }
 
+/** Hand a fault to the static shell. True only when the shell now shows it
+ *  and will go on showing it: a shell that is gone (its cleanup deletes the
+ *  hook) or on its way out (`leaving`, which the readout restores on its next
+ *  paint before removing it) declines, and the caller needs another face. */
 export function showBootShellFault(detail: string): boolean {
   if (typeof window === 'undefined') return false;
   return window.__cknervBootFault?.(detail) === true;

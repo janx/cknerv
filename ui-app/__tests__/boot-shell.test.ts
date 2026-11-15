@@ -339,6 +339,23 @@ describe('startup shell lifecycle', () => {
     expect(window.__cknervBootFault).toBeUndefined();
     expect(window.__cknervBootCleanup).toBeUndefined();
   });
+
+  it('declines a fault while the shell is leaving, and leaves it leaving', () => {
+    // The readout would put a `failed` shell back to `leaving` on its next
+    // paint and remove it: a fault taken in the fade is a fault nobody sees.
+    vi.useFakeTimers();
+    const parsed = new DOMParser().parseFromString(INDEX_HTML, 'text/html');
+    document.body.innerHTML = parsed.body.innerHTML;
+    const script = /<script>([\s\S]*?)<\/script>/.exec(INDEX_HTML)?.[1] ?? '';
+    // eslint-disable-next-line no-new-func
+    new Function(script)();
+    const shell = document.getElementById(BOOT_SHELL_ID)!;
+    shell.dataset.state = 'leaving';
+    expect(showBootShellFault('the view broke')).toBe(false);
+    expect(shell.dataset.state).toBe('leaving');
+    expect(document.getElementById(BOOT_SHELL_DETAIL_ID)?.textContent).toBe('');
+    window.__cknervBootCleanup?.();
+  });
 });
 
 describe('installed as an application', () => {

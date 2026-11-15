@@ -29,9 +29,23 @@ interface AppViewProps {
   initialCells: CellGalaxySnapshot;
   initialCellsRevision: number;
 }
+/** A view's own face for a render error the boot shell is no longer there to
+ *  carry (`StartupErrorBoundary`). It travels with the view's chunk, never
+ *  through an import here: the notice wears the HUD theme, and this module is
+ *  the bootstrap entry, which must not load it. */
+type FaultNotice = React.ComponentType<{ message: string }>;
 type LoadedView =
-  | { kind: 'app'; Component: React.ComponentType<AppViewProps> }
-  | { kind: 'review'; Component: React.ComponentType<{ snapshot: CellGalaxySnapshot }> };
+  | { kind: 'app'; Component: React.ComponentType<AppViewProps>; FaultNotice: FaultNotice }
+  | {
+    kind: 'review';
+    Component: React.ComponentType<{ snapshot: CellGalaxySnapshot }>;
+    FaultNotice: FaultNotice;
+  };
+/** What a review Lab's chunk exports: the Lab, and the page's fault face. */
+interface ReviewModule {
+  default: React.ComponentType<{ snapshot: CellGalaxySnapshot }>;
+  RenderFaultNotice: FaultNotice;
+}
 interface ReactDomClient {
   createRoot(container: Element | DocumentFragment): { render(children: React.ReactNode): void };
 }
@@ -50,18 +64,24 @@ export interface StartupDependencies {
   root(): HTMLElement;
 }
 
+function reviewView(module: ReviewModule): LoadedView {
+  return { kind: 'review', Component: module.default, FaultNotice: module.RenderFaultNotice };
+}
+
 async function defaultLoadView(route: VisualReviewRoute | null): Promise<LoadedView> {
   switch (route) {
     case 'protocol-event':
-      return { kind: 'review', Component: (await import('./ProtocolEventLab')).default };
+      return reviewView(await import('./ProtocolEventLab'));
     case 'cell-proof':
-      return { kind: 'review', Component: (await import('./CellIdentityProofLab')).default };
+      return reviewView(await import('./CellIdentityProofLab'));
     case 'cell-relic':
-      return { kind: 'review', Component: (await import('./CellRelicLab')).default };
+      return reviewView(await import('./CellRelicLab'));
     case 'cell-form':
-      return { kind: 'review', Component: (await import('./CellFormLab')).default };
-    default:
-      return { kind: 'app', Component: (await import('./App')).default };
+      return reviewView(await import('./CellFormLab'));
+    default: {
+      const app = await import('./App');
+      return { kind: 'app', Component: app.default, FaultNotice: app.RenderFaultNotice };
+    }
   }
 }
 
@@ -151,7 +171,7 @@ export async function bootstrap(overrides: Partial<StartupDependencies> = {}): P
   markBootViewPreparing(dependencies.now());
   root.render(
     <React.StrictMode>
-      <StartupErrorBoundary>
+      <StartupErrorBoundary FaultNotice={view.FaultNotice}>
         {view.kind === 'review' ? (
           <view.Component snapshot={cellsResp.snapshot} />
         ) : (
@@ -169,13 +189,65 @@ export async function bootstrap(overrides: Partial<StartupDependencies> = {}): P
   );
 }
 
-class StartupErrorBoundary extends React.Component<React.PropsWithChildren, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError(): { failed: boolean } { return { failed: true }; }
-  componentDidCatch(error: Error): void {
-    const message = error.message || 'The initial view could not be rendered.';
-    chargeBootFault(message);
-    showBootShellFault(message);
+function renderFaultMessage(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error ?? '');
+  return text || 'The view could not be rendered.';
+}
+
+interface StartupErrorBoundaryState {
+  /** The fault's text; `null` while the view renders. */
+  message: string | null;
+  /** Whether the static boot shell took the fault: `null` until
+   *  `componentDidCatch` has asked it. */
+  shellShows: boolean | null;
+}
+
+/**
+ * The root of the tree, and the one place a render error lands.
+ *
+ * It has two faces for a fault and picks by asking the static shell. While
+ * the shell stands, the shell says it (`UNABLE TO LOAD CKNERV`, its own
+ * RELOAD) and this renders nothing under it. Once the view was presented the
+ * shell is fading out or gone (`__cknervBootCleanup` takes its fault hook with
+ * it), it declines, and this renders the view's own notice instead: a
+ * stage-ground page with no word on it was the alternative.
+ *
+ * `render` and `getDerivedStateFromError` stay pure (StrictMode runs them
+ * twice); the asking is done once, in `componentDidCatch`, and the answer
+ * re-renders before the browser paints. Nothing in `componentDidCatch` may
+ * throw: an error out of it goes past this boundary, and there is none above
+ * it — React would unmount the root and leave the blank page this exists to
+ * prevent.
+ */
+class StartupErrorBoundary extends React.Component<
+  React.PropsWithChildren<{ FaultNotice: FaultNotice }>,
+  StartupErrorBoundaryState
+> {
+  state: StartupErrorBoundaryState = { message: null, shellShows: null };
+
+  static getDerivedStateFromError(error: unknown): Partial<StartupErrorBoundaryState> {
+    return { message: renderFaultMessage(error) };
   }
-  render(): React.ReactNode { return this.state.failed ? null : this.props.children; }
+
+  componentDidCatch(error: unknown, info: React.ErrorInfo): void {
+    const message = renderFaultMessage(error);
+    try {
+      console.error('cknerv: the view stopped rendering', error, info.componentStack ?? '');
+    } catch { /* a console that throws has nothing more to tell */ }
+    try {
+      chargeBootFault(message);
+    } catch { /* the record is a reading, not the face */ }
+    let shellShows = false;
+    try {
+      shellShows = showBootShellFault(message);
+    } catch { /* a shell that cannot take it has not */ }
+    this.setState({ shellShows });
+  }
+
+  render(): React.ReactNode {
+    const { message, shellShows } = this.state;
+    if (message === null) return this.props.children;
+    const { FaultNotice } = this.props;
+    return shellShows === false ? <FaultNotice message={message} /> : null;
+  }
 }

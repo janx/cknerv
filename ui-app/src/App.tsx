@@ -65,11 +65,8 @@ import {
   ConsensusRouteCamera,
   ConsensusWriteSeal,
   HUD_COLORS,
-  HUD_FONTS,
   HUD_MOTION,
-  HUD_TYPE,
   HudOverlay,
-  rgba,
   useCoarsePointer,
   useReducedMotion,
   deriveCellPopulationField,
@@ -153,6 +150,11 @@ import type {
 import Tweaks from './Tweaks';
 import Jukebox from './Jukebox';
 import TopBarSiteLink from './TopBarSiteLink';
+import { GlContextLostNotice } from './StageNotice';
+// The view's face for a render error after the boot shell has left. The root
+// boundary in `startup.tsx` takes it from this chunk (`LoadedView.FaultNotice`)
+// so the bootstrap entry never loads the HUD theme the notice wears.
+export { RenderFaultNotice } from './StageNotice';
 import { ingestCellsCacheIntoField } from './cell-field-hook';
 import { connectNodeHealth } from './connect';
 import {
@@ -2394,60 +2396,7 @@ export default function App({
           is DOM and goes on reading the chain perfectly over a black canvas.
           Above the empty-stage notice below, which would otherwise argue with
           it — there is no shortage of Cells here, there is no renderer. */}
-      {glContextLost ? (
-        <div
-          data-gl-context="lost"
-          role="alert"
-          style={{
-            position: 'fixed',
-            left: '50%',
-            top: '50%',
-            zIndex: 14,
-            transform: 'translate(-50%, -50%)',
-            maxWidth: 'min(420px, calc(100vw - 48px))',
-            padding: '13px 16px 14px',
-            border: `1px solid ${rgba(HUD_COLORS.danger, 0.34)}`,
-            background: rgba(HUD_COLORS.stageGround, 0.96),
-            boxShadow: `0 8px 28px ${rgba(HUD_COLORS.ground, 0.72)}`,
-            color: HUD_COLORS.dim,
-            fontFamily: HUD_FONTS.mono,
-            fontSize: HUD_TYPE.label,
-            letterSpacing: 0.9,
-            lineHeight: 1.55,
-            textAlign: 'center',
-            pointerEvents: 'auto',
-          }}
-        >
-          <div style={{ color: HUD_COLORS.danger, letterSpacing: 1.2 }}>
-            THE GPU RECLAIMED THE STAGE
-          </div>
-          <div style={{ marginTop: 6 }}>
-            The browser took this page's drawing context back — memory
-            pressure, a long spell in the background, or another tab. The
-            readings above are live and the scene is not.
-          </div>
-          <button
-            type="button"
-            className="cknerv-hud-control-button cknerv-touch-target"
-            data-gl-context-reload
-            onClick={() => window.location.reload()}
-            style={{
-              appearance: 'none',
-              marginTop: 9,
-              padding: '5px 12px',
-              border: 0,
-              borderBottom: `1px solid ${rgba(HUD_COLORS.dim, 0.55)}`,
-              background: 'transparent',
-              color: HUD_COLORS.ink,
-              font: `400 ${HUD_TYPE.label}px/1.4 ${HUD_FONTS.mono}`,
-              letterSpacing: 1.2,
-              cursor: 'pointer',
-            }}
-          >
-            RELOAD
-          </button>
-        </div>
-      ) : null}
+      {glContextLost ? <GlContextLostNotice /> : null}
 
       {showableCellCount === 0 && !glContextLost ? (
         <div

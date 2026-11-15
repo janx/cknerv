@@ -172,6 +172,11 @@ legal empty state and does not depend on the `first_light` smooth-frame gate,
 fabric rest, stream readiness, or optional enrichment. Review Lab Canvases use
 the same post-render signal; a Lab with no source Cell uses its committed DOM
 empty state as the equivalent presentation proof because it mounts no Canvas.
+A render error caught by the root boundary (`ui-app/src/startup.tsx`) is shown
+by that layer while it stands; once it is leaving or gone, the view's own
+`RenderFaultNotice` (the frame the GL-loss notice wears, with the error's text
+and `RELOAD`) takes its place, so a failure after the handoff is never a blank
+page.
 
 After bootstrap, projection streams connect from the current revision.
 Incoming deltas are grouped at the next animation frame, with a short timer

@@ -31,6 +31,9 @@ import {
 } from '@cknerv/ui';
 import Tweaks from './Tweaks';
 import EmptyLabState from './EmptyLabState';
+// The page's face for a render error after the boot shell has left; the root
+// boundary takes it from this chunk (`LoadedView.FaultNotice` in `startup.tsx`).
+export { RenderFaultNotice } from './StageNotice';
 import {
   hasQuerySwitch,
   resolveCanvasDpr,

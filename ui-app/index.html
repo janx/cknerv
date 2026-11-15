@@ -140,7 +140,7 @@
         function stopEarlyWatch(){clearTimeout(slow);clearTimeout(long);window.removeEventListener('error',onScriptError,true);}
         function onScriptError(event){var target=event.target;if(target&&target.tagName==='SCRIPT'&&target.type==='module')window.__cknervBootFault('The application script could not be loaded.');}
         window.__cknervBootTakeover=function(){claimed=true;stopEarlyWatch();delete window.__cknervBootTakeover;};
-        window.__cknervBootFault=function(text){if(!shell||!shell.isConnected)return false;claimed=true;clearTimeout(slow);clearTimeout(long);shell.dataset.state='failed';status.setAttribute('role','alert');status.textContent='UNABLE TO LOAD CKNERV';detail.textContent=String(text);document.getElementById('cknerv-startup-diagnostics-wrap').hidden=false;reload.hidden=false;return true;};
+        window.__cknervBootFault=function(text){if(!shell||!shell.isConnected||shell.dataset.state==='leaving')return false;claimed=true;clearTimeout(slow);clearTimeout(long);shell.dataset.state='failed';status.setAttribute('role','alert');status.textContent='UNABLE TO LOAD CKNERV';detail.textContent=String(text);document.getElementById('cknerv-startup-diagnostics-wrap').hidden=false;reload.hidden=false;return true;};
         window.__cknervBootCleanup=function(){claimed=true;stopEarlyWatch();delete window.__cknervBootTakeover;delete window.__cknervBootFault;delete window.__cknervBootCleanup;};
         window.addEventListener('error',onScriptError,true);
       })();
