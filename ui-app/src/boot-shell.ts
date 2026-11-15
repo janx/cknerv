@@ -1,5 +1,5 @@
 import { failBootPhase, getBootSequence, subscribeBootSequence, type BootPhaseId } from '@cknerv/ui/boot';
-import { bootPresentation } from './boot-presentation';
+import { bootPresentation, OPTIONAL_BOOT_MODULES } from './boot-presentation';
 
 export const BOOT_SHELL_ID = 'cknerv-startup';
 export const BOOT_SHELL_PHASE_ID = 'cknerv-startup-status';
@@ -129,6 +129,21 @@ export function chargeBootFault(detail: string): BootPhaseId | null {
   if (!line || line.id === 'seeding') return null;
   failBootPhase(line.id, detail);
   return line.id;
+}
+
+/** The bootstrap's own catch. A required module that failed has already
+ *  written its cause to the ledger, and charging a phase as well would pin it
+ *  on a line that did not fail; anything else — a failed request records its
+ *  own, a missing root records nothing — is charged here, so the readout's
+ *  next paint goes on saying it. A failed optional module is never the cause
+ *  (the boot goes on whatever its outcome), so it does not stand in for one. */
+export function reportBootFailure(error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error);
+  const carried = (getBootSequence().modules ?? []).some((module) => (
+    module.state === 'failed' && !OPTIONAL_BOOT_MODULES.has(module.id)
+  ));
+  if (!carried) chargeBootFault(message);
+  showBootShellFault(message);
 }
 
 /** Hand a fault to the static shell. True only when the shell now shows it

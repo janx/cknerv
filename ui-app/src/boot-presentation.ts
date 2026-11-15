@@ -1,7 +1,17 @@
-import type { BootRequestSnapshot, BootSequenceSnapshot } from '@cknerv/ui/boot';
+import type { BootModuleId, BootRequestSnapshot, BootSequenceSnapshot } from '@cknerv/ui/boot';
 
 export const BOOT_SLOW_MS = 8_000;
 export const BOOT_RELOAD_MS = 30_000;
+
+/** The boot modules the page can do without: two hooks a live verification
+ *  reads. `startup.tsx` awaits them before the first render, so a slow one
+ *  still holds the view, but one that fails is recorded on the ledger and the
+ *  page boots without it — so its failure is not the boot's, here or in the
+ *  bootstrap's own catch (`reportBootFailure`). */
+export const OPTIONAL_BOOT_MODULES: ReadonlySet<BootModuleId> = new Set<BootModuleId>([
+  'cell-field',
+  'diagnostics',
+]);
 
 export interface BootPresentation {
   state: 'preparing' | 'receiving' | 'waiting' | 'view' | 'failed' | 'presented';
@@ -61,7 +71,9 @@ export function bootPresentation(sequence: BootSequenceSnapshot, nowMs: number):
   if (sequence.viewPresented) {
     return { state: 'presented', heading: '', detail: '', showReload: false, ...meshes };
   }
-  const failedModule = (sequence.modules ?? []).find((module) => module.state === 'failed');
+  const failedModule = (sequence.modules ?? []).find((module) => (
+    module.state === 'failed' && !OPTIONAL_BOOT_MODULES.has(module.id)
+  ));
   const failedPhase = sequence.phases.find((phase) => phase.state === 'failed');
   const finalRequestFailure = chain?.state === 'failed'
     ? chain

@@ -5,6 +5,7 @@ import {
   beginBootPhase,
   beginBootModule,
   beginBootRequest,
+  completeBootModule,
   completeBootPhase,
   completeBootRequest,
   failBootModule,
@@ -16,7 +17,7 @@ import {
   reportBootRequestResponse,
   resetBootSequenceForTest,
 } from '@cknerv/ui';
-import { bootPresentation } from '../src/boot-presentation';
+import { bootPresentation, OPTIONAL_BOOT_MODULES } from '../src/boot-presentation';
 import {
   BOOT_SHELL_DETAIL_ID,
   BOOT_SHELL_ID,
@@ -24,6 +25,7 @@ import {
   BOOT_SHELL_RELOAD_ID,
   chargeBootFault,
   installBootShellReadout,
+  reportBootFailure,
   showBootShellFault,
 } from '../src/boot-shell';
 import { BOOT_FACES, bootFaceTags } from '../vite-boot-faces';
@@ -237,6 +239,26 @@ describe('observed presentation', () => {
     });
   });
 
+  it('does not call a boot failed for a diagnostics hook that did not load', () => {
+    // The page boots without the hook (`startup.tsx`), so the shell may not
+    // say UNABLE TO LOAD CKNERV and offer RELOAD over a view on its way.
+    const chain = beginBootRequest('chain', 'chain-json', 0);
+    const cells = beginBootRequest('cells', 'cells-binary', 0);
+    completeBootRequest('chain', chain, 1);
+    completeBootRequest('cells', cells, 1);
+    for (const id of ['view', 'react-dom', 'cell-field', 'diagnostics'] as const) beginBootModule(id, 1);
+    completeBootModule('view', 2);
+    completeBootModule('react-dom', 2);
+    failBootModule('cell-field', 2, 'cell-field chunk unavailable');
+    failBootModule('diagnostics', 2, 'diagnostics chunk unavailable');
+    expect(bootPresentation(getBootSequence(), 3)).toMatchObject({
+      state: 'view',
+      heading: 'PREPARING THE VIEW',
+      showReload: false,
+    });
+    expect([...OPTIONAL_BOOT_MODULES].sort()).toEqual(['cell-field', 'diagnostics']);
+  });
+
   it('keeps the two request meshes independent and leaves the center open until presentation', () => {
     const chain = beginBootRequest('chain', 'chain-json', 0);
     const cells = beginBootRequest('cells', 'cells-binary', 0);
@@ -313,6 +335,32 @@ describe('startup shell lifecycle', () => {
     failBootPhase('snapshot', 'second description');
     expect(getBootSequence().phases.find((phase) => phase.id === 'snapshot')?.detail)
       .toBe('cells snapshot: 503');
+  });
+
+  it('charges a bootstrap failure to the boot unless a required module already carries it', () => {
+    installMarkup();
+    const stop = installBootShellReadout(() => 0);
+    completeBootPhase('instrument');
+    beginBootModule('diagnostics', 1);
+    failBootModule('diagnostics', 2, 'diagnostics chunk unavailable');
+    // A failure that wrote nothing of its own (no request, no required
+    // module): the diagnostics hook on the ledger is not its cause, so the
+    // fault is charged and is what the shell goes on saying.
+    reportBootFailure(new Error('startup root is missing'));
+    expect(getBootSequence().phases.find((phase) => phase.state === 'failed'))
+      .toMatchObject({ id: 'snapshot', detail: 'startup root is missing' });
+    expect(document.getElementById(BOOT_SHELL_ID)?.dataset.state).toBe('failed');
+    expect(document.getElementById(BOOT_SHELL_DETAIL_ID)?.textContent).toBe('startup root is missing');
+
+    // A required module that failed is its own cause: nothing more is charged.
+    resetBootSequenceForTest();
+    completeBootPhase('instrument');
+    beginBootModule('view', 1);
+    failBootModule('view', 2, 'view chunk unavailable');
+    reportBootFailure(new Error('view chunk unavailable'));
+    expect(getBootSequence().phases.some((phase) => phase.state === 'failed')).toBe(false);
+    expect(document.getElementById(BOOT_SHELL_DETAIL_ID)?.textContent).toBe('view chunk unavailable');
+    stop();
   });
 
   it('passes fault text to the static shell and reports when it is unavailable', () => {

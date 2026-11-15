@@ -149,24 +149,40 @@ export async function bootstrap(overrides: Partial<StartupDependencies> = {}): P
     dependencies.now,
     (module) => module.installCellFieldHook(dependencies.search),
   );
-  // Installs even if data fails: Promise.all observes this promise but cannot
-  // cancel the import or its install callback.
+  // Installs even if data fails: nothing here can cancel the import or its
+  // install callback.
   const diagnosticsPromise = observedModule(
     'diagnostics',
     dependencies.loadDiagnostics,
     dependencies.now,
     (module) => module.installPulseStatsHook(),
   );
+  // The two hooks are diagnostics, not the page (`OPTIONAL_BOOT_MODULES`).
+  // They are awaited before the first render, because the live verification
+  // recipes read them from the first frame, but a chunk of theirs that does
+  // not arrive is not a failed boot: `observedModule` has put it on the ledger
+  // (`DIAGNOSTICS FAILED` in the shell's DETAILS), it is said once here, and
+  // the page boots without it. Settled and warned the moment both are, so a
+  // required failure that ends the boot first leaves no rejection unobserved.
+  const optional = [['cell-field', cellFieldPromise], ['diagnostics', diagnosticsPromise]] as const;
+  const optionalModules = Promise.allSettled(optional.map(([, promise]) => promise))
+    .then((outcomes) => {
+      outcomes.forEach((outcome, index) => {
+        if (outcome.status === 'fulfilled') return;
+        console.warn(
+          `cknerv: the ${optional[index][0]} boot module did not load; booting without it`,
+          outcome.reason,
+        );
+      });
+    });
 
-  const results = await Promise.all([
+  const [chainResp, cellsResp, view, reactDom] = await Promise.all([
     chainPromise,
     cellsPromise,
     viewPromise,
     reactDomPromise,
-    cellFieldPromise,
-    diagnosticsPromise,
   ]);
-  const [chainResp, cellsResp, view, reactDom] = results;
+  await optionalModules;
   const root = reactDom.createRoot(dependencies.root());
   markBootViewPreparing(dependencies.now());
   root.render(

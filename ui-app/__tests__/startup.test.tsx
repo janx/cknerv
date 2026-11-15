@@ -4,6 +4,8 @@ import { resolve } from 'node:path';
 import { act } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  beginBootRequest,
+  completeBootRequest,
   getBootSequence,
   markBootViewPresented,
   resetBootSequenceForTest,
@@ -13,7 +15,15 @@ import { BOOT_SHELL_DETAIL_ID, BOOT_SHELL_ID, BOOT_SHELL_PHASE_ID, installBootSh
 import { bootstrap, type StartupDependencies } from '../src/startup';
 
 const INDEX_HTML = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
-const source = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
+
+/** The shipped document: the inert root, the shell and its inline script. */
+function installShippedShell(): void {
+  const parsed = new DOMParser().parseFromString(INDEX_HTML, 'text/html');
+  document.body.innerHTML = parsed.body.innerHTML;
+  const script = /<script>([\s\S]*?)<\/script>/.exec(INDEX_HTML)?.[1] ?? '';
+  // eslint-disable-next-line no-new-func
+  new Function(script)();
+}
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -161,15 +171,6 @@ describe('a render error has a face', () => {
     throw new Error(FAULT);
   }
 
-  /** The shipped document: the inert root, the shell and its inline script. */
-  function installShippedShell(): void {
-    const parsed = new DOMParser().parseFromString(INDEX_HTML, 'text/html');
-    document.body.innerHTML = parsed.body.innerHTML;
-    const script = /<script>([\s\S]*?)<\/script>/.exec(INDEX_HTML)?.[1] ?? '';
-    // eslint-disable-next-line no-new-func
-    new Function(script)();
-  }
-
   function mountedDependencies(
     Component: React.ComponentType<never>,
   ): StartupDependencies {
@@ -287,5 +288,105 @@ describe('a render error has a face', () => {
     const notice = root().querySelector('[role="alert"]');
     expect(notice, root().innerHTML).not.toBeNull();
     expect(notice?.textContent).toContain(FAULT);
+  });
+});
+
+describe('diagnostics cannot fail the boot', () => {
+  // `cell-field` and `diagnostics` are hooks a live verification reads, not
+  // parts of the page. They are awaited before the first render so they are
+  // installed by it, and a chunk of theirs that does not arrive used to be the
+  // whole boot's failure: `UNABLE TO LOAD CKNERV` for a page that had
+  // everything it needed.
+  const UNAVAILABLE = 'chunk unavailable';
+  let stopReadout: (() => void) | null = null;
+  let consoleWarn: ReturnType<typeof vi.spyOn>;
+
+  /** The two fetchers record their requests as the real ones do, so the
+   *  shell reads a boot whose data arrived. */
+  function recordedDependencies(events: string[]): StartupDependencies {
+    const dependencies = baseDependencies(events);
+    dependencies.fetchChain = vi.fn(async () => {
+      completeBootRequest('chain', beginBootRequest('chain', 'chain-json', 1), 2);
+      return chainResponse;
+    });
+    dependencies.fetchCells = vi.fn(async () => {
+      completeBootRequest('cells', beginBootRequest('cells', 'cells-binary', 1), 2);
+      return cellsResponse;
+    });
+    return dependencies;
+  }
+
+  beforeEach(() => {
+    consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })));
+    installShippedShell();
+    stopReadout = installBootShellReadout(() => 3);
+  });
+
+  afterEach(() => {
+    stopReadout?.();
+    stopReadout = null;
+    window.__cknervBootCleanup?.();
+    delete window.__cknervBootTakeover;
+    delete window.__cknervBootFault;
+    delete window.__cknervBootCleanup;
+    document.body.innerHTML = '';
+    consoleWarn.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ['diagnostics', 'install-cell-field', 'DIAGNOSTICS FAILED'],
+    ['cell-field', 'install-diagnostics', 'CELL-FIELD FAILED'],
+  ] as const)('boots past a %s hook that did not load', async (id, otherInstall, ledger) => {
+    const events: string[] = [];
+    const dependencies = recordedDependencies(events);
+    const fail = vi.fn(async () => { throw new Error(`${id} ${UNAVAILABLE}`); });
+    if (id === 'diagnostics') dependencies.loadDiagnostics = fail;
+    else dependencies.loadCellField = fail;
+
+    await expect(bootstrap(dependencies)).resolves.toBeUndefined();
+
+    // The page mounts, and the hook that did load is still installed first.
+    expect(events).toContain('render');
+    expect(events.indexOf(otherInstall)).toBeLessThan(events.indexOf('render'));
+    // The failure is the hook's: on the ledger, and said once on the console.
+    expect(getBootSequence().modules?.find((module) => module.id === id)).toMatchObject({
+      state: 'failed',
+      detail: `${id} ${UNAVAILABLE}`,
+    });
+    expect(consoleWarn).toHaveBeenCalledOnce();
+    expect(consoleWarn.mock.calls[0].join(' ')).toContain(id);
+    // …and not the page's: no fault charged, and the shell goes on preparing
+    // the view, with the hook named only in its DETAILS.
+    expect(getBootSequence().phases.every((phase) => phase.state !== 'failed')).toBe(true);
+    const shell = document.getElementById(BOOT_SHELL_ID)!;
+    expect(shell.dataset.state).toBe('view');
+    expect(document.getElementById(BOOT_SHELL_PHASE_ID)?.textContent).toBe('PREPARING THE VIEW');
+    expect(document.getElementById('cknerv-startup-diagnostics')?.textContent).toContain(ledger);
+  });
+
+  it('still fails on a required module, and leaves no optional rejection unhandled', async () => {
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      const events: string[] = [];
+      const dependencies = recordedDependencies(events);
+      const diagnostics = deferred<{ installPulseStatsHook(): void }>();
+      dependencies.loadReactDom = vi.fn(async () => { throw new Error('react-dom chunk unavailable'); });
+      dependencies.loadDiagnostics = vi.fn(() => diagnostics.promise);
+
+      await expect(bootstrap(dependencies)).rejects.toThrow('react-dom chunk unavailable');
+      // The optional hook gives up only after the boot already has.
+      diagnostics.reject(new Error(`diagnostics ${UNAVAILABLE}`));
+      await new Promise((settle) => { setTimeout(settle, 0); });
+
+      expect(unhandled).not.toHaveBeenCalled();
+      expect(events).not.toContain('render');
+      expect(document.getElementById(BOOT_SHELL_PHASE_ID)?.textContent).toBe('UNABLE TO LOAD CKNERV');
+      expect(document.getElementById(BOOT_SHELL_DETAIL_ID)?.textContent).toBe('react-dom chunk unavailable');
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
   });
 });
