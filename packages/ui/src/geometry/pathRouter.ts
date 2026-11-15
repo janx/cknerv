@@ -548,14 +548,15 @@ export interface RescueOriginOptions {
  *  count is read HERE, at use time, so a batch that holds the map across
  *  frames cannot carry a stale one.
  *
- *  ⭐ And a patch costs what it touched. An entry reads two things, both per
- *  id: membership and `pos_seed`, a pure function of the id. So an entry
- *  resolved at an older revision is still exact unless a patch since then
- *  set or deleted its id — and the patcher records those ids
- *  (`stagedCellMapChangesSince`). Those slots get stamp `0`, which no live
- *  generation ever is, and are re-read when the walk reaches them; the rest
- *  of the table stands. A full refill used to follow every block's patch:
- *  ~1 ms of map reads at 12,000 Cells for a patch of a few. When the journal
+ *  ⭐ And a patch costs what it changed. An entry reads two things, both per
+ *  id: membership and `pos_seed`. So an entry resolved at an older revision
+ *  is still exact unless a patch since then added or removed its id or
+ *  changed its position — and the patcher records exactly those ids
+ *  (`stagedCellMapChangesSince`), not the Cells a clamped rebuild merely
+ *  moved to other slots. Those slots get stamp `0`, which no live generation
+ *  ever is, and are re-read when the walk reaches them; the rest of the table
+ *  stands. A full refill used to follow every block's patch: ~1 ms of map
+ *  reads at 12,000 Cells on a quiet bench, more in the page. When the journal
  *  does not reach back (it started over, or the map is a new instance), the
  *  generation turns as before. */
 function beginPositions(

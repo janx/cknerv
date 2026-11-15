@@ -936,4 +936,29 @@ describe('the rescue table follows a stage patched in place', () => {
     expect(back.path).toEqual([8, 7, 6, 5, 4, 3, 2, 1]);
     expect(back.path).toEqual(back.reference);
   });
+
+  it('re-reads a Cell whose record moved, and not one that only changed slots', () => {
+    const state = createCellRenderMapState();
+    const scratch = createRouteScratch();
+    const map = stage(state, ALL);
+    expect(rescueOver(map, scratch).path).toEqual([8, 7, 6, 5, 4, 3, 2, 1]);
+    const generation = scratch.posGeneration;
+
+    // The best origin's record is replaced by one placed far from the anchor
+    // (a resync onto a server with another helix): the table follows it.
+    const far = ALL.map((c) => (c.id === 8 ? { ...c, pos_seed: [-500, 0, 0] as [number, number, number] } : c));
+    expect(stage(state, far)).toBe(map);
+    const moved = rescueOver(map, scratch);
+    expect(moved.path).toEqual([7, 6, 5, 4, 3, 2, 1]);
+    expect(moved.path).toEqual(moved.reference);
+
+    // What a clamped rebuild publishes — every record refreshed, every Cell
+    // one slot over — changes no answer, and costs no generation.
+    const shifted = [...far.slice(1), far[0]].map((c) => ({ ...c }));
+    expect(stage(state, shifted)).toBe(map);
+    const after = rescueOver(map, scratch);
+    expect(after.path).toEqual(moved.path);
+    expect(after.path).toEqual(after.reference);
+    expect(scratch.posGeneration).toBe(generation);
+  });
 });

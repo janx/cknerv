@@ -218,26 +218,91 @@ describe('the rescue over forty dark blocks of the bench stage', () => {
     expect(walk(scratch)).toEqual(first);
     expect(reads()).toBeLessThanOrEqual(back.length);
 
-    // A patch wider than the journal (every staged Cell's record replaced):
-    // the table cannot know what moved, so it reads the stage again — and
+    // A patch wider than the journal (more Cells leave than it holds): the
+    // table cannot know what moved, so it reads the stage again — and
     // answers what a fresh table does.
-    const replaced = state.cells!.map((c) => ({ ...c }));
+    const leaving = state.cells!
+      .filter((c) => c.id !== block.dst)
+      .slice(0, STAGED_CELL_MAP_JOURNAL_CAP + 1)
+      .map((c) => c.id);
+    const gone2 = new Set(leaving);
+    const kept = state.cells!.filter((c) => !gone2.has(c.id));
     syncCellRenderMap(state, {
-      cells: replaced,
+      cells: kept,
       previousCells: state.cells!,
-      ranges: [{ start: 0, count: replaced.length }],
-      membershipChanged: false,
+      ranges: [{ start: 0, count: kept.length }],
+      membershipChanged: true,
       entered: [],
-      exited: [],
-      topologyChanged: false,
+      exited: leaving,
+      topologyChanged: true,
       topologyVersion: 0,
-      mode: 'incremental',
+      mode: 'rebuild',
     });
-    expect(replaced.length).toBeGreaterThan(STAGED_CELL_MAP_JOURNAL_CAP);
     counting.gets = 0;
     counting.hass = 0;
-    expect(walk(scratch)).toEqual(first);
+    const thinned = walk(scratch);
     expect(reads()).toBeGreaterThan(STAGED_CELL_MAP_JOURNAL_CAP);
+    expect(thinned).toEqual(walk(createRouteScratch()));
+  });
+
+  it('pays nothing for the Cells a clamped rebuild only moved or refreshed', () => {
+    // Live, the presentation clamp bites on a composed stage, so every sync
+    // is a rebuild whose ranges are a whole-list diff: thousands of the same
+    // Cells shift to new slots while one to four arrive or leave (the T6c
+    // probe: ~3,200 slots written for 1–4 arrivals). Those writes change no
+    // membership and no position, so the table pays the arrivals and the
+    // departures — not the shift, and not a journal emptied by it.
+    const stage = rescueStage();
+    const block = stage.blocks[0];
+    const scratch = createRouteScratch();
+    const all = [...stage.cells.values()] as unknown as Cell[];
+    const first = rescueOrigin(
+      stage.graph, block.dst, anchorProximity(stage.cells, block.anchor!),
+      { scratch: createRouteScratch() },
+    )!;
+    // Two Cells held back to arrive, two on the answer to leave.
+    const arriving = all.filter((c) => !first.includes(c.id) && c.id !== block.dst)
+      .slice(0, 2);
+    const leaving = [first[1], first[2]];
+    const start = all.filter((c) => !arriving.includes(c));
+    const counting = new CountingCells(start.map(
+      (c): [number, RescueStageCell] => [c.id, c as unknown as RescueStageCell],
+    ));
+    const state: CellRenderMapState = {
+      map: counting as unknown as Map<number, Cell>,
+      cells: start,
+    };
+    const walk = (on: RouteScratch) => rescueOrigin(
+      stage.graph, block.dst, anchorProximity(counting, block.anchor!), { scratch: on },
+    );
+    walk(scratch);
+
+    // Every Cell one slot over and its record refreshed, two out, two in, and
+    // the whole list written — the shape of every clamped rebuild.
+    const stay = start.filter((c) => !leaving.includes(c.id));
+    const next = [...stay.slice(1), stay[0], ...arriving].map((c) => ({ ...c }));
+    syncCellRenderMap(state, {
+      cells: next,
+      previousCells: state.cells!,
+      ranges: [{ start: 0, count: next.length }],
+      membershipChanged: true,
+      entered: arriving.map((c) => c.id),
+      exited: leaving,
+      topologyChanged: true,
+      topologyVersion: 0,
+      mode: 'rebuild',
+    });
+    expect(state.map).toBe(counting);
+    counting.gets = 0;
+    counting.hass = 0;
+    const after = walk(scratch)!;
+    expect(reads()).toBeLessThanOrEqual(4);
+    for (const id of leaving) expect(after).not.toContain(id);
+    expect(after).toEqual(walk(createRouteScratch()));
+
+    function reads(): number {
+      return counting.gets + counting.hass;
+    }
   });
 
   it('reaches for an origin far past any margin a hop cap could allow', () => {

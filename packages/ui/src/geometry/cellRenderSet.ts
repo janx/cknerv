@@ -256,17 +256,24 @@ function bumpStagedCellMapRevision(map: ReadonlyMap<number, unknown>): number {
   return revision;
 }
 
-/** How many touched ids a staged map's change journal holds before it starts
- *  over. A block patches tens to a few hundred ids, so this spans several
- *  blocks between two readers; a reader the journal no longer reaches back to
- *  re-reads the whole map, which is what it did before the journal existed —
- *  and past a third of a 12,000-Cell stage the journal would cost nearly as
- *  much to walk as the map. */
+/** How many changed ids a staged map's change journal holds before it starts
+ *  over. A block changes the membership of tens to a few hundred ids, so this
+ *  spans several blocks between two readers; a reader the journal no longer
+ *  reaches back to re-reads the whole map, which is what it did before the
+ *  journal existed — and past a third of a 12,000-Cell stage the journal
+ *  would cost nearly as much to walk as the map. */
 export const STAGED_CELL_MAP_JOURNAL_CAP = 4096;
 
-/** The ids each patch of one staged map touched, newest last. */
+function samePosSeed(
+  a: readonly [number, number, number],
+  b: readonly [number, number, number],
+): boolean {
+  return a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+}
+
+/** The ids each patch of one staged map changed, newest last. */
 interface StagedCellMapJournal {
-  /** Every id a patch touched AFTER this revision is in `ids`. */
+  /** Every id a patch changed AFTER this revision is in `ids`. */
   base: number;
   ids: number[];
   /** `starts[k]`: where revision `base + k + 1`'s ids begin in `ids`. */
@@ -278,16 +285,19 @@ const stagedCellMapJournals = new WeakMap<
   StagedCellMapJournal
 >();
 
-/** The ids `syncCellRenderMap` set or deleted in `map` since `revision` —
- *  duplicates possible, `[]` when nothing moved — or `null` when the journal
- *  does not reach back that far (it started over past
+/** The ids whose membership or `pos_seed` `syncCellRenderMap` changed in
+ *  `map` since `revision` — added, removed, or replaced by a record placed
+ *  elsewhere; duplicates possible, `[]` when nothing changed — or `null` when
+ *  the journal does not reach back that far (it started over past
  *  `STAGED_CELL_MAP_JOURNAL_CAP`, or the map was built after `revision`).
  *
- *  It is the per-id half of `stagedCellMapRevision`: a consumer that keeps
- *  something per id, resolved at an older revision, re-reads exactly these
- *  ids instead of the whole map — and on `null`, the whole map. Every write
- *  the map ever takes is one of these: `syncCellRenderMap` is its only
- *  writer. */
+ *  It is the per-id half of `stagedCellMapRevision`, for a consumer that
+ *  keeps, per id, whether the map holds it and where it sits: it re-reads
+ *  exactly these ids instead of the whole map — and on `null`, the whole
+ *  map. A Cell that only changed slots, or whose record was replaced with
+ *  its position unchanged (a death stamp, a tag, a payload refresh), is not
+ *  listed: neither answer moved. `syncCellRenderMap` is the map's only
+ *  writer, so nothing else can move them. */
 export function stagedCellMapChangesSince(
   map: ReadonlyMap<number, unknown>,
   revision: number,
@@ -314,7 +324,8 @@ export function stagedCellMapChangesSince(
  * content keys on `stagedCellMapRevision` as well, which every patch and
  * rebuild below advances, and re-reads what moved through
  * `stagedCellMapChangesSince`, which every patch records at the cost of the
- * ids it touches.
+ * ids it touches — and lists only the ids whose membership or position it
+ * changed.
  *
  * Advance this with EVERY update the cursor publishes: a skipped generation
  * leaves the patch describing a base the map no longer holds. That is
@@ -347,15 +358,29 @@ export function syncCellRenderMap(
   // Departures first: an id the same patch removed and re-added is in
   // neither list, and a slot a departure freed is republished as a range.
   for (const id of update.exited) {
-    map.delete(id);
-    ids.push(id);
+    if (map.delete(id)) ids.push(id);
   }
+  // ⚠️ The journal lists what a per-id reader keys on — membership and
+  // `pos_seed` — and nothing else. A range names every slot whose OCCUPANT
+  // changed, and while the presentation clamp bites every sync is a rebuild
+  // whose ranges are a whole-list diff: a shift moves thousands of the same
+  // Cells to new slots per block (measured live: ~3,200 slots for 1–4
+  // arrivals). Journalled, those emptied the journal every block and
+  // re-read the stage on every rescue. A record replaced with its position
+  // intact is not listed either; its position is COMPARED rather than assumed
+  // unchanged: one server life gives every record of an id
+  // `helix_seed_for(id)`, but a page that outlives a restart onto a binary
+  // with another helix is handed the new positions on its resync.
   for (const range of update.ranges) {
     const end = range.start + range.count;
     for (let slot = range.start; slot < end; slot += 1) {
       const cell = update.cells[slot];
+      const held = map.get(cell.id);
+      if (held === cell) continue;
       map.set(cell.id, cell);
-      ids.push(cell.id);
+      if (held === undefined || !samePosSeed(held.pos_seed, cell.pos_seed)) {
+        ids.push(cell.id);
+      }
     }
   }
   if (
