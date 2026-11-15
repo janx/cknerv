@@ -11,10 +11,11 @@ import { describe, expect, it } from 'vitest';
 import {
   BRIDGE_PRE_BUILD_VERSION,
   BRIDGE_STEP_ESTIMATE_MS,
+  bridgeAfterSync,
   bridgeRunDecision,
   bridgeInputVersionMatches,
-  bridgeStepAfterSync,
   nextBridgeStep,
+  type BridgeAfterSync,
   type BridgeBuildStep,
   type PendingBridgeBuild,
 } from '../../src/nerve/bridgeSchedule';
@@ -134,29 +135,116 @@ describe('the bridge build as three steps', () => {
   });
 });
 
+/** Two anchor indexes, as the layer holds them: compared by identity. */
+const ANCHOR = { placement: 'current' };
+const OLD_ANCHOR = { placement: 'before the re-anchor' };
+
+/** What a sync's answer leaves for the next step, without the claim. */
+const verdictOf = (after: BridgeAfterSync<unknown>) => ({
+  verdict: after.verdict,
+  step: after.step,
+});
+
 describe('what a newer arm inherits from the sequence it replaced', () => {
+  // No claim in these: the layer holds nothing selected against this anchor
+  // index, so the skip is not on the table and only the inheritance is.
   it('re-selects whenever the sync says a host moved', () => {
     // The one thing the arm has always guaranteed: a selection over one
     // build's hosts is never reconciled onto another build's strokes.
     for (const step of ['select', 'reconcile'] as const) {
-      expect(bridgeStepAfterSync(true, step, true)).toBe('select');
+      expect(verdictOf(bridgeAfterSync(null, ANCHOR, true, step, true)))
+        .toEqual({ verdict: 'select', step: 'select' });
     }
   });
 
   it('takes the replaced sequence\'s place when its own sync moved nothing', () => {
-    expect(bridgeStepAfterSync(false, 'select', true)).toBe('select');
-    expect(bridgeStepAfterSync(false, 'reconcile', true)).toBe('reconcile');
+    // At the step it was at — a part-run selector carries over just as a
+    // part-landed reconcile does.
+    expect(verdictOf(bridgeAfterSync(null, ANCHOR, false, 'select', true)))
+      .toEqual({ verdict: 'resume', step: 'select' });
+    expect(verdictOf(bridgeAfterSync(null, ANCHOR, false, 'reconcile', true)))
+      .toEqual({ verdict: 'resume', step: 'reconcile' });
   });
 
   it('re-selects for a sequence that was still in its own sync', () => {
     // Nothing was chosen yet, so there is nothing to inherit.
-    expect(bridgeStepAfterSync(false, 'sync', true)).toBe('select');
-    expect(bridgeStepAfterSync(false, null, true)).toBe('select');
+    expect(verdictOf(bridgeAfterSync(null, ANCHOR, false, 'sync', true)))
+      .toEqual({ verdict: 'select', step: 'select' });
+    expect(verdictOf(bridgeAfterSync(null, ANCHOR, false, null, true)))
+      .toEqual({ verdict: 'select', step: 'select' });
   });
 
   it('re-selects when the anchor index the plans were built against is gone', () => {
     // A re-anchor arms a build of its own, and every plan is keyed on the
     // index it was planned in.
-    expect(bridgeStepAfterSync(false, 'reconcile', false)).toBe('select');
+    expect(verdictOf(bridgeAfterSync(OLD_ANCHOR, ANCHOR, false, 'reconcile', false)))
+      .toEqual({ verdict: 'select', step: 'select' });
+  });
+});
+
+describe('what the layer may claim it holds', () => {
+  // ⭐ The claim is the anchor index the last LANDED reconcile selected
+  // against; the layer writes it there and nowhere else. These walk the
+  // claim through whole sequences the way the layer threads it: each sync's
+  // answer hands back the claim the next one is asked with.
+  it('skips a quiet build against the selection the layer holds', () => {
+    // The steady state of a composed stage: X reconciled against this index,
+    // and the next build's sync moved nothing.
+    const after = bridgeAfterSync(ANCHOR, ANCHOR, false, null, false);
+    expect(after).toEqual({ verdict: 'skip', step: null, claim: ANCHOR });
+    // The skip still wins over an inheritance it would make pointless.
+    expect(bridgeAfterSync(ANCHOR, ANCHOR, false, 'reconcile', true).verdict)
+      .toBe('skip');
+  });
+
+  it('resumes, and does not skip, a quiet build whose predecessor moved hosts and never reconciled', () => {
+    // X reconciled against ANCHOR. Build A's sync moved a host, and A goes on
+    // to select.
+    let claim: typeof ANCHOR | null = ANCHOR;
+    const a = bridgeAfterSync(claim, ANCHOR, true, null, false);
+    expect(a.verdict).toBe('select');
+    claim = a.claim;
+
+    // A newer arm B replaces A part-way through its selection. B's own sync
+    // compares against the registry A committed and answers that nothing
+    // moved — which, with X's claim still standing, was a skip onto X's
+    // strokes. B takes A's place instead.
+    const b = bridgeAfterSync(claim, ANCHOR, false, 'select', true);
+    expect(b).toEqual({ verdict: 'resume', step: 'select', claim: null });
+    // Because A's sync took the claim back the moment it answered: the
+    // registry said something the layer did not hold.
+    expect(a).toEqual({ verdict: 'select', step: 'select', claim: null });
+
+    // And the same quiet answer while A was landing its reconcile goes on with
+    // that reconcile, not with a skip over a half-landed layer.
+    expect(bridgeAfterSync(claim, ANCHOR, false, 'reconcile', true))
+      .toEqual({ verdict: 'resume', step: 'reconcile', claim: null });
+  });
+
+  it('re-selects for the next quiet build when the selection threw', () => {
+    // X reconciled; A's sync moved a host, and A's selection threw. A step B
+    // that threw leaves nothing to reconcile, so A closes without landing —
+    // no reconcile, no claim.
+    let claim: typeof ANCHOR | null = ANCHOR;
+    claim = bridgeAfterSync(claim, ANCHOR, true, null, false).claim;
+
+    // B arrives with nothing to inherit and a sync that moved nothing. The
+    // layer still holds X's strokes, so B has to select.
+    const b = bridgeAfterSync(claim, ANCHOR, false, null, false);
+    expect(b).toEqual({ verdict: 'select', step: 'select', claim: null });
+    expect(claim).toBeNull();
+
+    // Once B's reconcile lands, the layer claims it, and quiet builds skip
+    // again.
+    claim = ANCHOR;
+    expect(bridgeAfterSync(claim, ANCHOR, false, null, false).verdict).toBe('skip');
+  });
+
+  it('keeps the claim across a quiet sync, and keeps no claim to another anchor index', () => {
+    // A quiet sync leaves whatever the layer held — including a claim to the
+    // index before a re-anchor, which no build against the new one can skip on.
+    expect(bridgeAfterSync(OLD_ANCHOR, ANCHOR, false, null, false))
+      .toEqual({ verdict: 'select', step: 'select', claim: OLD_ANCHOR });
+    expect(bridgeAfterSync(OLD_ANCHOR, ANCHOR, true, null, false).claim).toBeNull();
   });
 });

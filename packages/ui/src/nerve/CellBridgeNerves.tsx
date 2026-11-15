@@ -106,9 +106,9 @@ import {
 import { blockFrameNowMs, blockFrameStats } from './blockFrameStats';
 import {
   BRIDGE_STEP_ESTIMATE_MS,
+  bridgeAfterSync,
   bridgeInputVersionMatches,
   bridgeRunDecision,
-  bridgeStepAfterSync,
   nextBridgeStep,
   type BridgeBuildStep,
   type PendingBridgeBuild,
@@ -402,8 +402,10 @@ export default function CellBridgeNerves({
   const registryRef = useRef(createBridgeHostRegistry());
   const coverageCacheRef = useRef<Map<number, number>>(new Map());
   const planCacheRef = useRef<Map<number, BridgeHostPlan>>(new Map());
-  /** The anchor index the last selection ran against, and how many bridges
-   *  it chose — what a skipped build reports to the boot gate in place of the
+  /** The anchor index the last reconcile that landed selected against — null
+   *  from the moment a sync moves a host until the next reconcile lands (the
+   *  claim `bridgeAfterSync` reads and retracts) — and how many bridges it
+   *  chose: what a skipped build reports to the boot gate in place of the
    *  selection it did not need to run. */
   const selectedAgainstRef = useRef<BridgeAnchorIndex | null>(null);
   const selectedCountRef = useRef(0);
@@ -540,51 +542,56 @@ export default function CellBridgeNerves({
         endCpuProbe(hostsProbe);
         if (!syncProgress.done) {
           repeatStep = true;
-        }
-        // ⭐ The skip. The registry is exact about what the selection reads, so
-        // a build that moved no host against the same anchors would select the
-        // same bridges, reconcile them to zero movement, and leave the layer as
-        // it is — the steady state of a composed stage, and every refill build
-        // on a cold server. None of that work is done, and the two steps behind
-        // this one are never even started. The boot record still hears from
-        // this build: first report wins in the gate, and the answer is the last
-        // selection's, which is what this build's would have been.
-        if (syncProgress.done
-          && !running.syncJob.moved
-          && selectedAgainstRef.current === anchorIndex) {
-          const now = simClock.elapsedSec;
-          bridgeStats.observeBuild(true, 0);
-          if (version >= 1) {
-            reportBootBridgeSelected(
-              selectedCountRef.current > 0 ? now + GROWTH_MS / 1000 : now,
-            );
-          }
-          finished = true;
-        }
-        if (syncProgress.done && !finished) {
-          // ⭐ What a newer arm inherits. The restart at this step is kept —
-          // only the sync knows whether the two builds' hosts differ — but
-          // when it answers that none of them moved, the sequence this arm
-          // replaced was working towards this build's own answer, and
-          // re-selecting is re-deriving a part-built result. A burst that
-          // lands builds closer together than the pipeline used to leave the
-          // layer on the hosts of a build several landings old until it
-          // ended (L2-5). See `bridgeStepAfterSync` for why `moved === false`
-          // makes a part-run scan over the churned registry safe.
+        } else {
+          // The sync has answered, and `bridgeAfterSync` is the whole of what
+          // follows from it. ⚠️ Its claim is written back FIRST, whatever the
+          // verdict: a sync that moved a host has rewritten the registry the
+          // last reconcile selected from, so the layer stops claiming that
+          // selection here — not when this sequence's own reconcile lands,
+          // which a newer arm or a throw can stop from ever happening.
           const superseded = running.superseded;
-          resumedStep = bridgeStepAfterSync(
+          const after = bridgeAfterSync(
+            selectedAgainstRef.current,
+            anchorIndex,
             running.syncJob.moved,
             superseded?.step ?? null,
             superseded !== null && superseded.pending.anchorIndex === anchorIndex,
           );
-          if (superseded !== null && resumedStep !== 'select') {
-            running.selection = superseded.selection;
-            running.selectionJob = superseded.selectionJob;
-            running.reconcileJob = superseded.reconcileJob;
+          selectedAgainstRef.current = after.claim;
+          if (after.verdict === 'skip') {
+            // ⭐ The skip. The registry is exact about what the selection
+            // reads, so a build that moved no host against the layer's own
+            // anchors would select the same bridges, reconcile them to zero
+            // movement, and leave the layer as it is — the steady state of a
+            // composed stage, and every refill build on a cold server. None of
+            // that work is done, and the two steps behind this one are never
+            // even started. The boot record still hears from this build: first
+            // report wins in the gate, and the answer is the last selection's,
+            // which is what this build's would have been.
+            const now = simClock.elapsedSec;
+            bridgeStats.observeBuild(true, 0);
+            if (version >= 1) {
+              reportBootBridgeSelected(
+                selectedCountRef.current > 0 ? now + GROWTH_MS / 1000 : now,
+              );
+            }
+            finished = true;
+          } else {
+            // ⭐ What a newer arm inherits when its sync moved nothing: the
+            // sequence it replaced was working towards this build's own
+            // answer, and re-selecting is re-deriving a part-built result
+            // (L2-5). See `bridgeAfterSync` for why `moved === false` makes a
+            // part-run scan over the churned registry safe.
+            if (after.verdict === 'resume' && superseded !== null) {
+              running.selection = superseded.selection;
+              running.selectionJob = superseded.selectionJob;
+              running.reconcileJob = superseded.reconcileJob;
+            }
+            resumedStep = after.step;
           }
           // Whatever it held is either this sequence's now or discarded; a
           // build that gets no further than its own sync hands the next arm
-          // nothing, which is what `bridgeStepAfterSync` reads as null.
+          // nothing, which `bridgeAfterSync` reads as a null step.
           running.superseded = null;
         }
       } else if (step === 'select') {
@@ -625,7 +632,8 @@ export default function CellBridgeNerves({
           // actually holds. A sequence a newer arm replaced between B and C
           // chose bridges that were never reconciled, and a `selectedAgainst`
           // written for it would let the next build skip onto a layer that
-          // holds the selection before last.
+          // holds the selection before last. This is the only place the claim
+          // is made; a sync that moves a host takes it back.
           selectedAgainstRef.current = anchorIndex;
           selectedCountRef.current = selection.bridges.length;
 

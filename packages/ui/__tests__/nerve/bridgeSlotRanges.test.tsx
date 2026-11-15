@@ -741,6 +741,46 @@ describe('the bridge layer selects on a frame, never in the commit', () => {
     expect(select).toHaveBeenCalledTimes(1);
   });
 
+  it('does not skip onto a layer whose hosts a superseded build moved', () => {
+    // ⚠️ F3. A build whose sync moved a host rewrote the registry the skip's
+    // claim was about — and if a newer arm replaces it before its reconcile
+    // lands, the layer still holds the selection before last. The newer
+    // build's own sync then reports nothing moved (the registry is already
+    // where it wants it), so a claim left standing would skip it onto a layer
+    // that never received the moved host's bridges.
+    const select = vi.mocked(createBridgeSelectionJob);
+    const landed = { current: -1 };
+    commit([1], 0, landed);
+    landed.current = 1;
+    frame(0);
+    frame(0);
+    frame(0);
+    expect(bridgeStats.builds).toBe(1);
+    const buffers = bridgeBuffers();
+    expect(slotsOfHost(buffers, 64)).toEqual([]);
+
+    // Build 2 brings host 2: its sync moves it into the registry, and then
+    // build 3 (the same hosts) replaces it before it has selected.
+    commit([1, 2], 0.1, landed);
+    landed.current = 2;
+    frame(0.1);
+    expect(select).toHaveBeenCalledTimes(1);
+    commit([1, 2], 0.1, landed);
+    landed.current = 3;
+    for (let step = 0; step < 6; step += 1) frame(0.1);
+
+    // Host 2 is on the layer, which settles where a from-scratch layer over
+    // the same builds would — because build 3 selected rather than skipped.
+    frame(0.1 + SETTLED_SEC);
+    expect(slotsOfHost(buffers, 64).length).toBeGreaterThan(0);
+    expect(writtenBlocks(buffers)).toEqual(reference(
+      [{ ids: [1], atSec: 0 }, { ids: [1, 2], atSec: 0.1 }],
+      0.1 + SETTLED_SEC,
+    ));
+    expect(bridgeStats.selectionsSkipped).toBe(0);
+    expect(select).toHaveBeenCalledTimes(2);
+  });
+
   it('yields the frame to the drain and the plan slice, and is never starved', () => {
     // The measured block frame: the drain and the live-plan slice have
     // already taken the frame's heavy budget, and the class's step is what

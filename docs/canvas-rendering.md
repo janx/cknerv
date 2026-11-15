@@ -2309,8 +2309,12 @@ current staged structure.
   captured for the same landed generation. The anchor a build selected against is
   written by the RECONCILE step, not the selection, so a sequence a newer arm
   replaces between the two cannot make the next build's host-sync skip fire
-  against a selection that never reached a stroke; the strokes the reconcile
-  moves still reach the admission pass on the commit frame. Reconcile rebases a
+  against a selection that never reached a stroke; and a sync that completes
+  with a moved host retracts that claim at once (`bridgeAfterSync`), so a build
+  whose moved hosts a newer arm or a throw kept from ever reconciling cannot
+  leave the next quiet build skipping onto the selection before last. The
+  strokes the reconcile moves still reach the admission pass on the commit
+  frame. Reconcile rebases a
   revival on the live stroke map in case animation reaped it between slices. A
   restart carries the spend, so the build that finishes owns what the class paid
   getting there.
@@ -2332,8 +2336,8 @@ current staged structure.
   inserted mid-walk sits at the excluded rung (`UNCOUNTED` is `+Infinity`) until
   the commit says otherwise, so a half-synced newcomer takes no stroke.
 - **A newer arm inherits the selection its predecessor was making** when its own
-  sync reports that nothing the selection reads has moved (`bridgeStepAfterSync`,
-  four lines). The restart at `sync` stays — hosts of two builds may not be mixed
+  sync reports that nothing the selection reads has moved (`bridgeAfterSync`'s
+  `resume` verdict). The restart at `sync` stays — hosts of two builds may not be mixed
   inside one selection, and only the sync knows whether they differ — but a
   burst lands builds closer together than the pipeline, so throwing the answer
   away left the layer showing the hosts of a build several landings old until the

@@ -97,9 +97,21 @@ describe('the bridge layer stays inside its own budget', () => {
     // reports as unmoved skips the selection and the reconcile alike — the
     // gate sits in front of the resumable selector, not behind it.
     expect(LAYER_CODE).toContain('running.syncJob ??= createBridgeHostSyncJob(');
-    expect(LAYER_CODE)
-      .toContain('&& !running.syncJob.moved');
-    expect(LAYER_CODE.indexOf('&& !running.syncJob.moved'))
+    // The skip is a verdict of `bridgeAfterSync`, asked with the layer's
+    // claim and the sync's answer — and the claim it hands back is written
+    // before anything follows from the verdict, so a sync that moved a host
+    // retracts the claim even when its own sequence never lands a reconcile.
+    expect(LAYER_CODE).toMatch(
+      /bridgeAfterSync\(\s*selectedAgainstRef\.current,\s*anchorIndex,\s*running\.syncJob\.moved,/,
+    );
+    // No second, hand-rolled skip test beside it, and two writers of the
+    // claim: this retraction and the landed reconcile.
+    expect(LAYER_CODE).not.toContain('!running.syncJob.moved');
+    expect(LAYER_CODE.match(/selectedAgainstRef\.current = /g)).toHaveLength(2);
+    const retract = LAYER_CODE.indexOf('selectedAgainstRef.current = after.claim;');
+    expect(retract).toBeGreaterThan(LAYER_CODE.indexOf('bridgeAfterSync('));
+    expect(retract).toBeLessThan(LAYER_CODE.indexOf("if (after.verdict === 'skip') {"));
+    expect(LAYER_CODE.indexOf("if (after.verdict === 'skip') {"))
       .toBeLessThan(LAYER_CODE.indexOf('createBridgeSelectionJob('));
     // A selection that moved reaches the layer as the LIST of strokes it
     // moved, which the next frame admits into spans of their own. It never
@@ -209,20 +221,28 @@ describe('the bridge layer stays inside its own budget', () => {
       LAYER_CODE.indexOf('const runBridgeBuild ='),
       LAYER_CODE.lastIndexOf('useEffect('),
     );
-    expect(body).toContain('bridgeStepAfterSync(');
+    expect(body).toContain('bridgeAfterSync(');
     expect(body).toContain('running.syncJob.moved,');
     // Inherited whole: the chosen bridges, the part-run selector, and the
-    // reconcile that was landing them.
+    // reconcile that was landing them — on the rule's `resume` and no other
+    // verdict, so a part-run selector carries over exactly as a part-landed
+    // reconcile does.
+    const inherit = body.indexOf("if (after.verdict === 'resume' && superseded !== null) {");
+    expect(inherit).toBeGreaterThan(-1);
     for (const inherited of [
       'running.selection = superseded.selection;',
       'running.selectionJob = superseded.selectionJob;',
       'running.reconcileJob = superseded.reconcileJob;',
-    ]) expect(body).toContain(inherited);
+    ]) {
+      expect(body).toContain(inherited);
+      expect(body.indexOf(inherited)).toBeGreaterThan(inherit);
+    }
     // Behind the skip, never in front of it: a build whose selection the
     // layer already holds does no work at all, inherited or not.
-    expect(body.indexOf('finished = true;'))
-      .toBeLessThan(body.indexOf('bridgeStepAfterSync('));
+    expect(body.indexOf("if (after.verdict === 'skip') {"))
+      .toBeLessThan(inherit);
     // And the step the rule names is the step the sequence goes on from.
+    expect(body).toContain('resumedStep = after.step;');
     expect(body).toContain('resumedStep ?? nextBridgeStep(step)');
     // Held for exactly the one frame it can be inherited on.
     expect(body).toContain('running.superseded = null;');
