@@ -991,11 +991,11 @@ export default function App({
   // polls (version/connections) replace the array without changing the id
   // set, and this list feeds localCkbPos → the whole P2P topology memo.
   const ckbNodeIdsSig = useMemo(
-    () => chainNodes.map((n) => n.id).join(' '),
+    () => chainNodes.map((n) => n.id).join('\u0000'),
     [chainNodes],
   );
   const ckbNodeIds = useMemo(() => {
-    const ids = ckbNodeIdsSig.length > 0 ? ckbNodeIdsSig.split(' ') : [];
+    const ids = ckbNodeIdsSig.length > 0 ? ckbNodeIdsSig.split('\u0000') : [];
     return ids.length > 0 ? ids : ['ckb:local'];
   }, [ckbNodeIdsSig]);
 
