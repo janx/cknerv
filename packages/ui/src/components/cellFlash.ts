@@ -1,8 +1,45 @@
 import type { MutableRefObject } from 'react';
+import type { CellLink } from '@cknerv/types';
 import type { CellRenderRange } from '../geometry/cellRenderSet';
 
 /** Exact Cell ids whose flash timestamp changed since the last GPU commit. */
 export type CellFlashDirtyIdsRef = MutableRefObject<Set<number>>;
+
+/** The Cells a block's write acknowledgement flashes: every input then every
+ * output of each link stamped at or after `sinceMs`, in link order, each id
+ * once — and only the ids `isDrawn` admits, at most `max` of them.
+ *
+ * ⚠️ `isDrawn` is the test of what the galaxy DRAWS (the caller's id → slot
+ * lookup), never of which cache home holds the record. A block's endpoints
+ * reach the stage from either home: a spent input older than the session is
+ * staged with its record in `displayResidents`, never in `cells`, so a test
+ * against `cells` gave it no flash at all — while a retained Cell that is not
+ * on stage passed that test, drew nothing, and spent a place of the cap that
+ * a drawn Cell further down the block then went without. An id the test
+ * refuses takes no place: the cap bounds the flashes, not the ids looked at. */
+export function blockHighlightIds(
+  links: readonly Pick<CellLink, 'at_ms' | 'from_ids' | 'to_ids'>[],
+  sinceMs: number,
+  isDrawn: (cellId: number) => boolean,
+  max: number,
+): number[] {
+  const ids: number[] = [];
+  if (max <= 0) return ids;
+  const seen = new Set<number>();
+  for (const link of links) {
+    if (link.at_ms < sinceMs) continue;
+    for (const endpoints of [link.from_ids, link.to_ids]) {
+      for (const cellId of endpoints) {
+        if (seen.has(cellId)) continue;
+        seen.add(cellId);
+        if (!isDrawn(cellId)) continue;
+        ids.push(cellId);
+        if (ids.length >= max) return ids;
+      }
+    }
+  }
+  return ids;
+}
 
 /** Publish one flash-map mutation to both the compatibility boolean gate and
  * the optional exact-id journal. Callers without a journal retain the old

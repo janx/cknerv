@@ -142,6 +142,7 @@ import { PEER_LAUNCH_SENTINEL } from '../derives/peers.derive';
 import LandingFlashLayer from './LandingFlashLayer';
 import type { LandingFlashQueue } from './landingFlashQueue';
 import {
+  blockHighlightIds,
   collectCellFlashCandidates,
   markCellFlashDirty,
   mergeCellFlashRanges,
@@ -2717,26 +2718,26 @@ function CellGalaxy({
         // front passes — is the delivery layer's to flash, plainly, on its
         // own geometry (landingFlashSchedule → LandingFlashLayer), and a
         // radial sweep of the write seal would falsely make unrelated Cell
-        // state read as writes.
-        const freshLinks = cellsCache.pulseLinks.filter(
-          (lk) => lk.at_ms >= prevPulseAtMs,
-        );
-        const seenCells = new Set<number>();
-        let highlights = 0;
-        outer: for (const lk of freshLinks) {
-          for (const cellId of [...lk.from_ids, ...lk.to_ids]) {
-            if (highlights >= MAX_BLOCK_HIGHLIGHTS) break outer;
-            if (seenCells.has(cellId)) continue;
-            seenCells.add(cellId);
-            const cell = cellsCache.cells.get(cellId);
-            if (!cell) continue;
-            const flashAtS = blockTriggerSceneS + BLOCK_HIGHLIGHT_DELAY_S;
-            const prev = cellFlashRef.current.get(cellId) ?? -1e9;
-            if (flashAtS > prev) {
-              cellFlashRef.current.set(cellId, flashAtS);
-              markCellFlashDirty(cellId, flashDirtyRef, flashDirtyIdsRef);
-            }
-            highlights += 1;
+        // state read as writes. "Touched" is asked of what is DRAWN — the same
+        // id → slot lookup and draw count the flash upload writes through —
+        // so a staged resident flashes and an off-stage record takes no place
+        // of the cap (`blockHighlightIds`).
+        const drawnSlotOf = cellSlotStateRef.current.slotOf;
+        const drawnCount = drawCountRef.current;
+        const flashAtS = blockTriggerSceneS + BLOCK_HIGHLIGHT_DELAY_S;
+        for (const cellId of blockHighlightIds(
+          cellsCache.pulseLinks,
+          prevPulseAtMs,
+          (id) => {
+            const slot = drawnSlotOf.get(id);
+            return slot !== undefined && slot >= 0 && slot < drawnCount;
+          },
+          MAX_BLOCK_HIGHLIGHTS,
+        )) {
+          const prev = cellFlashRef.current.get(cellId) ?? -1e9;
+          if (flashAtS > prev) {
+            cellFlashRef.current.set(cellId, flashAtS);
+            markCellFlashDirty(cellId, flashDirtyRef, flashDirtyIdsRef);
           }
         }
       }

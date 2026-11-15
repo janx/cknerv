@@ -250,6 +250,30 @@ describe('CellGalaxy', () => {
     expect(source.match(/markCellFlashDirty\(/g)).toHaveLength(2);
   });
 
+  it('flashes a block write on what is drawn, through the lookup the upload writes by', () => {
+    // A block's endpoints reach the stage from either cache home — a spent
+    // input older than the session lives in `displayResidents` — so the
+    // write flash asks the drawn list's id → slot lookup and draw count, the
+    // same pair `writeDirtyCellFlashSlots` writes through, and never which
+    // home holds the record (`blockHighlightIds`).
+    const source = readFileSync(CELL_GALAXY_SOURCE, 'utf8');
+    const flash = source.slice(
+      source.indexOf('// Exact block-cell acknowledgement'),
+      source.indexOf('// 7. Group rotation.'),
+    );
+    expect(flash.length).toBeGreaterThan(0);
+    expect(flash).toContain('const drawnSlotOf = cellSlotStateRef.current.slotOf;');
+    expect(flash).toContain('const drawnCount = drawCountRef.current;');
+    expect(flash).toMatch(
+      /blockHighlightIds\(\s*cellsCache\.pulseLinks,\s*prevPulseAtMs,/,
+    );
+    expect(flash).toContain(
+      'return slot !== undefined && slot >= 0 && slot < drawnCount;',
+    );
+    expect(flash).toContain('MAX_BLOCK_HIGHLIGHTS,');
+    expect(flash).not.toContain('cellsCache.cells');
+  });
+
   it('submits only currently active protocol-write slots to the flare draw', () => {
     const source = readFileSync(CELL_GALAXY_SOURCE, 'utf8');
 

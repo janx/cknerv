@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import type { Cell, CellDelta, CellGalaxySnapshot } from '@cknerv/types';
+import { applyRevisionedCellDeltas, fromCellsSnapshot } from '@cknerv/cache';
 import {
+  blockHighlightIds,
   collectCellFlashCandidates,
   markCellFlashDirty,
   mergeCellFlashRanges,
@@ -7,6 +10,139 @@ import {
   writeActiveCellFlashIndicesFromCandidates,
   writeDirtyCellFlashSlots,
 } from '../../src/components/cellFlash';
+import {
+  createCellRenderSetState,
+  syncCellRenderSet,
+} from '../../src/geometry/cellRenderSet';
+import {
+  createCellSlotState,
+  syncCellSlots,
+} from '../../src/geometry/cellSlotAssignment';
+
+function cell(id: number, overrides: Partial<Cell> = {}): Cell {
+  return {
+    id,
+    born_at_ms: 0,
+    death_at_ms: null,
+    birth_block: 1,
+    tag: null,
+    pos_seed: [id, 0, 0],
+    out_point: { tx_hash: `0x${id}`, index: 0 },
+    capacity: 0,
+    data_hex: '0x',
+    data_bytes: 0,
+    content_hash: `0x${'00'.repeat(32)}`,
+    lock_shape_seed: [1, 2],
+    type_shape_seed: null,
+    data_shape_seed: [3, 4],
+    ...overrides,
+  };
+}
+
+/** A link as the flash reads it. */
+const link = (atMs: number, from: number[], to: number[]) => ({
+  at_ms: atMs,
+  from_ids: from,
+  to_ids: to,
+});
+
+describe('which Cells a block write flashes', () => {
+  it('flashes a staged resident the block spent, and not a record off the stage', () => {
+    // The connect snapshot stages 1 and 2. Then one block, in one batch, the
+    // way the server ships it: 5 is born this session but never staged (a
+    // record `cells` holds and the galaxy does not draw); 77 is a cell older
+    // than the session that the block SPENDS — the activity hook stages it,
+    // and its record lands in `displayResidents`, never in `cells`.
+    const snapshot: CellGalaxySnapshot = {
+      cells: [cell(1), cell(2)],
+      last_pulse_at_ms: 0,
+      display: {
+        budget: { cells: 12_000, nerve_edges: 8_000 },
+        members: [1, 2],
+        residents: [],
+        provenance: { mode: 'canonical', source: null, as_of: null, updated_at_ms: 0 },
+      },
+    };
+    const block: CellDelta[] = [
+      { type: 'birth', cell: cell(5) },
+      { type: 'birth', cell: cell(900) },
+      { type: 'death', id: 77, at_ms: 5_000 },
+      {
+        type: 'link',
+        tx_hash: '0xabc',
+        block: 10,
+        from_ids: [5, 77],
+        to_ids: [900],
+        endpoint_anchors: [],
+        parents: [],
+        tag: null,
+        at_ms: 5_000,
+      },
+      {
+        type: 'display',
+        enter_ids: [77, 900],
+        enter_cells: [cell(77, { death_at_ms: 5_000 }), cell(900)],
+        exit_ids: [],
+      },
+    ];
+    const cache = applyRevisionedCellDeltas(
+      fromCellsSnapshot(1, snapshot),
+      block.map((delta) => ({ revision: 2, delta })),
+    );
+    expect(cache.cells.has(77)).toBe(false);
+    expect(cache.displayResidents.has(77)).toBe(true);
+    expect(cache.cells.has(5)).toBe(true);
+    expect(cache.displayMembers.has(5)).toBe(false);
+
+    // What the galaxy draws, through the same modules the frame runs.
+    const slots = createCellSlotState();
+    syncCellSlots(
+      slots,
+      syncCellRenderSet(createCellRenderSetState(), cache, 12_000).cells,
+    );
+    const count = slots.cells.length;
+    const isDrawn = (id: number) => {
+      const slot = slots.slotOf.get(id);
+      return slot !== undefined && slot >= 0 && slot < count;
+    };
+
+    // A cap of two: the resident and the newborn, and 5 takes no place.
+    expect(blockHighlightIds(cache.pulseLinks, 0, isDrawn, 2)).toEqual([77, 900]);
+    // Asked of `cells` instead, the block flashes 5 — which draws nothing —
+    // and its place pushes out the one spent Cell the viewer can see.
+    expect(blockHighlightIds(
+      cache.pulseLinks, 0, (id) => cache.cells.has(id), 2,
+    )).toEqual([5, 900]);
+  });
+
+  it('gives a refused id no place of the cap', () => {
+    const drawn = new Set([3, 4]);
+    expect(blockHighlightIds(
+      [link(10, [1, 2], [3, 4])],
+      10,
+      (id) => drawn.has(id),
+      2,
+    )).toEqual([3, 4]);
+  });
+
+  it('stops at the cap, in link order, inputs before outputs', () => {
+    const links = [link(10, [1, 2], [3]), link(11, [4], [5, 6])];
+    expect(blockHighlightIds(links, 10, () => true, 4)).toEqual([1, 2, 3, 4]);
+    expect(blockHighlightIds(links, 10, () => true, 0)).toEqual([]);
+  });
+
+  it('counts an id the block touches twice once', () => {
+    // A tx spends an output an earlier tx of the same block created.
+    const links = [link(10, [1], [2]), link(10, [2], [3]), link(11, [3, 1], [4])];
+    expect(blockHighlightIds(links, 10, () => true, 3)).toEqual([1, 2, 3]);
+    expect(blockHighlightIds(links, 10, () => true, 8)).toEqual([1, 2, 3, 4]);
+  });
+
+  it('reads only the links stamped since the last block', () => {
+    const links = [link(9, [1], [2]), link(10, [3], [4])];
+    expect(blockHighlightIds(links, 10, () => true, 8)).toEqual([3, 4]);
+  });
+});
 
 describe('cell flash dirty journal', () => {
   it('publishes one id to the exact journal and compatibility gate', () => {
