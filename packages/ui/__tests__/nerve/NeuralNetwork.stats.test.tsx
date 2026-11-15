@@ -394,9 +394,16 @@ describe('NeuralNetwork drop instrumentation wiring', () => {
     expect(landingTask).toContain('passiveGraphRef.current = passiveGraph;');
     expect(landingTask).toContain('setTrunkTier(passiveGraph)');
     expect(landingTask).toContain('reportBootGraphApplied();');
-    // The fabric half leaves as ONE O(1) enqueue — no translation, no
-    // per-edge work, no handle call.
-    expect(landingTask).toContain('enqueueFabricLanding(fabricLandingQueueRef.current, {');
+    // The fabric half leaves as ONE enqueue — no translation, no per-edge
+    // work, no handle call. What the item holds is `fabricLandingItem`'s rule
+    // (unit-tested in fabricLandingQueue.test.ts), and a whole item's copy of
+    // the list is the one the bridges are handed, not a second walk.
+    expect(landingTask).toContain(
+      'enqueueFabricLanding(fabricLandingQueueRef.current, fabricLandingItem(',
+    );
+    expect(landingTask).toContain('const landedEdges = passiveGraph.edges.slice();');
+    expect(landingTask).toContain('displayBridgePassiveRef.current = { edges: landedEdges };');
+    expect(landingTask).toContain('        passiveGraph,\n        landedEdges,\n');
     expect(landingTask).not.toContain('handles.');
     expect(landingTask).not.toContain('planSelectionDeltaUpdate');
     // The drain rides the raw priority −1 frame, after the gauge's frame mark

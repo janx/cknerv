@@ -4,7 +4,11 @@
 // same order it used to see them inside that one task.
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Cell } from '@cknerv/types';
-import type { NeighborEdge } from '../../src/geometry/neighborGraph';
+import type { NeighborEdge, PassiveSelection } from '../../src/geometry/neighborGraph';
+import {
+  applyPassiveSelectionPatch,
+  collectPassiveSelectionPatch,
+} from '../../src/geometry/neighborGraphWorkerProtocol';
 import { fabricEdgeKey } from '../../src/nerve/fabricOrder';
 import {
   FABRIC_LANDING_BUDGET_MS,
@@ -15,6 +19,7 @@ import {
   enqueueFabricLanding,
   fabricLandingBudgetMs,
   fabricLandingEstimateMs,
+  fabricLandingItem,
   resetFabricLandingQueue,
   type FabricLandingHandles,
   type FabricWholeReconcile,
@@ -367,6 +372,79 @@ describe('the fabric landing queue', () => {
     const report = drainAll(queue, h);
     expect(report).toMatchObject({ steps: 0, pending: 0, landedVersion: -1 });
     expect(h.calls).toHaveLength(0);
+  });
+});
+
+describe('what a landing enqueues', () => {
+  /** Build N's list as the owner holds it after a whole landing: canonical
+   *  order, and the parallel weights in a growth-only buffer longer than the
+   *  list (a wider selection left it), as the deserialize and the patch keep
+   *  them. */
+  function heldSelection(): PassiveSelection {
+    const edges: NeighborEdge[] = [
+      { from: 1, to: 2, d: 1, w: 0.9 },
+      { from: 1, to: 3, d: 1, w: 0.2 },
+      { from: 2, to: 4, d: 1, w: 0.5 },
+      { from: 3, to: 5, d: 1, w: 0.1 },
+      { from: 4, to: 6, d: 1, w: 0.7 },
+    ];
+    const weights = new Float64Array(8).fill(Number.NaN);
+    edges.forEach((e, i) => { weights[i] = e.w as number; });
+    return { edges, weights };
+  }
+
+  it('gives a whole item its own build, which the next landing cannot patch', () => {
+    const held = heldSelection();
+    const records = [...held.edges];
+    const weights = Array.from(held.weights!.subarray(0, records.length));
+    const whole = fabricLandingItem(4, NO_CELLS, held, held.edges.slice(), null);
+    // Frozen HERE, not in the module: if the copy were the owner's list, the
+    // in-place writer below would throw at its own line.
+    Object.freeze(whole.passiveGraph.edges);
+    Object.freeze(whole.passiveGraph);
+    // Build N+1, chained: a removal at the front (below any scan cursor), an
+    // addition at the back, and a weight that moved — merged into the
+    // owner's list in place, exactly as the builder lands a worker patch.
+    const next: NeighborEdge[] = [
+      held.edges[1],
+      { from: 2, to: 4, d: 1, w: 0.6 },
+      held.edges[3],
+      held.edges[4],
+      { from: 5, to: 7, d: 1, w: 0.3 },
+    ];
+    const delta = applyPassiveSelectionPatch(
+      held,
+      collectPassiveSelectionPatch(held.edges, next),
+    );
+    // The owner's list really moved under it…
+    expect(delta.removed).toEqual([records[0]]);
+    expect(delta.added).toEqual([next[4]]);
+    expect(held.edges).toEqual(next);
+    expect(held.weights![1]).toBe(0.6);
+    // …and the item still holds build N: the same records, in the same
+    // places, with build N's weights and only the meaningful prefix of them.
+    expect(whole.delta).toBeNull();
+    expect(whole.passiveGraph.edges).not.toBe(held.edges);
+    expect(whole.passiveGraph.edges).toHaveLength(records.length);
+    whole.passiveGraph.edges.forEach((e, i) => expect(e).toBe(records[i]));
+    expect(whole.passiveGraph.weights).toHaveLength(records.length);
+    expect(Array.from(whole.passiveGraph.weights!)).toEqual(weights);
+  });
+
+  it('copies no weights a selection does not carry', () => {
+    const edges = [edge(1, 2), edge(3, 4)];
+    const whole = fabricLandingItem(1, NO_CELLS, { edges }, edges.slice(), null);
+    expect(whole.passiveGraph.edges).toEqual(edges);
+    expect(whole.passiveGraph.weights).toBeUndefined();
+  });
+
+  it('lets a delta item hold the live list, which only its prune reads', () => {
+    const held = heldSelection();
+    const delta = { added: [edge(7, 8)], removed: [] };
+    const item = fabricLandingItem(5, NO_CELLS, held, held.edges.slice(), delta);
+    expect(item).toEqual({ version: 5, cells: NO_CELLS, passiveGraph: held, delta });
+    expect(item.passiveGraph).toBe(held);
+    expect(item.delta).toBe(delta);
   });
 });
 

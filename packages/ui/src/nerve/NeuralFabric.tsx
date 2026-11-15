@@ -311,11 +311,12 @@ export interface NeuralFabricHandles {
   flushRouteHopPulse(): void;
   /** Re-derive the WIDTH tier (中央神经) from a completed passive selection.
    *  Its own entry point because the tier is a property of the whole DRAWN
-   *  selection and the delta path — the one ordinary per-block churn takes —
-   *  never hands this layer that selection; `setFabric` calls it internally so
-   *  the boot and remount paths need no extra call. Publishes ONE threshold to
-   *  both passive passes: they must agree, or an edge is drawn twice or not at
-   *  all. */
+   *  selection and the landing drain never publishes it — a delta item never
+   *  hands this layer that selection, and a whole item is opened frames after
+   *  its landing, when a later one may have published its own. `setFabric`
+   *  calls it internally so the remount path needs no extra call. Publishes
+   *  ONE threshold to both passive passes: they must agree, or an edge is
+   *  drawn twice or not at all. */
   setTrunkTier(graph: PassiveSelection): void;
   /** Diff a new neighbour graph into the persistent edge map. New
    *  edges enter growing phase (bornAt=now); missing edges enter
@@ -2031,23 +2032,26 @@ export default function NeuralFabric({
     /**
      * Open a whole reconcile.
      *
-     * The two things that belong to the SELECTION rather than to the diff
-     * happen here — the width tier, and the flush of whatever a previous
-     * oversized diff left staggered — and everything after them is scratch
-     * over an immutable edge list, so the classifying walk can be cut
-     * anywhere. If the landing under it is superseded the scratch is dropped,
-     * not repaired: these two are the only marks it leaves, and both are what
-     * the reconcile replacing it would do first anyway.
+     * The flush of whatever a previous oversized diff left staggered belongs
+     * to the SELECTION rather than to the diff and happens here; everything
+     * after it is scratch over an immutable edge list, so the classifying walk
+     * can be cut anywhere. If the landing under it is superseded the scratch
+     * is dropped, not repaired: the flush is the only mark it leaves, and it
+     * is what the reconcile replacing it would do first anyway.
+     *
+     * ⚠️ The width tier is the selection's other fact, and it is NOT published
+     * here. On the drain this opens a snapshot of ITS build, frames after the
+     * landing that published that build's tier — and a later landing may have
+     * published its own since, which this would overwrite with an older
+     * threshold until the next landing. Whoever publishes a selection
+     * publishes its tier: the landing on the drain path, `setFabric` on the
+     * one-shot.
      */
     const beginWholeReconcile = (
       graph: PassiveSelection,
       cells: ReadonlyMap<number, Cell>,
       now: number,
     ): FabricWholeReconcile => {
-      // The tier belongs to the selection, not to the diff: it lands even
-      // when nothing below moved an edge (a re-mount rehydration, or an
-      // identical selection whose arbor weights were re-derived).
-      applyTrunkTier(graph);
       const states = edgeStatesRef.current;
       const reconcile: FabricWholeReconcile = {
         graph,
@@ -2373,6 +2377,12 @@ export default function NeuralFabric({
         // labs, and every test that hands the layer a graph. The drain takes
         // the three pieces apart so the classifying walk can be cut by a
         // frame's budget; nothing else has a frame to be cut by.
+        //
+        // No landing published this selection, so the one-shot publishes its
+        // tier. The tier belongs to the selection, not to the diff: it lands
+        // even when nothing below moves an edge (a re-mount rehydration, or an
+        // identical selection whose arbor weights were re-derived).
+        applyTrunkTier(graph);
         const reconcile = beginWholeReconcile(graph, cells, now);
         while (!stepWholeReconcile(reconcile, graph.edges.length)) {
           // One pass over the whole list; the loop is the contract, not a

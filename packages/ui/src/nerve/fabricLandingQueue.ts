@@ -8,9 +8,10 @@
 //
 // This module is the second half, parked. A landing enqueues ONE item holding
 // references to the arrays the worker already produced (no copy, O(1) at
-// landing time), and the raw frame drains it under a wall budget. A stroke has
-// the whole GROWTH_MS window to reach full length, so spending a few frames
-// entering the strokes is invisible; a 48 ms task is not.
+// landing time; a whole reconcile is the one exception, see
+// `fabricLandingItem`), and the raw frame drains it under a wall budget. A
+// stroke has the whole GROWTH_MS window to reach full length, so spending a
+// few frames entering the strokes is invisible; a 48 ms task is not.
 //
 // ⚠️ Order is the entire contract, in two directions:
 //
@@ -102,7 +103,8 @@ export function fabricLandingBudgetMs(lastFrameIntervalMs: number): number {
  */
 export interface FabricWholeReconcile {
   /** The authoritative selection being applied — immutable, so the scan may
-   *  be cut anywhere in it. */
+   *  be cut anywhere in it. On the drain it is the landing's own copy (see
+   *  `fabricLandingItem`), never the list the next landing patches. */
   readonly graph: PassiveSelection;
   /** The staged map of the build that published the selection. */
   readonly cells: ReadonlyMap<number, Cell>;
@@ -175,8 +177,10 @@ export interface FabricLandingHandles {
     kind: DeathKind,
     deadEndByKey?: Map<string, 'from' | 'to'>,
   ): void;
-  /** Open a whole reconcile: flush any staggered remainder, publish the
-   *  selection's width tier, and hand back the scratch the scan fills. */
+  /** Open a whole reconcile: flush any staggered remainder and hand back the
+   *  scratch the scan fills. It does NOT publish the selection's width tier:
+   *  the landing did, in the task that landed the graph, and a later landing
+   *  may already have published its own by the time this opens. */
   beginSetFabric(
     graph: PassiveSelection,
     cells: ReadonlyMap<number, Cell>,
@@ -191,7 +195,8 @@ export interface FabricLandingHandles {
   collectLiveEdgeKeys(): string[];
 }
 
-/** One landed build's fabric work, captured at landing time by reference. */
+/** One landed build's fabric work, captured at landing time. Built by
+ *  {@link fabricLandingItem}, which owns the rule for what it may hold. */
 export interface FabricLandingItem {
   /** The display graph version this build published — the same number the
    *  owner hands `CellBridgeNerves` as `version`, so a consumer can ask
@@ -202,13 +207,61 @@ export interface FabricLandingItem {
    *  this build's delta still names. */
   readonly cells: ReadonlyMap<number, Cell>;
   /** This build's authoritative passive selection — the reconcile's input and
-   *  the periodic prune's reference set. */
+   *  the periodic prune's reference set.
+   *
+   *  ⚠️ Two different things, by item kind. A WHOLE item holds a copy taken
+   *  at landing: its scan keeps an index into `edges` across frames, and the
+   *  next chained landing compacts the owner's list in place. A DELTA item
+   *  holds the owner's live list by reference: its only read of it is the
+   *  periodic prune's stray test, and a list a later landing has already
+   *  patched can only make that prune kill early what the next item's delta
+   *  kills anyway. */
   readonly passiveGraph: PassiveSelection;
   /** The worker's selection delta, or `null` when this item is a FULL
    *  reconcile (bootstrap, a fabric remount, or a worker session break). A
    *  reconcile is applied whole: it is the compaction, and half of it is not a
    *  smaller compaction but a wrong fabric. */
   readonly delta: SelectionDelta | null;
+}
+
+/**
+ * The item a completed build enqueues.
+ *
+ * A DELTA item is references, O(1): the delta's records are this build's own,
+ * and `selection` is the owner's live list (see `FabricLandingItem`).
+ *
+ * A WHOLE item cannot hold that list. The next chained landing does not
+ * replace it, it merges its patch into it IN PLACE
+ * (`applyPassiveSelectionPatch`: removals compacted out, additions merged in,
+ * weights overwritten), and a whole reconcile's scan is an index into `edges`
+ * that survives frames. A scan cut before that landing would resume over
+ * shifted indices — edges skipped, edges visited twice — and finish on the
+ * NEXT build's list, under whose delta it then lands a second time. So a whole
+ * item holds this build's selection as a value: `edgesAtLanding`, a copy of
+ * `selection.edges` the landing has already made (the owner shares the one it
+ * hands the bridges, so this costs no second walk), and a copy of the
+ * weights' meaningful prefix. The records themselves need no copy: they are
+ * values, replaced and never edited, so the shallow copy IS the snapshot.
+ */
+export function fabricLandingItem(
+  version: number,
+  cells: ReadonlyMap<number, Cell>,
+  selection: PassiveSelection,
+  edgesAtLanding: NeighborEdge[],
+  delta: SelectionDelta | null,
+): FabricLandingItem {
+  if (delta !== null) {
+    return { version, cells, passiveGraph: selection, delta };
+  }
+  return {
+    version,
+    cells,
+    passiveGraph: {
+      edges: edgesAtLanding,
+      weights: selection.weights?.slice(0, edgesAtLanding.length),
+    },
+    delta: null,
+  };
 }
 
 /** Where the head item stands.
@@ -345,8 +398,8 @@ export function drainFabricLandingQueue(
       if (item.delta === null) {
         if (spent()) break;
         // The compaction opens: the staggered remainder of whatever came
-        // before is flushed and the selection's width tier published, both
-        // facts about the WHOLE selection and neither of them a diff.
+        // before is flushed, a fact about the WHOLE selection and not a diff.
+        // (The width tier is the other one, and the landing published it.)
         queue.reconcile = handles.beginSetFabric(
           item.passiveGraph,
           item.cells,

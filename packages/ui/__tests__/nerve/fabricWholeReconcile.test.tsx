@@ -21,14 +21,21 @@ import {
   enqueueFabricLanding,
   FABRIC_RECONCILE_SCAN_CHUNK,
   fabricLandingBudgetMs,
+  fabricLandingItem,
 } from '../../src/nerve/fabricLandingQueue';
 import { resetFabricStats, snapshotFabricStats } from '../../src/nerve/fabricStats';
 import { resetSimClock } from '../../src/tweaks/simClock';
 import NeuralFabric, { type NeuralFabricHandles } from '../../src/nerve/NeuralFabric';
 import type { FabricLifecycleRecord } from '../../src/nerve/fabricLifecycleSlots';
 import { fabricEdgeSeed } from '../../src/geometry/edgeBezier';
+import type { NeighborEdge, PassiveSelection } from '../../src/geometry/neighborGraph';
+import {
+  applyPassiveSelectionPatch,
+  collectPassiveSelectionPatch,
+} from '../../src/geometry/neighborGraphWorkerProtocol';
+import { fabricEdgeKey } from '../../src/nerve/fabricOrder';
 import { arborBrightness } from '../../src/nerve/fabricLuminance';
-import { fabricEdgeTrunkness } from '../../src/nerve/fabricTrunkClass';
+import { fabricEdgeTrunkness, fabricTrunkTier } from '../../src/nerve/fabricTrunkClass';
 import type { Cell } from '@cknerv/types';
 
 vi.mock('@react-three/fiber', () => ({
@@ -282,16 +289,18 @@ function expectedSlicedFrames(edges: number): number {
 
 /** The same landing through the drain, with the budget a 60 Hz frame gives it
  *  — so the scan is cut wherever the budget falls, not at a tidy boundary.
- *  Returns how many simulated frames the drain took. */
+ *  The landing is the owner's: it publishes the selection's width tier in the
+ *  task that lands it (the drain never does) and enqueues the item
+ *  `fabricLandingItem` makes. Returns how many simulated frames the drain
+ *  took. */
 function sliced(handles: NeuralFabricHandles, block: number): number {
   const { cells, selection } = fabricStageChain()[block];
   const queue = createFabricLandingQueue();
-  enqueueFabricLanding(queue, {
-    version: block,
-    cells,
-    passiveGraph: selection,
-    delta: null,
-  });
+  handles.setTrunkTier(selection);
+  enqueueFabricLanding(
+    queue,
+    fabricLandingItem(block, cells, selection, selection.edges.slice(), null),
+  );
   const nowMs = steppedClock(CLOCK_QUANTUM_MS);
   let frames = 0;
   while (queue.items.length > 0 && frames < 400) {
@@ -349,6 +358,246 @@ describe('a whole reconcile over the 12,000-Cell stage', () => {
     expect(cut.streamDigest).toBe(golden.streamDigest);
     expect(cut.arraysDigest).toBe(golden.arraysDigest);
     expect(cut.trunkTierEdges).toBe(golden.trunkTierEdges);
+  }, 300_000);
+});
+
+// A whole reconcile spans frames, and the owner's passive list does not hold
+// still for it: the next CHAINED landing merges its patch into that very list
+// in place. Each block of the chain above is its own array, so nothing there
+// patches one; these cases do, with the real merge, over the same stage.
+//
+// The shape is a remount's: the fabric rehydrated from build N−1, so build N
+// lands WHOLE (its epoch is dirty), and build N+1 chains onto the list N
+// published. Build N+1 is a delta stated against N, so the only right outcome
+// is N applied whole and then N+1's delta — the one-shot below, on the same
+// clocks.
+const REHYDRATED_BLOCK = 0;
+const WHOLE_BLOCK = 1;
+const CHAINED_BLOCK = 2;
+const REHYDRATE_SEC = 100;
+const OPEN_SEC = 101;
+const AFTER_LANDING_SEC = 102;
+
+/** Build N's list as the owner holds it after a whole landing — the
+ *  deserialized form, with its parallel weights — and a COPY, because the
+ *  chained landing merges into it and the chain is cached for the process. */
+function heldSelection(block: number): PassiveSelection {
+  const edges = [...fabricStageChain()[block].selection.edges];
+  return { edges, weights: Float64Array.from(edges, (e) => e.w ?? Number.NaN) };
+}
+
+/** Build N+1's chained landing, as the builder applies a worker patch: the
+ *  patch is computed against the held list and merged into it in place. */
+function chainedLanding(held: PassiveSelection) {
+  return applyPassiveSelectionPatch(
+    held,
+    collectPassiveSelectionPatch(
+      held.edges,
+      fabricStageChain()[CHAINED_BLOCK].selection.edges,
+    ),
+  );
+}
+
+interface FabricTierReading {
+  edges: number;
+  threshold: number;
+  weighted: number;
+}
+
+function tierOf(selection: PassiveSelection): FabricTierReading {
+  const tier = fabricTrunkTier(selection.edges, undefined, selection.weights);
+  return { edges: tier.edges, threshold: tier.threshold, weighted: tier.weighted };
+}
+
+interface FabricReading {
+  writes: number;
+  streamDigest: string;
+  arraysDigest: string;
+  /** Sorted keys of every state that is not dying. */
+  liveKeys: string[];
+  /** The width tier the layer last published. */
+  tier: FabricTierReading;
+}
+
+function readFabric(handles: NeuralFabricHandles): FabricReading {
+  const stats = snapshotFabricStats();
+  return {
+    writes: slotWrites.count,
+    streamDigest: streamDigest(),
+    arraysDigest: arraysDigest(),
+    liveKeys: handles.collectLiveEdgeKeys().sort(),
+    tier: {
+      edges: stats.trunkTierEdges,
+      threshold: stats.trunkTierThreshold,
+      weighted: stats.weightedSelectionEdges,
+    },
+  };
+}
+
+function sortedKeys(edges: readonly NeighborEdge[]): string[] {
+  return edges.map((e) => fabricEdgeKey(e.from, e.to)).sort();
+}
+
+function rehydratedFabric(): NeuralFabricHandles {
+  resetSlotWrites();
+  resetFabricStats();
+  resetSimClock();
+  const handles = mountFabric();
+  const { cells, selection } = fabricStageChain()[REHYDRATED_BLOCK];
+  handles.setFabric(selection, cells, REHYDRATE_SEC);
+  return handles;
+}
+
+/** The reference: build N one-shot, then build N+1's delta through the drain. */
+function oneShotThenDelta(openSec: number): FabricReading {
+  const chain = fabricStageChain();
+  const handles = rehydratedFabric();
+  const held = heldSelection(WHOLE_BLOCK);
+  handles.setFabric(held, chain[WHOLE_BLOCK].cells, openSec);
+  const delta = chainedLanding(held);
+  handles.setTrunkTier(held);
+  const queue = createFabricLandingQueue();
+  // Written out rather than built by `fabricLandingItem`, so the reference
+  // does not lean on the rule under test.
+  enqueueFabricLanding(queue, {
+    version: CHAINED_BLOCK,
+    cells: chain[CHAINED_BLOCK].cells,
+    passiveGraph: held,
+    delta,
+  });
+  drainFabricLandingQueue(queue, {
+    handles,
+    budgetMs: Number.POSITIVE_INFINITY,
+    nowSec: AFTER_LANDING_SEC,
+    nowMs: () => 0,
+  });
+  if (queue.items.length > 0) throw new Error('the reference never landed');
+  return readFabric(handles);
+}
+
+interface DrainedAcrossLanding {
+  reading: FabricReading;
+  /** Edges of build N the scan had classified when build N+1 landed. */
+  cursor: number;
+  /** Build N+1's removals that sat below the cursor in build N's list. */
+  removedBelow: number;
+  /** Build N+1's additions that land at or above the cursor in its list. */
+  addedAbove: number;
+  /** Whether the whole item still held build N's records, in order, at the end. */
+  wholeHeldItsBuild: boolean;
+}
+
+/** The owner's sequence on the drain path: landing N (whole) publishes its
+ *  tier and enqueues; landing N+1 (chained) arrives either mid-scan or before
+ *  the drain has opened N; the frames drain on a 60 Hz budget and the stepped
+ *  clock until the queue is empty. */
+function drainedAcrossLanding(nextLands: 'mid-scan' | 'before-open'): DrainedAcrossLanding {
+  const chain = fabricStageChain();
+  const handles = rehydratedFabric();
+  const queue = createFabricLandingQueue();
+  const nowMs = steppedClock(CLOCK_QUANTUM_MS);
+  const frame = (nowSec: number): void => {
+    drainFabricLandingQueue(queue, {
+      handles,
+      budgetMs: SLICE_BUDGET_MS,
+      nowSec,
+      nowMs,
+    });
+  };
+  const held = heldSelection(WHOLE_BLOCK);
+  handles.setTrunkTier(held);
+  const whole = fabricLandingItem(
+    WHOLE_BLOCK,
+    chain[WHOLE_BLOCK].cells,
+    held,
+    held.edges.slice(),
+    null,
+  );
+  enqueueFabricLanding(queue, whole);
+  let cursor = 0;
+  if (nextLands === 'mid-scan') {
+    frame(OPEN_SEC);
+    expect(queue.phase).toBe('scan');
+    cursor = queue.reconcile?.scanned ?? 0;
+  }
+  const indexInWhole = new Map(held.edges.map((e, i) => [fabricEdgeKey(e.from, e.to), i]));
+  const delta = chainedLanding(held);
+  handles.setTrunkTier(held);
+  enqueueFabricLanding(queue, fabricLandingItem(
+    CHAINED_BLOCK,
+    chain[CHAINED_BLOCK].cells,
+    held,
+    held.edges.slice(),
+    delta,
+  ));
+  const indexInChained = new Map(held.edges.map((e, i) => [fabricEdgeKey(e.from, e.to), i]));
+  for (let frames = 0; queue.items.length > 0; frames += 1) {
+    if (frames >= 400) throw new Error('the drain never finished');
+    frame(AFTER_LANDING_SEC);
+  }
+  const wholeEdges = chain[WHOLE_BLOCK].selection.edges;
+  return {
+    reading: readFabric(handles),
+    cursor,
+    removedBelow: delta.removed.filter(
+      (e) => (indexInWhole.get(fabricEdgeKey(e.from, e.to)) ?? -1) < cursor,
+    ).length,
+    addedAbove: delta.added.filter(
+      (e) => (indexInChained.get(fabricEdgeKey(e.from, e.to)) ?? -1) >= cursor,
+    ).length,
+    wholeHeldItsBuild: whole.passiveGraph.edges.length === wholeEdges.length
+      && whole.passiveGraph.edges.every((e, i) => e === wholeEdges[i]),
+  };
+}
+
+describe('a whole reconcile under a chained landing', () => {
+  it('applies its own build when the next landing patches the list mid-scan', () => {
+    const chain = fabricStageChain();
+    const cut = drainedAcrossLanding('mid-scan');
+    // The case this exists for: the cut fell inside the list, and the patch
+    // shifts what lies past it — removals below the cursor, additions above.
+    expect(cut.cursor).toBeGreaterThan(0);
+    expect(cut.cursor).toBeLessThan(chain[WHOLE_BLOCK].selection.edges.length);
+    expect(cut.removedBelow).toBeGreaterThan(0);
+    expect(cut.addedAbove).toBeGreaterThan(0);
+    // Every edge of build N+1 is drawn, and nothing else is live.
+    const wanted = sortedKeys(chain[CHAINED_BLOCK].selection.edges);
+    const live = new Set(cut.reading.liveKeys);
+    expect(wanted.filter((key) => !live.has(key))).toEqual([]);
+    expect(cut.reading.liveKeys).toEqual(wanted);
+    // Slot for slot what build N one-shot and then N+1's delta write.
+    const shot = oneShotThenDelta(OPEN_SEC);
+    expect(shot.liveKeys).toEqual(wanted);
+    expect(cut.reading.writes).toBe(shot.writes);
+    expect(cut.reading.streamDigest).toBe(shot.streamDigest);
+    expect(cut.reading.arraysDigest).toBe(shot.arraysDigest);
+    // And the width tier is build N+1's, the last one landed.
+    const next = heldSelection(WHOLE_BLOCK);
+    chainedLanding(next);
+    expect(cut.reading.tier).toEqual(tierOf(next));
+    // Why: the item still holds build N, record for record.
+    expect(cut.wholeHeldItsBuild).toBe(true);
+  }, 300_000);
+
+  it('opens on its own build, and leaves the newer tier, when the next landing beat it', () => {
+    const chain = fabricStageChain();
+    const before = tierOf(heldSelection(WHOLE_BLOCK));
+    const next = heldSelection(WHOLE_BLOCK);
+    chainedLanding(next);
+    const after = tierOf(next);
+    // The tier assertion below can only tell the two builds apart if their
+    // tiers differ.
+    expect(after).not.toEqual(before);
+    const cut = drainedAcrossLanding('before-open');
+    expect(cut.reading.liveKeys).toEqual(sortedKeys(chain[CHAINED_BLOCK].selection.edges));
+    const shot = oneShotThenDelta(AFTER_LANDING_SEC);
+    expect(cut.reading.writes).toBe(shot.writes);
+    expect(cut.reading.streamDigest).toBe(shot.streamDigest);
+    expect(cut.reading.arraysDigest).toBe(shot.arraysDigest);
+    // The drain opened build N after build N+1 published its tier: opening
+    // must not put build N's back.
+    expect(cut.reading.tier).toEqual(after);
+    expect(cut.wholeHeldItsBuild).toBe(true);
   }, 300_000);
 });
 

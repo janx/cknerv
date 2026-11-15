@@ -135,6 +135,7 @@ import {
   enqueueFabricLanding,
   fabricLandingBudgetMs,
   fabricLandingEstimateMs,
+  fabricLandingItem,
   resetFabricLandingQueue,
 } from './fabricLandingQueue';
 import CellBridgeNerves from './CellBridgeNerves';
@@ -772,7 +773,12 @@ function NeuralNetwork({
       displayRequestedTopologyVersionRef.current = -1;
       displayGraphRef.current = result.graph;
       displayBridgeCellsRef.current = visibleCells;
-      displayBridgePassiveRef.current = { edges: passiveGraph.edges.slice() };
+      // This build's list as a value. The next chained landing patches
+      // `passiveGraph.edges` IN PLACE, and two readers outlive this task: the
+      // bridges, and a whole fabric reconcile enqueued below, whose scan keeps
+      // an index into the list across frames. One copy serves both.
+      const landedEdges = passiveGraph.edges.slice();
+      displayBridgePassiveRef.current = { edges: landedEdges };
       // The mirror moves with the state, and the queued item is named by it:
       // the setter's value is not readable from inside this microtask, and the
       // fabric's landed version has to be comparable with the very number the
@@ -795,7 +801,9 @@ function NeuralNetwork({
       // and the queued delta below never hands the layer that selection — so
       // it is published here, on every completed build, beside the gauge that
       // measures the same thing. One threshold for the whole selection, so it
-      // is a graph fact and belongs on the graph half of the landing.
+      // is a graph fact and belongs on the graph half of the landing. Here
+      // ONLY: a whole item opens frames from now, when a later landing may
+      // have published its own tier, so the drain never publishes one.
       fabricHandlesRef.current?.setTrunkTier(passiveGraph);
       // Already set at request time; re-asserted here because the guards
       // above are what prove THIS response is the live one.
@@ -815,15 +823,18 @@ function NeuralNetwork({
       const epochClean =
         fabricEpochRef.current === fabricEpochAppliedRef.current;
       fabricEpochAppliedRef.current = fabricEpochRef.current;
-      // O(1): the item holds references to the arrays the worker already
-      // produced. Nothing is translated, allocated per edge, or handed to the
-      // fabric here — that is precisely the work this task no longer does.
-      enqueueFabricLanding(fabricLandingQueueRef.current, {
-        version: landedVersion,
-        cells: displayCells,
+      // A delta item holds references to the arrays the worker already
+      // produced; a whole item holds `landedEdges` and a copy of the weights,
+      // because its scan outlives this list (see `fabricLandingItem`).
+      // Nothing is translated, allocated per edge, or handed to the fabric
+      // here — that is precisely the work this task no longer does.
+      enqueueFabricLanding(fabricLandingQueueRef.current, fabricLandingItem(
+        landedVersion,
+        displayCells,
         passiveGraph,
-        delta: wasBootstrapped && epochClean ? delta : null,
-      });
+        landedEdges,
+        wasBootstrapped && epochClean ? delta : null,
+      ));
       endCpuProbe(commitProbe);
       invalidate();
       // The worker landing task ends here. This `.then` is a microtask of the
