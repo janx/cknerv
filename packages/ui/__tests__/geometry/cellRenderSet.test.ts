@@ -16,6 +16,8 @@ import {
   createCellRenderMapState,
   createCellRenderSetState,
   OVERLAY_SLOT_POOL,
+  STAGED_CELL_MAP_JOURNAL_CAP,
+  stagedCellMapChangesSince,
   stagedCellMapRevision,
   syncCellRenderMap,
   syncCellRenderSet,
@@ -983,5 +985,73 @@ describe('syncCellRenderMap', () => {
     expect(rebuilt).not.toBe(map);
     expect(stagedCellMapRevision(rebuilt)).toBe(1);
     expect(stagedCellMapRevision(map)).toBe(2);
+  });
+
+  it('journals the ids each patch touched, as far back as its cap allows', () => {
+    expect(stagedCellMapChangesSince(new Map(), 0)).toEqual([]);
+    const start = fromCellsSnapshot(
+      1,
+      snapshotWithDisplay([cell(1), cell(2), cell(3)], [1, 2, 3]),
+    );
+    const cursor = createCellRenderSetState();
+    const mapState = createCellRenderMapState();
+    const map = syncCellRenderMap(
+      mapState,
+      syncCellRenderSet(cursor, start, 12_000),
+    );
+    // A built map has nothing to say about before it existed.
+    expect(stagedCellMapRevision(map)).toBe(1);
+    expect(stagedCellMapChangesSince(map, 1)).toEqual([]);
+    expect(stagedCellMapChangesSince(map, 0)).toBeNull();
+
+    // A departure, then an arrival and a value change: each patch's ids, in
+    // order, from whatever revision the reader last saw.
+    const thinned = applyCellDelta(start, displayDelta({ exit_ids: [1] }));
+    const first = syncCellRenderSet(cursor, thinned, 12_000);
+    syncCellRenderMap(mapState, first);
+    const firstIds = [
+      ...first.exited,
+      ...first.ranges.flatMap(({ start: s, count }) =>
+        first.cells.slice(s, s + count).map(({ id }) => id)),
+    ];
+    expect(firstIds).toContain(1);
+    expect(stagedCellMapChangesSince(map, 1)).toEqual(firstIds);
+    const grown = applyRevisionedCellDeltas(thinned, [
+      { revision: 2, delta: { type: 'birth', cell: cell(9) } },
+      { revision: 2, delta: { type: 'tag', id: 2, tag: 'dex' } },
+      { revision: 2, delta: displayDelta({ enter_ids: [9] }) },
+    ]);
+    const second = syncCellRenderSet(cursor, grown, 12_000);
+    expect(syncCellRenderMap(mapState, second)).toBe(map);
+    const secondIds = second.ranges.flatMap(({ start: s, count }) =>
+      second.cells.slice(s, s + count).map(({ id }) => id));
+    expect(secondIds).toEqual(expect.arrayContaining([2, 9]));
+    expect(stagedCellMapChangesSince(map, 2)).toEqual(secondIds);
+    expect(stagedCellMapChangesSince(map, 1)).toEqual([...firstIds, ...secondIds]);
+    expect(stagedCellMapChangesSince(map, 3)).toEqual([]);
+    expect(stagedCellMapChangesSince(map, 4)).toBeNull();
+
+    // Past the cap it starts over: older readers re-read the whole map.
+    const wide = Array.from(
+      { length: STAGED_CELL_MAP_JOURNAL_CAP + 1 },
+      (_, i) => cell(10_000 + i),
+    );
+    const before = mapState.cells!;
+    const next = [...before, ...wide];
+    syncCellRenderMap(mapState, {
+      cells: next,
+      previousCells: before,
+      ranges: [{ start: before.length, count: wide.length }],
+      membershipChanged: true,
+      entered: wide.map(({ id }) => id),
+      exited: [],
+      topologyChanged: true,
+      topologyVersion: 0,
+      mode: 'incremental',
+    });
+    expect(stagedCellMapRevision(map)).toBe(4);
+    expect(stagedCellMapChangesSince(map, 3)).toBeNull();
+    expect(stagedCellMapChangesSince(map, 1)).toBeNull();
+    expect(stagedCellMapChangesSince(map, 4)).toEqual([]);
   });
 });

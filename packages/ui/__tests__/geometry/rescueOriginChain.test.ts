@@ -7,6 +7,7 @@
 // This file is that proof, over the forty dark blocks lane L2 timed, against a
 // golden written from the code BEFORE the typed walk landed.
 import { describe, expect, it } from 'vitest';
+import type { Cell } from '@cknerv/types';
 import golden from '../fixtures/rescueOriginChain.json';
 import { rescueStage, type RescueStageCell } from '../helpers/rescueStage';
 import {
@@ -18,7 +19,13 @@ import {
   rimEntry,
   rimEntryScore,
   type RescueScoreSpec,
+  type RouteScratch,
 } from '../../src/geometry/pathRouter';
+import {
+  STAGED_CELL_MAP_JOURNAL_CAP,
+  syncCellRenderMap,
+  type CellRenderMapState,
+} from '../../src/geometry/cellRenderSet';
 
 function fnv(parts: string[]): string {
   let low = 0x811c9dc5;
@@ -137,6 +144,100 @@ describe('the rescue over forty dark blocks of the bench stage', () => {
     const next = new CountingCells(stage.lagged);
     rescueOrigin(stage.graph, second.dst, anchorProximity(next, second.anchor!), { scratch });
     expect(next.gets + next.hass).toBeGreaterThan(0);
+  });
+
+  it('re-reads what a stage patch touched, not the stage', () => {
+    // The live staged map is ONE instance `syncCellRenderMap` patches in
+    // place, a few Cells a block. The table must follow every patch (a Cell
+    // the stage dropped is no origin and no hop) — and pay for the patch, not
+    // for the 12,000 Cells it did not touch.
+    const stage = rescueStage();
+    const counting = new CountingCells(stage.cells);
+    const cells = [...stage.cells.values()] as unknown as Cell[];
+    const state: CellRenderMapState = {
+      map: counting as unknown as Map<number, Cell>,
+      cells,
+    };
+    const scratch = createRouteScratch();
+    const block = stage.blocks[0];
+    const walk = (on: RouteScratch) => rescueOrigin(
+      stage.graph, block.dst, anchorProximity(counting, block.anchor!), { scratch: on },
+    );
+    const reads = () => counting.gets + counting.hass;
+    const first = walk(scratch)!;
+    expect(reads()).toBeGreaterThan(stage.cells.size / 2);
+
+    /** One cursor step in the shape `syncCellRenderSet` publishes: departures
+     *  take the tail into their hole, arrivals append. Returns the ids the
+     *  patch touched. */
+    const patch = (leave: number[], enter: Cell[]): number[] => {
+      const next = state.cells!.slice();
+      const slots = new Set<number>();
+      for (const id of leave) {
+        const slot = next.findIndex((c) => c.id === id);
+        const tail = next.pop()!;
+        if (slot < next.length) {
+          next[slot] = tail;
+          slots.add(slot);
+        }
+      }
+      for (const cell of enter) slots.add(next.push(cell) - 1);
+      const ranges = [...slots].filter((s) => s < next.length)
+        .sort((a, b) => a - b).map((start) => ({ start, count: 1 }));
+      syncCellRenderMap(state, {
+        cells: next,
+        previousCells: state.cells!,
+        ranges,
+        membershipChanged: true,
+        entered: enter.map((c) => c.id),
+        exited: leave,
+        topologyChanged: true,
+        topologyVersion: 0,
+        mode: 'incremental',
+      });
+      expect(state.map).toBe(counting);
+      return [...leave, ...ranges.map(({ start }) => next[start].id)];
+    };
+
+    // A block's worth: the chosen origin and two other Cells leave, over two
+    // patches the table has not seen.
+    const origin = first[0];
+    const gone = [origin, first[3], stage.graph.edges[0].from];
+    const touched = [...patch(gone.slice(0, 2), []), ...patch(gone.slice(2), [])];
+    counting.gets = 0;
+    counting.hass = 0;
+    const after = walk(scratch)!;
+    expect(reads()).toBeLessThanOrEqual(touched.length);
+    expect(after).not.toContain(origin);
+    expect(after).toEqual(walk(createRouteScratch()));
+
+    // They come back: traversable again, still for the price of the patch.
+    const back = patch([], gone.map((id) => stage.cells.get(id)! as unknown as Cell));
+    counting.gets = 0;
+    counting.hass = 0;
+    expect(walk(scratch)).toEqual(first);
+    expect(reads()).toBeLessThanOrEqual(back.length);
+
+    // A patch wider than the journal (every staged Cell's record replaced):
+    // the table cannot know what moved, so it reads the stage again — and
+    // answers what a fresh table does.
+    const replaced = state.cells!.map((c) => ({ ...c }));
+    syncCellRenderMap(state, {
+      cells: replaced,
+      previousCells: state.cells!,
+      ranges: [{ start: 0, count: replaced.length }],
+      membershipChanged: false,
+      entered: [],
+      exited: [],
+      topologyChanged: false,
+      topologyVersion: 0,
+      mode: 'incremental',
+    });
+    expect(replaced.length).toBeGreaterThan(STAGED_CELL_MAP_JOURNAL_CAP);
+    counting.gets = 0;
+    counting.hass = 0;
+    expect(walk(scratch)).toEqual(first);
+    expect(reads()).toBeGreaterThan(STAGED_CELL_MAP_JOURNAL_CAP);
   });
 
   it('reaches for an origin far past any margin a hop cap could allow', () => {

@@ -15,7 +15,10 @@
 // byte-identical results (pinned against the Set/Map reference in the tests).
 
 import { FIELD_HALF_X, FIELD_HALF_Z } from '../helix';
-import { stagedCellMapRevision } from './cellRenderSet';
+import {
+  stagedCellMapChangesSince,
+  stagedCellMapRevision,
+} from './cellRenderSet';
 import type { NeighborAdjacency } from './neighborGraph';
 
 /** Maximum hops a pulse will travel. Has to be high enough that
@@ -531,8 +534,9 @@ export interface RescueOriginOptions {
 /** Point the scratch's position table at a publish as it stands now. The
  *  same instance at the same revision as last time → every slot the table
  *  already holds stays valid, which is what makes a block's second rescue
- *  attempt free; anything else → a new generation, and what the next walk
- *  reaches is resolved against the map as it is.
+ *  attempt free; the same instance patched since → only the slots of the ids
+ *  those patches touched expire; anything else → a new generation, and what
+ *  the next walk reaches is resolved against the map as it is.
  *
  *  ⚠️ The instance alone is not the publish. The retained canonical map is
  *  replaced, never edited (the reducer copies on write), but the staged map a
@@ -542,13 +546,36 @@ export interface RescueOriginOptions {
  *  that left and came back would stay untraversable. That patcher counts its
  *  patches (`stagedCellMapRevision`, `0` for a map nothing patches), and the
  *  count is read HERE, at use time, so a batch that holds the map across
- *  frames cannot carry a stale one. */
+ *  frames cannot carry a stale one.
+ *
+ *  ⭐ And a patch costs what it touched. An entry reads two things, both per
+ *  id: membership and `pos_seed`, a pure function of the id. So an entry
+ *  resolved at an older revision is still exact unless a patch since then
+ *  set or deleted its id — and the patcher records those ids
+ *  (`stagedCellMapChangesSince`). Those slots get stamp `0`, which no live
+ *  generation ever is, and are re-read when the walk reaches them; the rest
+ *  of the table stands. A full refill used to follow every block's patch:
+ *  ~1 ms of map reads at 12,000 Cells for a patch of a few. When the journal
+ *  does not reach back (it started over, or the map is a new instance), the
+ *  generation turns as before. */
 function beginPositions(
   scratch: RouteScratch,
   cells: ReadonlyMap<number, RescuePositioned>,
 ): void {
   const revision = stagedCellMapRevision(cells);
-  if (scratch.posSource === cells && scratch.posRevision === revision) return;
+  if (scratch.posSource === cells) {
+    if (scratch.posRevision === revision) return;
+    const touched = stagedCellMapChangesSince(cells, scratch.posRevision);
+    if (touched !== null) {
+      const { slotOf, posStamp } = scratch;
+      for (let i = 0; i < touched.length; i += 1) {
+        const slot = slotOf.get(touched[i]);
+        if (slot !== undefined) posStamp[slot] = 0;
+      }
+      scratch.posRevision = revision;
+      return;
+    }
+  }
   scratch.posSource = cells;
   scratch.posRevision = revision;
   if (scratch.posGeneration === 0x7fffffff) {

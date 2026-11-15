@@ -250,8 +250,55 @@ export function stagedCellMapRevision(map: ReadonlyMap<number, unknown>): number
   return stagedCellMapRevisions.get(map) ?? 0;
 }
 
-function bumpStagedCellMapRevision(map: ReadonlyMap<number, unknown>): void {
-  stagedCellMapRevisions.set(map, stagedCellMapRevision(map) + 1);
+function bumpStagedCellMapRevision(map: ReadonlyMap<number, unknown>): number {
+  const revision = stagedCellMapRevision(map) + 1;
+  stagedCellMapRevisions.set(map, revision);
+  return revision;
+}
+
+/** How many touched ids a staged map's change journal holds before it starts
+ *  over. A block patches tens to a few hundred ids, so this spans several
+ *  blocks between two readers; a reader the journal no longer reaches back to
+ *  re-reads the whole map, which is what it did before the journal existed —
+ *  and past a third of a 12,000-Cell stage the journal would cost nearly as
+ *  much to walk as the map. */
+export const STAGED_CELL_MAP_JOURNAL_CAP = 4096;
+
+/** The ids each patch of one staged map touched, newest last. */
+interface StagedCellMapJournal {
+  /** Every id a patch touched AFTER this revision is in `ids`. */
+  base: number;
+  ids: number[];
+  /** `starts[k]`: where revision `base + k + 1`'s ids begin in `ids`. */
+  starts: number[];
+}
+
+const stagedCellMapJournals = new WeakMap<
+  ReadonlyMap<number, unknown>,
+  StagedCellMapJournal
+>();
+
+/** The ids `syncCellRenderMap` set or deleted in `map` since `revision` —
+ *  duplicates possible, `[]` when nothing moved — or `null` when the journal
+ *  does not reach back that far (it started over past
+ *  `STAGED_CELL_MAP_JOURNAL_CAP`, or the map was built after `revision`).
+ *
+ *  It is the per-id half of `stagedCellMapRevision`: a consumer that keeps
+ *  something per id, resolved at an older revision, re-reads exactly these
+ *  ids instead of the whole map — and on `null`, the whole map. Every write
+ *  the map ever takes is one of these: `syncCellRenderMap` is its only
+ *  writer. */
+export function stagedCellMapChangesSince(
+  map: ReadonlyMap<number, unknown>,
+  revision: number,
+): readonly number[] | null {
+  const current = stagedCellMapRevision(map);
+  if (revision === current) return [];
+  const journal = stagedCellMapJournals.get(map);
+  if (journal === undefined || revision < journal.base || revision > current) {
+    return null;
+  }
+  return journal.ids.slice(journal.starts[revision - journal.base]);
 }
 
 /** Keep an id→Cell view of the render list in step with one cursor at
@@ -265,7 +312,9 @@ function bumpStagedCellMapRevision(map: ReadonlyMap<number, unknown>): void {
  * map belongs to) — nothing memoizes on its identity, which is what makes
  * O(churn) possible at all. A consumer that keeps something derived from its
  * content keys on `stagedCellMapRevision` as well, which every patch and
- * rebuild below advances.
+ * rebuild below advances, and re-reads what moved through
+ * `stagedCellMapChangesSince`, which every patch records at the cost of the
+ * ids it touches.
  *
  * Advance this with EVERY update the cursor publishes: a skipped generation
  * leaves the patch describing a base the map no longer holds. That is
@@ -280,20 +329,43 @@ export function syncCellRenderMap(
   if (state.cells !== update.previousCells) {
     state.map = cellRenderMap(update.cells);
     state.cells = update.cells;
-    bumpStagedCellMapRevision(state.map);
+    // A new map: its journal starts at its first revision, so no reader can
+    // ask it for what changed before it existed.
+    const built = bumpStagedCellMapRevision(state.map);
+    stagedCellMapJournals.set(state.map, { base: built, ids: [], starts: [] });
     return state.map;
   }
   const { map } = state;
-  bumpStagedCellMapRevision(map);
+  const revision = bumpStagedCellMapRevision(map);
+  let journal = stagedCellMapJournals.get(map);
+  if (journal === undefined) {
+    journal = { base: revision - 1, ids: [], starts: [] };
+    stagedCellMapJournals.set(map, journal);
+  }
+  const ids = journal.ids;
+  journal.starts.push(ids.length);
   // Departures first: an id the same patch removed and re-added is in
   // neither list, and a slot a departure freed is republished as a range.
-  for (const id of update.exited) map.delete(id);
+  for (const id of update.exited) {
+    map.delete(id);
+    ids.push(id);
+  }
   for (const range of update.ranges) {
     const end = range.start + range.count;
     for (let slot = range.start; slot < end; slot += 1) {
       const cell = update.cells[slot];
       map.set(cell.id, cell);
+      ids.push(cell.id);
     }
+  }
+  if (
+    ids.length > STAGED_CELL_MAP_JOURNAL_CAP
+    || journal.starts.length > STAGED_CELL_MAP_JOURNAL_CAP
+  ) {
+    // Start over from here: older readers re-read the whole map.
+    journal.base = revision;
+    ids.length = 0;
+    journal.starts.length = 0;
   }
   state.cells = update.cells;
   return map;
