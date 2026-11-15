@@ -126,6 +126,7 @@ const DIM = `var(--hud-dim, ${HUD_COLORS.dim})`;
 // ui-monospace, monospace` — the same face minus the symbol face the HUD
 // stacks put behind it, so its `↗` came out of whatever monospace the reader's
 // machine had — and to spell its rungs (7.5, 8.5, 14) as numbers.
+// `ui-app/__tests__/chromeDiscipline.test.ts` holds both.
 
 const JUKEBOX_STYLE_ID = 'cknerv-jukebox-style';
 

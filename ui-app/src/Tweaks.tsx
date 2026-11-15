@@ -19,7 +19,7 @@
 
 import { memo } from 'react';
 import { Leva, useControls } from 'leva';
-import { HUD_COLORS, HUD_FONTS, QUALITY_MODE_CONTROL } from '@cknerv/ui';
+import { HUD_COLORS, HUD_FONTS, HUD_TYPE, QUALITY_MODE_CONTROL } from '@cknerv/ui';
 import { useTweaksPanel } from './tweaks-panel';
 
 /**
@@ -36,6 +36,11 @@ import { useTweaksPanel } from './tweaks-panel';
  * Fifteen lines, and every value is read from the theme rather than picked to
  * match it. What is NOT touched: leva's internals, its layout, its input
  * widgets. This is chrome, and the plan's non-goals say so.
+ *
+ * The root size is the `label` rung, because the panel's rows are labels and
+ * values. It was 10px, a size on no rung; a smaller root rather than the
+ * `section` rung above it, because leva's label column is a fixed width.
+ * leva's own hard-coded sizes inside its widgets are out of a theme's reach.
  */
 const TWEAKS_THEME = {
   colors: {
@@ -53,7 +58,7 @@ const TWEAKS_THEME = {
   },
   fonts: { mono: HUD_FONTS.mono, sans: HUD_FONTS.mono },
   radii: { xs: '0px', sm: '0px', lg: '0px' },
-  fontSizes: { root: '10px' },
+  fontSizes: { root: `${HUD_TYPE.label}px` },
 } as const;
 
 function Tweaks() {

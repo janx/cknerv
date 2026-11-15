@@ -5683,7 +5683,10 @@ describe('the hand-cut face', () => {
 // now, so its `↗` resolves from the symbol face like every other site's; the
 // `∞` after its two loop modes is a drawn mark; and `♥` is a track's artist
 // string — content, not copy — that reaches only a link's accessible name and
-// is drawn by no HUD face. And `ui-app/index.html`'s pre-boot shell draws a
+// is drawn by no HUD face. The app's chrome has a guard of its own for this
+// and for the type ladder, `ui-app/__tests__/chromeDiscipline.test.ts`, which
+// reads the face table below rather than keeping a copy of it. And
+// `ui-app/index.html`'s pre-boot shell draws a
 // `◇` in `ui-monospace` deliberately: it paints before any `@font-face`
 // exists, so there is no face for it to be wrong about.
 //
@@ -5699,7 +5702,12 @@ describe('the hand-cut face', () => {
  *  each binary's SHA-256 is recorded in `src/fonts/README.md` and checked
  *  against the bytes below. Re-cut or re-download a face without re-reading
  *  its cmap and the hash goes red naming the file, which is the only moment
- *  this table could be wrong with nobody noticing. */
+ *  this table could be wrong with nobody noticing.
+ *
+ *  ⚠️ READ AS TEXT FROM `ui-app` TOO: `ui-app/__tests__/chromeDiscipline.test.ts`
+ *  parses this table to hold the app's chrome to the same faces, so a row
+ *  keeps this shape — `family: '…'`, `file: '…'` or `CJK_FACE`, `nonAscii:` as
+ *  quoted pieces. A reshaped table goes red there, naming the parse. */
 const FACE_COVERAGE: ReadonlyArray<{ family: string; file: string; nonAscii: string }> = [
   {
     family: 'Saira',
