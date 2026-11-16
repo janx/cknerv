@@ -970,3 +970,256 @@ export function SpatialPlateHeader({ en, cjk, accent, titleColor = HUD_COLORS.cy
     </div>
   );
 }
+
+// ——— Paged plates: the fact, and the module code —————————————————————————
+//
+// A phone plate's reading turns in pages (`PlatePages.tsx`: the tag row, the
+// page, the fact grid). Two of its pieces live HERE, because each is a thing
+// this file already owns the grammar of: the FACT, which is the register's
+// pressable fact on its side (a rail in the fact's accent that lights under a
+// finger — the same treatment `PlateReadoutRow` gives a pressable row), and the
+// MODULE CODE, which is the module registry's grey at the tag row's end.
+
+/** A fact's label line and value line, each one line of type tall, and the
+ *  air between them: 13 + 4 + 13 = 30 px, which a 38 px row holds with 4 px
+ *  above and below. */
+export const PLATE_FACT_LINE_PX = 13;
+export const PLATE_FACT_LINE_GAP_PX = 4;
+
+/** The open page's module code — `SCAN·01`, `LINK·02` — at the right end of a
+ *  paged plate's tag row, in the registry's grey at the tag row's own rung. */
+export function PlateModuleCode({ code }: { code: string }) {
+  return (
+    <span
+      data-plate-page-code="true"
+      style={{
+        flex: '0 0 auto',
+        alignSelf: 'center',
+        padding: '0 10px 0 4px',
+        fontFamily: HUD_FONTS.mono,
+        fontSize: HUD_TYPE.section,
+        letterSpacing: 0.9,
+        color: HUD_COLORS.moduleSlate,
+        whiteSpace: 'nowrap',
+      }}
+    >
+      {code}
+    </span>
+  );
+}
+
+export interface PlateFactProps {
+  /** The fact's own accent — the rail's colour. */
+  accent: string;
+  label: string;
+  value: ReactNode;
+  valueColor?: string;
+  /** A reading on the LABEL line, in value type: a kind beside its label once
+   *  a headline has taken the value line. */
+  aside?: ReactNode;
+  asideColor?: string;
+  /** The label line's right end, in label type: a hash type, a state word, a
+   *  share — or what a press just did (`COPIED`). */
+  note?: ReactNode;
+  noteColor?: string;
+  /** A mark beside the label (an identity proof's ◇/◆), set by the caller. */
+  mark?: ReactNode;
+  /** One column, or the whole row. */
+  span?: 1 | 2;
+  title?: string;
+  /** The value line is held for a record on its way: ghosted, never empty. */
+  pending?: boolean;
+  /** Ink, for a plate that reveals itself: a fact not reached yet stands at
+   *  its final size, ghosted. */
+  revealed?: boolean;
+  /** Given, the fact is a button and its rail is the affordance. */
+  onActivate?: () => void;
+  selected?: boolean;
+  disabled?: boolean;
+  ariaLabel?: string;
+  attributes?: Record<string, string | number | undefined>;
+  /** Drawn after the value, on its line — a meter. */
+  children?: ReactNode;
+}
+
+/**
+ * Label over value — a phone page's fact.
+ *
+ * The register's fact on its side: a rail in the fact's accent (the house row
+ * rung, its hot rung under a finger or a selection), a `section` label, a
+ * `title` value. Pressable or not, it is the same sentence, and only a
+ * pressable one lights.
+ */
+export function PlateFact({
+  accent,
+  label,
+  value,
+  valueColor,
+  aside,
+  asideColor,
+  note,
+  noteColor,
+  mark,
+  span = 1,
+  title,
+  pending = false,
+  revealed = true,
+  onActivate,
+  selected = false,
+  disabled = false,
+  ariaLabel,
+  attributes,
+  children,
+}: PlateFactProps) {
+  const [hot, setHot] = useState(false);
+  const pressable = onActivate !== undefined;
+  const lit = pressable && !disabled && (selected || hot);
+  const body = (
+    <>
+      <span
+        style={{
+          display: 'flex',
+          alignItems: 'baseline',
+          gap: 8,
+          minWidth: 0,
+          height: PLATE_FACT_LINE_PX,
+          lineHeight: `${PLATE_FACT_LINE_PX}px`,
+        }}
+      >
+        <span
+          data-hud-fact-label={pressable ? 'true' : undefined}
+          style={{
+            flex: '0 0 auto',
+            fontFamily: HUD_FONTS.tech,
+            fontWeight: 500,
+            fontSize: HUD_TYPE.section,
+            letterSpacing: 1.4,
+            color: lit ? HUD_COLORS.ink : HUD_COLORS.dim,
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {label}
+        </span>
+        {mark}
+        {aside != null ? (
+          <span
+            data-plate-fact-aside="true"
+            style={{
+              flex: '0 1 auto',
+              minWidth: 0,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              fontFamily: HUD_FONTS.mono,
+              fontSize: HUD_TYPE.title,
+              color: asideColor ?? HUD_COLORS.ink,
+            }}
+          >
+            {aside}
+          </span>
+        ) : null}
+        {note != null ? (
+          <span
+            data-plate-fact-note="true"
+            style={{
+              marginLeft: 'auto',
+              flex: '0 0 auto',
+              fontFamily: HUD_FONTS.mono,
+              fontSize: HUD_TYPE.section,
+              letterSpacing: 0.6,
+              color: noteColor ?? HUD_COLORS.dim,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {note}
+          </span>
+        ) : null}
+      </span>
+      <span
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          minWidth: 0,
+          height: PLATE_FACT_LINE_PX,
+        }}
+      >
+        <span
+          data-plate-fact-value="true"
+          title={title ?? (typeof value === 'string' ? value : undefined)}
+          style={{
+            flex: '0 1 auto',
+            minWidth: 0,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+            fontFamily: HUD_FONTS.mono,
+            fontSize: HUD_TYPE.title,
+            lineHeight: 1,
+            color: valueColor ?? HUD_COLORS.ink,
+            opacity: pending ? REVEAL_GHOST_OPACITY : 1,
+          }}
+        >
+          {value}
+        </span>
+        {children}
+      </span>
+    </>
+  );
+  const frame: CSSProperties = {
+    gridColumn: span === 2 ? '1 / -1' : undefined,
+    boxSizing: 'border-box',
+    display: 'flex',
+    flexDirection: 'column',
+    justifyContent: 'center',
+    gap: PLATE_FACT_LINE_GAP_PX,
+    minWidth: 0,
+    minHeight: 0,
+    overflow: 'hidden',
+    margin: 0,
+    padding: '0 10px 0 11px',
+    borderLeft: `1px solid ${rgba(accent, lit ? PLATE_ROW_RAIL_HOT_ALPHA : PLATE_ROW_RAIL_ALPHA)}`,
+    borderBottom: `1px solid ${rgba(HUD_COLORS.dim, 0.16)}`,
+    opacity: revealed ? 1 : REVEAL_GHOST_OPACITY,
+    transition: `opacity ${HUD_MOTION.reveal}ms ${HUD_MOTION.fadeEase}`,
+  };
+  if (!pressable) {
+    return <span {...attributes} data-plate-fact="true" style={frame}>{body}</span>;
+  }
+  return (
+    <button
+      type="button"
+      {...attributes}
+      data-plate-fact="true"
+      data-hud-fact-rail={hot ? 'hot' : 'true'}
+      aria-pressed={selected}
+      aria-label={ariaLabel}
+      disabled={disabled}
+      onPointerEnter={() => setHot(true)}
+      onPointerLeave={() => setHot(false)}
+      onFocus={() => setHot(true)}
+      onBlur={() => setHot(false)}
+      onClick={onActivate}
+      style={{
+        ...frame,
+        width: '100%',
+        borderTop: 0,
+        borderRight: 0,
+        background: lit
+          ? `linear-gradient(90deg,${rgba(
+            accent,
+            selected ? PLATE_ROW_SELECTED_WASH_ALPHA : PLATE_ROW_HOT_WASH_ALPHA,
+          )},transparent 88%)`
+          : 'transparent',
+        boxShadow: selected ? `-3px 0 10px ${rgba(accent, 0.22)}` : undefined,
+        color: 'inherit',
+        font: 'inherit',
+        textAlign: 'left',
+        cursor: disabled ? 'default' : 'pointer',
+        transition: `opacity ${HUD_MOTION.reveal}ms ${HUD_MOTION.fadeEase}, background ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}, box-shadow ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`,
+      }}
+    >
+      {body}
+    </button>
+  );
+}

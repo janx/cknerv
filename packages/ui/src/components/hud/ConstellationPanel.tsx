@@ -43,6 +43,7 @@ export default function ConstellationPanel({
   windowed = false,
   width,
   sizedBy = 'content',
+  pageTags,
   attributes,
   bodyStyle,
   children,
@@ -79,6 +80,14 @@ export default function ConstellationPanel({
    *  leaves (`phoneReadingPlateHeight`, written by the frame loop that knows
    *  the stage): it measures nothing, and its content scrolls inside it. */
   sizedBy?: 'content' | 'stage';
+  /** A PAGED plate's head (a phone's reading plate, T13): the tag row that
+   *  turns its pages, standing where the title bar stands — not under it.
+   *  Given, the head is the row and nothing else (no title, no route tag, no
+   *  ×: the mock's reading plate has none, and the chip under the reticle
+   *  closes the Cell), the body's content fills the body so each page can
+   *  size itself to the room, and there is no fade at the foot — a page
+   *  either fits or scrolls by its own declaration (`PlatePage`). */
+  pageTags?: ReactNode;
   attributes?: Record<string, string | number | boolean | undefined>;
   bodyStyle?: React.CSSProperties;
   children: ReactNode;
@@ -184,61 +193,67 @@ export default function ConstellationPanel({
         ...(windowed ? { background: 'transparent' } : null),
       }}
     >
-      <div
-        ref={headRef}
-        data-cell-panel-head={slot}
-        style={{
-          display: 'flex',
-          alignItems: 'baseline',
-          gap: 8,
-          padding: '7px 10px 6px 12px',
-          borderBottom: `1px solid ${rgba(accent, 0.16)}`,
-          ...(windowed ? { background: spatialPlateBackground(accent) } : null),
-        }}
-      >
-        <span
-          data-cell-panel-title={slot}
+      {pageTags != null ? (
+        <div ref={headRef} data-cell-panel-head={slot} data-cell-panel-head-paged="true" style={{ flex: '0 0 auto', minWidth: 0 }}>
+          {pageTags}
+        </div>
+      ) : (
+        <div
+          ref={headRef}
+          data-cell-panel-head={slot}
           style={{
-            fontFamily: HUD_FONTS.display,
-            fontWeight: 600,
-            fontSize: HUD_TYPE.section,
-            letterSpacing: 1.6,
-            color: accent,
-            whiteSpace: 'nowrap',
+            display: 'flex',
+            alignItems: 'baseline',
+            gap: 8,
+            padding: '7px 10px 6px 12px',
+            borderBottom: `1px solid ${rgba(accent, 0.16)}`,
+            ...(windowed ? { background: spatialPlateBackground(accent) } : null),
           }}
         >
-          {title}
-        </span>
-        {slot !== 'specimen' ? <span
-          ref={(node) => { handles.panels[slot].fallbackLabel = node; }}
-          data-cell-panel-route-label={slot}
-          aria-hidden="true"
-          style={{
-            position: 'absolute',
-            visibility: 'hidden',
-            maxWidth: 0,
-            overflow: 'hidden',
-            padding: 0,
-            borderWidth: 0,
-            borderStyle: 'solid',
-            borderColor: rgba(accent, 0.4),
-            color: accent,
-            fontSize: HUD_TYPE.label,
-            letterSpacing: 1.2,
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {PANEL_ROUTE_TAG[slot]}
-        </span> : null}
-        {status}
-        {/* Every instrument closes alone (the user's direction of 2026-09-10:
-          * 「三个panel相互分开」). A reader who does not care about bytes closes
-          * SCAN·02 and keeps the register — which is not a thing three tracks of
-          * one grid can offer. The chip under the reticle closes all of them. */}
-        <span style={{ marginLeft: 'auto', position: 'relative', width: 0, height: 0 }}>
-          <CloseButton onClose={onClose} title={closeTitle} />
-        </span>
-      </div>
+          <span
+            data-cell-panel-title={slot}
+            style={{
+              fontFamily: HUD_FONTS.display,
+              fontWeight: 600,
+              fontSize: HUD_TYPE.section,
+              letterSpacing: 1.6,
+              color: accent,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {title}
+          </span>
+          {slot !== 'specimen' ? <span
+            ref={(node) => { handles.panels[slot].fallbackLabel = node; }}
+            data-cell-panel-route-label={slot}
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              visibility: 'hidden',
+              maxWidth: 0,
+              overflow: 'hidden',
+              padding: 0,
+              borderWidth: 0,
+              borderStyle: 'solid',
+              borderColor: rgba(accent, 0.4),
+              color: accent,
+              fontSize: HUD_TYPE.label,
+              letterSpacing: 1.2,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {PANEL_ROUTE_TAG[slot]}
+          </span> : null}
+          {status}
+          {/* Every instrument closes alone (the user's direction of 2026-09-10:
+            * 「三个panel相互分开」). A reader who does not care about bytes closes
+            * SCAN·02 and keeps the register — which is not a thing three tracks of
+            * one grid can offer. The chip under the reticle closes all of them. */}
+          <span style={{ marginLeft: 'auto', position: 'relative', width: 0, height: 0 }}>
+            <CloseButton onClose={onClose} title={closeTitle} />
+          </span>
+        </div>
+      )}
       {/* The scroller and the content are two elements on purpose: the host
         * carries the solver's height, the scroller carries the overflow, and the
         * content carries the measurement. Collapsing any two of them makes the
@@ -258,27 +273,31 @@ export default function ConstellationPanel({
           ...bodyStyle,
         }}
       >
-        <div ref={contentRef} data-cell-panel-content={slot}>
+        <div ref={contentRef} data-cell-panel-content={slot} style={pageTags != null ? { height: '100%' } : undefined}>
           {children}
         </div>
       </div>
-      {/* The cut, softened — and only where there IS one. A register the band
-        * could not hold used to end through the middle of whatever row the
-        * clip landed on (measured live: half a collection name), with nothing
-        * saying the rest existed. */}
-      <span
-        aria-hidden="true"
-        data-cell-panel-fade={slot}
-        style={{
-          position: 'absolute',
-          left: 1,
-          right: 1,
-          bottom: 0,
-          height: 16,
-          pointerEvents: 'none',
-          background: `linear-gradient(${rgba(HUD_COLORS.stageGround, 0)},${rgba(HUD_COLORS.stageGround, 0.97)})`,
-        }}
-      />
+      {pageTags != null ? null : (
+        <>
+          {/* The cut, softened — and only where there IS one. A register the band
+            * could not hold used to end through the middle of whatever row the
+            * clip landed on (measured live: half a collection name), with nothing
+            * saying the rest existed. */}
+          <span
+            aria-hidden="true"
+            data-cell-panel-fade={slot}
+            style={{
+              position: 'absolute',
+              left: 1,
+              right: 1,
+              bottom: 0,
+              height: 16,
+              pointerEvents: 'none',
+              background: `linear-gradient(${rgba(HUD_COLORS.stageGround, 0)},${rgba(HUD_COLORS.stageGround, 0.97)})`,
+            }}
+          />
+        </>
+      )}
     </div>
   );
 }

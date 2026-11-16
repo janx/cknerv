@@ -11,6 +11,7 @@ import {
 } from 'react';
 import type { SemanticContentSegment } from '@cknerv/types';
 import {
+  READER_BOX_MIN_ROWS,
   READER_BYTES_PER_ROW,
   READER_OVERSCAN_ROWS,
   buildSegmentIndex,
@@ -34,6 +35,7 @@ import {
   HUD_TYPE,
   QUALITATIVE_BUCKET_COLORS,
   rgba,
+  TOUCH_TARGET_MIN_PX,
 } from './hudTheme';
 import {
   REVEAL_GHOST_OPACITY,
@@ -129,6 +131,35 @@ import {
  *  column to sit level with its hex. Exported because the panel sizes the
  *  whole zone from it before this component exists. */
 export const READER_ROW_HEIGHT_PX = HUD_TYPE.label * 1.5;
+
+/** …and on a PHONE's BYTES page (T13), where nothing is set under the
+ *  `section` floor: the dump reads at `value` (11.5, the mock's dump), and the
+ *  row keeps the same 1.5 that levels its ASCII column with its hex. */
+export const READER_PHONE_ROW_HEIGHT_PX = HUD_TYPE.value * 1.5;
+
+/** A phone reader's head: one row a hand can press COPY in, which also
+ *  carries the line the card's reader prints under its dump — the payload's
+ *  status, or the byte or selection under a finger. One line, said once, and
+ *  the dump keeps every other pixel of a 124 px page. */
+export const READER_PHONE_HEAD_PX = TOUCH_TARGET_MIN_PX;
+
+/** Rows a phone reader takes before its page has been measured (and in jsdom,
+ *  which lays nothing out): what a 124 px portrait page holds. */
+export const READER_PHONE_FALLBACK_ROWS = 4;
+
+/**
+ * Rows of dump a phone's BYTES page has room for: the page, less the head and
+ * the dump's two border pixels, in whole rows. The page is sized by the plate
+ * and never by the reader, so this is a number HANDED to the reader (its
+ * standing law) from a box the stage decided. Never under the box's own floor.
+ */
+export function readerPhoneRoomRows(pageHeightPx: number): number {
+  if (!Number.isFinite(pageHeightPx) || pageHeightPx <= 0) return READER_PHONE_FALLBACK_ROWS;
+  return Math.max(
+    READER_BOX_MIN_ROWS,
+    Math.floor((pageHeightPx - READER_PHONE_HEAD_PX - 2) / READER_PHONE_ROW_HEIGHT_PX),
+  );
+}
 
 /**
  * Everything in this reader that is not a row of bytes, in pixels.
@@ -399,6 +430,11 @@ export interface CellDataReaderProps {
    *  are what a walk says about the bytes rather than what a reader with no
    *  walk would have to claim about itself. */
   revealed?: boolean;
+  /** A PHONE's BYTES page (T13): the dump at `value`, the foot line folded
+   *  into a 44 px head beside a 44 px COPY, the room exactly `visibleRows`
+   *  (no card floor — the page is the room). Absent: the card's reader, every
+   *  number as it was. */
+  phone?: boolean;
 }
 
 export default function CellDataReader({
@@ -415,6 +451,7 @@ export default function CellDataReader({
   onFocusChange,
   reading,
   revealed,
+  phone = false,
 }: CellDataReaderProps) {
   // A walk owns the bytes, or nobody does. `staged` is which of those it is —
   // the attributes and the reveal state belong to a walk and are absent when
@@ -436,14 +473,16 @@ export default function CellDataReader({
   const [selection, setSelection] = useState<ReaderSelection | null>(null);
   const [copied, setCopied] = useState<'COPIED' | 'BLOCKED' | null>(null);
 
-  const rowHeight = READER_ROW_HEIGHT_PX;
+  const rowHeight = phone ? READER_PHONE_ROW_HEIGHT_PX : READER_ROW_HEIGHT_PX;
   // The box ends at the last row, and `visibleRows` is the ROOM the analysis
   // plate leaves rather than the height the frame takes (the user's D-7 ruling
   // of 2026-09-05). Everything below reads the box: the viewport's height, the
   // window of rows mounted in it, the map's height, the page a key step moves.
   // The plate's remainder under the frame is plain plate ground — the zone
   // still stretches to the plate's bottom, the frame no longer does.
-  const boxRows = readerBoxRows(totalBytes, visibleRows);
+  const boxRows = phone
+    ? readerBoxRows(totalBytes, visibleRows, READER_BOX_MIN_ROWS)
+    : readerBoxRows(totalBytes, visibleRows);
   const viewHeight = boxRows * rowHeight;
   const { firstRow, lastRow, rowCount } = readerRowWindow(
     scrollTop,
@@ -1006,17 +1045,68 @@ export default function CellDataReader({
           the bytes, so it ghosts with them: a lit COPY over a dark dump offers
           to put on the clipboard a payload the card has not finished saying it
           holds. */}
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>
-        <button
-          type="button"
-          data-cell-data-reader-copy="true"
-          disabled={!bytesLit}
-          onClick={() => void onCopy()}
-          style={{ ...commandButtonStyle(), ...revealStageStyle(bytesLit) }}
+      {phone ? (
+        // The phone's head: the foot line's reading at the left, COPY at the
+        // right, one 44 px row. `paintFoot` writes this line exactly as it
+        // writes the card's foot — it is the same line, standing higher.
+        <div
+          data-cell-data-reader-head="phone"
+          style={{ display: 'flex', alignItems: 'center', gap: 8, height: READER_PHONE_HEAD_PX, minWidth: 0 }}
         >
-          {copied ?? 'COPY'}
-        </button>
-      </div>
+          <div
+            ref={footRef}
+            data-cell-data-reader-foot="true"
+            style={{
+              flex: '1 1 auto',
+              minWidth: 0,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              fontFamily: HUD_FONTS.mono,
+              fontSize: HUD_TYPE.section,
+              letterSpacing: 0.6,
+              color: HUD_COLORS.dim,
+              ...(staged ? revealStageStyle(bytesLit) : null),
+            }}
+          />
+          <button
+            type="button"
+            data-cell-data-reader-copy="true"
+            disabled={!bytesLit}
+            onClick={() => void onCopy()}
+            style={{
+              flex: '0 0 auto',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'flex-end',
+              minWidth: TOUCH_TARGET_MIN_PX,
+              height: READER_PHONE_HEAD_PX,
+              margin: 0,
+              padding: 0,
+              border: 0,
+              background: 'transparent',
+              cursor: bytesLit ? 'pointer' : 'default',
+              ...revealStageStyle(bytesLit),
+            }}
+          >
+            <span style={{ ...commandButtonStyle(), fontSize: HUD_TYPE.section }}>
+              {copied ?? 'COPY'}
+            </span>
+          </button>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>
+          <button
+            type="button"
+            data-cell-data-reader-copy="true"
+            disabled={!bytesLit}
+            onClick={() => void onCopy()}
+            style={{ ...commandButtonStyle(), ...revealStageStyle(bytesLit) }}
+          >
+            {copied ?? 'COPY'}
+          </button>
+        </div>
+      )}
       {/* THE READING, over the bytes it reads.
 
           Mounted only when there IS one: a Cell nobody indexed has no reading,
@@ -1111,7 +1201,7 @@ export default function CellDataReader({
               border: `1px solid ${rgba(HUD_COLORS.cyanWire, 0.12)}`,
               background: rgba(HUD_COLORS.stageGround, 0.38),
               fontFamily: HUD_FONTS.mono,
-              fontSize: HUD_TYPE.label,
+              fontSize: phone ? HUD_TYPE.value : HUD_TYPE.label,
               letterSpacing: 0.35,
               lineHeight: 1.5,
             }}
@@ -1144,25 +1234,29 @@ export default function CellDataReader({
           )}
         </div>
 
-        {/* One line, and the whole of what the rail, the READS AS block and the
-            inspector strip used to say between them. Its children are written by
-            `paintFoot` and never by React — see the comment over it. */}
-        <div
-          ref={footRef}
-          data-cell-data-reader-foot="true"
-          style={{
-            height: 16,
-            marginTop: 4,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-            fontFamily: HUD_FONTS.mono,
-            fontSize: HUD_TYPE.micro,
-            letterSpacing: 0.6,
-            lineHeight: '16px',
-            color: HUD_COLORS.dim,
-          }}
-        />
+        {phone ? null : (
+          <>
+            {/* One line, and the whole of what the rail, the READS AS block and the
+                inspector strip used to say between them. Its children are written by
+                `paintFoot` and never by React — see the comment over it. */}
+            <div
+              ref={footRef}
+              data-cell-data-reader-foot="true"
+              style={{
+                height: 16,
+                marginTop: 4,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                fontFamily: HUD_FONTS.mono,
+                fontSize: HUD_TYPE.micro,
+                letterSpacing: 0.6,
+                lineHeight: '16px',
+                color: HUD_COLORS.dim,
+              }}
+            />
+          </>
+        )}
       </div>
     </div>
   );

@@ -599,7 +599,11 @@ export function readerRowsUnderScan(
  * The cap is the room, so a 37 KB payload still scrolls inside the plate
  * rather than pushing the card's bottom down.
  */
-export function readerBoxRows(totalBytes: number, roomRows: number): number {
+export function readerBoxRows(
+  totalBytes: number,
+  roomRows: number,
+  roomFloorRows: number = READER_MIN_VISIBLE_ROWS,
+): number {
   const bytes = Number.isFinite(totalBytes)
     ? Math.max(0, Math.trunc(totalBytes))
     : 0;
@@ -609,9 +613,18 @@ export function readerBoxRows(totalBytes: number, roomRows: number): number {
   // there too), and a garbled room must not shrink the box below what the
   // plate would have offered. Two different floors, because they are answers
   // to two different questions.
-  const room = Number.isFinite(roomRows)
-    ? Math.max(READER_MIN_VISIBLE_ROWS, Math.trunc(roomRows))
+  //
+  // …on a card. A PHONE's reading plate (T13) is a different contract: its
+  // BYTES page is as tall as the stage made it — 124 px in portrait, four
+  // rows under the reader's head — and a box floored at six would stand past
+  // the plate's foot and be cut by it. There the page IS the room, so the
+  // floor drops to the box's own (`READER_BOX_MIN_ROWS`), handed in.
+  const floor = Number.isFinite(roomFloorRows)
+    ? Math.max(1, Math.trunc(roomFloorRows))
     : READER_MIN_VISIBLE_ROWS;
+  const room = Number.isFinite(roomRows)
+    ? Math.max(floor, Math.trunc(roomRows))
+    : floor;
   return Math.min(room, Math.max(READER_BOX_MIN_ROWS, rows));
 }
 

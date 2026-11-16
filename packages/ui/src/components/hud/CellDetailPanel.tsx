@@ -27,12 +27,15 @@ import {
   formatAge,
   formatBlockRef,
   formatDataSize,
+  formatExactCkb,
+  formatFeeShannons,
   formatLockKind,
   formatAssetKind,
   formatScriptIdentity,
   formatWallClock,
   midTruncate,
   scriptIdentityColor,
+  CONTENT_BANDS,
   LOCK_COLORS,
   ASSET_COLORS,
 } from './cellFormat';
@@ -81,7 +84,24 @@ import CellDataReader, {
   READER_CHROME_PX,
   READER_ROW_HEIGHT_PX,
   READER_WIDTH_PX,
+  readerPhoneRoomRows,
 } from './CellDataReader';
+import { CellReadingInstrument, type CellReadingHandlers } from './CellReadingPlate';
+import {
+  cellReadingPages,
+  type CellReadingModel,
+  type CellReadingTrace,
+  type CellReadingTypeRow,
+} from '../../derives/cellReadingPages.derive';
+import {
+  deriveCellByteBudget,
+  formatUtilizationPercent,
+} from '../../derives/cellByteBudget.derive';
+import {
+  consensusMemoryEvidenceBindings,
+  consensusMemoryEvidenceColor,
+  consensusMemoryEvidenceFingerprint,
+} from '../../derives/consensusMemoryEvidence.derive';
 import CellCausalLensReadout, {
   type CellCausalNavigationReadout,
 } from './CellCausalLensReadout';
@@ -1305,6 +1325,48 @@ function CellScanTraceBlock({
   );
 }
 
+// ——— A phone's reading plate (T13) ——————————————————————————————————————
+// The register re-edited as pages (`cellReadingPages`): the helpers below word
+// the few readings the desktop prints inside components a phone page does not
+// mount — the trace's ledger, a facet's title — in the same words.
+
+/** The bytes' stage, as a leaf: the dump on a phone's BYTES page lights when
+ *  the reading has decoded, as the card's reader does, and the subscription
+ *  stays out of the dossier's body. */
+function CellScanBytesLit({ children }: { children: (revealed: boolean) => ReactNode }) {
+  const revealed = useCellScanSelector(
+    (frame) => frame.memoryProgress >= CONTENT_DECODED_AT,
+  );
+  return <>{children(revealed)}</>;
+}
+
+/** An evidence source's own colour, as the hex the plate grammar reads. */
+function evidenceAccent(evidenceIndex: number): string {
+  return `#${consensusMemoryEvidenceColor(evidenceIndex)
+    .map((channel) => Math.round(Math.max(0, Math.min(1, channel)) * 255).toString(16).padStart(2, '0'))
+    .join('')}`;
+}
+
+/** How long a route took, in the ledger's words. */
+function readingRouteDuration(durationMs: number): string {
+  const clamped = Number.isFinite(durationMs) ? Math.max(0, durationMs) : 0;
+  return clamped < 1_000
+    ? `${Math.round(clamped)} MS`
+    : `${(clamped / 1_000).toFixed(2)} S`;
+}
+
+/** A facet the register has no block for, titled as its evidence row is. */
+function readingFacetTitle(facet: SemanticFacet): string {
+  const kind = facet.kind.replaceAll('_', ' ');
+  return (facet.namespace === 'cell_data' ? `DATA · ${kind}` : kind).toUpperCase();
+}
+
+/** What arms MEMORY TRACE, said where a phone reads it: the three facts are
+ *  on FACTS, one tag away, and a finger taps rather than selects. */
+const READING_TRACE_UNARMED = 'READ WHERE · DATA · COMMIT';
+const READING_TRACE_ARMED = 'TAP TO REPLAY';
+const READING_TRACE_EXIT = 'TAP TO EXIT';
+
 function CellDetailPanel({
   cell,
   recentLinks = EMPTY_RECENT_LINKS,
@@ -2022,6 +2084,267 @@ function CellDetailPanel({
     margin: CLUSTER_EVIDENCE_INDENT,
   };
 
+  // ——— A PHONE's reading plate (T13) ——————————————————————————————————
+  // The register re-edited as pages. The model is the readings this body has
+  // already worded for the desktop, handed over as data; `cellReadingPages`
+  // decides which page each stands on, and prints each once.
+  const readingPages = onPhone ? (() => {
+    const typeRows: CellReadingTypeRow[] = [];
+    if (assetAmount) typeRows.push({ role: 'amount', label: 'AMOUNT', value: assetAmount, color: HUD_COLORS.goldInk });
+    if (assetIdentity) typeRows.push({ role: 'identity', label: 'IDENTITY', value: assetIdentity, color: HUD_COLORS.goldInk });
+    if (collectionStated) {
+      typeRows.push({ role: 'collection', label: 'COLLECTION', value: collectionValue, color: collectionValueColor, title: collectionTitle });
+    }
+    if (collectionIdRow) {
+      typeRows.push({ role: 'cluster-id', label: collectionIdLabel, value: midTruncate(collectionIdRow, 10, 9), title: collectionIdRow });
+    }
+    if (populationReadout) typeRows.push({ role: 'population', label: 'POPULATION', value: populationReadout });
+    if (assetObject) typeRows.push({ role: 'object', label: 'OBJECT', value: assetObject });
+    if (compositionHeadline) {
+      typeRows.push({
+        role: 'composition',
+        label: 'COMPOSITION',
+        value: compositionTierLabel(compositionHeadline),
+        color: compositionTierColor(compositionHeadline),
+        title: [compositionTierDescription(compositionHeadline), compositionCounts].filter(Boolean).join(' '),
+        // Issues outrank the mix: they are the exception worth a glance, and
+        // the counts stay on the row's title.
+        note: itemIssues ? `${itemIssues} ISSUES` : compositionMix ?? undefined,
+        noteColor: itemIssues ? HUD_COLORS.caution : undefined,
+      });
+    }
+    if (daoFacet?.state) {
+      typeRows.push({ role: 'dao-position', label: 'POSITION', value: daoFacet.state.toUpperCase(), color: HUD_COLORS.goldInk });
+    }
+    if (daoFacet) {
+      for (const [role, label, blockKey, atMsKey] of [
+        ['dao-deposited', 'DEPOSITED', 'deposit_block', 'deposit_at_ms'],
+        ['dao-withdraw-request', 'WITHDRAW REQ', 'withdraw_request_block', 'withdraw_request_at_ms'],
+        ['dao-withdrawn', 'WITHDRAWN', 'withdraw_block', 'withdraw_at_ms'],
+      ] as const) {
+        const value = daoMomentReadout(daoFacet, blockKey, atMsKey, cell.birth_block);
+        if (value) typeRows.push({ role, label, value });
+      }
+    }
+    const apc = semanticFacetValue(daoFacet, 'estimated_apc');
+    if (apc) typeRows.push({ role: 'dao-apc', label: 'EST APC', value: apc });
+    const compensation = semanticFacetValue(daoFacet, 'compensation');
+    if (compensation) typeRows.push({ role: 'dao-compensation', label: 'COMPENSATION', value: compensation, color: HUD_COLORS.goldInk });
+    if (genericFacet) {
+      const parts = [
+        genericFacet.state ? genericFacet.state.toUpperCase() : null,
+        ...genericFacet.attributes.slice(0, 2).map((attribute) => (
+          `${attribute.key.replaceAll('_', ' ').toUpperCase()} ${attribute.value}${attribute.unit ? ` ${attribute.unit}` : ''}`
+        )),
+      ].filter(Boolean);
+      if (parts.length > 0) {
+        typeRows.push({ role: 'facet', label: readingFacetTitle(genericFacet), value: parts.join(' · ') });
+      }
+    }
+    const budget = deriveCellByteBudget(knowledge, cell.capacity);
+    const lens = resolvedCausalLens;
+    const lensStatus = lens?.status ?? 'unavailable';
+    const consumed = !live ? presentedSemanticRecord?.consumed ?? null : null;
+    const fee = originTransaction?.fee ?? null;
+    const feeReadout = fee === null ? null : formatFeeShannons(fee);
+    const cycles = originTransaction?.cycles ?? null;
+    let trace: CellReadingTrace | null = null;
+    if (showTracePlate && traceReadout) {
+      const bindings = consensusMemoryEvidenceBindings(
+        identity.contentHash,
+        traceReadout.evidence,
+        agreementTarget,
+      );
+      const routed = new Set(traceReadout.evidence.map((evidence) => evidence.sourceId));
+      const unrouted = traceReadout.consumedInputs.filter((input) => !routed.has(input.id));
+      trace = {
+        accent: VIOLET,
+        stage: traceReadout.stage === 'reading'
+          ? 'READING'
+          : traceReadout.stage === 'converging' ? 'CONVERGING' : 'LOCKED',
+        stageColor: traceReadout.stage === 'reading'
+          ? HUD_COLORS.cyanInk
+          : traceReadout.stage === 'converging' ? HUD_COLORS.memoryInk : HUD_COLORS.goldInk,
+        count: traceReadout.stage === 'reading'
+          ? `0/${traceReadout.sourceCount}`
+          : traceReadout.stage === 'converging'
+            ? `${traceReadout.arrivedSourceCount}/${traceReadout.sourceCount} ARRIVED`
+            : `${traceReadout.resolvedSourceCount}/${traceReadout.sourceCount} VERIFIED`,
+        evidence: bindings.map((binding) => {
+          const evidence = traceReadout.evidence[binding.evidenceIndex];
+          const color = evidenceAccent(binding.evidenceIndex);
+          const resolved = evidence.state === 'resolved';
+          return {
+            sourceId: evidence.sourceId,
+            label: `E${String(evidence.ordinal).padStart(2, '0')} ◇K${String(binding.knotIndex + 1).padStart(2, '0')}`,
+            labelColor: color,
+            fingerprint: consensusMemoryEvidenceFingerprint(evidence.contentHash),
+            state: resolved ? 'VERIFIED' : evidence.state === 'arrived' ? 'ARRIVED' : 'ROUTING',
+            stateColor: resolved
+              ? HUD_COLORS.goldInk
+              : evidence.state === 'arrived' ? HUD_COLORS.cyanInk : color,
+            route: `${evidence.hopCount} HOPS · ${readingRouteDuration(evidence.routeDurationMs)}`,
+            focused: traceEvidenceFocusSourceId === evidence.sourceId,
+          };
+        }),
+        spent: unrouted.length > 0
+          ? unrouted.map((input) => consensusMemoryEvidenceFingerprint(input.contentHash)).join(' · ')
+          : null,
+      };
+    }
+    const scriptModel = (
+      canonical: ScriptId | undefined,
+      indexed: SemanticScript | null,
+    ) => (canonical
+      ? {
+        codeHash: canonical.code_hash,
+        hashType: canonical.hash_type,
+        scriptHash: indexed?.script_hash ?? null,
+        args: indexed ? indexed.args : null,
+        deprecated: indexed?.deprecated === true ? { color: HUD_COLORS.caution } : null,
+      }
+      : null);
+    // A family nothing could name is RAILED in the unlisted band, as on the
+    // desktop, but its word is not printed in it: at a phone page's value
+    // rung `#33424F` on the plate reads about 2 : 1, and the mock sets the
+    // word in instrument grey.
+    const kindInk = (color: string | undefined, accent: string) => (
+      (color ?? accent) === CONTENT_BANDS.unlisted ? HUD_COLORS.dim : color ?? accent
+    );
+    const model: CellReadingModel = {
+      pending: enrichmentPending,
+      asset: {
+        kind: DECODE.asset.value,
+        color: kindInk(DECODE.asset.color, assetAccent),
+        typed: Boolean(cell.type_script),
+        rows: typeRows,
+      },
+      lock: {
+        kind: DECODE.lock.value,
+        color: kindInk(DECODE.lock.color, lockAccent),
+        owner: presentedSemanticRecord?.address
+          ? {
+            value: midTruncate(presentedSemanticRecord.address, 10, 8),
+            title: `${presentedSemanticRecord.address}\nADDRESS ENCODED FROM THE LOCK SCRIPT`,
+          }
+          : null,
+      },
+      capacity: {
+        value: DECODE.capacity.value,
+        title: budget
+          ? `${formatUtilizationPercent(budget.utilization)} of ${formatExactCkb(budget.capacityShannons)} occupied · ${formatCkb(budget.freeShannons)} FREE`
+          : formatExactCkb(cell.capacity),
+        utilization: budget ? budget.utilization : null,
+        percent: budget ? formatUtilizationPercent(budget.utilization) : null,
+        meterColor: CONTENT_BANDS.value,
+      },
+      data: { value: DECODE.data.value, color: DECODE.data.color ?? CYAN },
+      where: { value: DECODE.state.value, color: DECODE.state.color ?? HUD_COLORS.ink },
+      commit: { value: DECODE.born.value },
+      accents: {
+        lock: factAccent('lock'),
+        asset: factAccent('asset'),
+        state: factAccent('state'),
+        born: factAccent('born'),
+        capacity: factAccent('capacity'),
+        data: factAccent('data'),
+      },
+      scripts: {
+        lock: scriptModel(cell.lock_script, lockScript),
+        type: scriptModel(cell.type_script, typeScript),
+        lockColor: lockAccent,
+        typeColor: assetAccent,
+      },
+      origin: {
+        txHash: cell.out_point.tx_hash,
+        status: lensStatus === 'exact' ? 'EXACT' : lensStatus === 'partial' ? 'PARTIAL' : 'UNAVAILABLE',
+        statusColor: lensStatus === 'exact'
+          ? HUD_COLORS.cyanInk
+          : lensStatus === 'partial' ? HUD_COLORS.goldInk : VIOLET,
+        shape: lens && lens.inputCount !== null && lens.outputCount !== null
+          ? `${lens.inputCount} IN → ${lens.outputCount} OUT`
+          : null,
+        born: cell.born_at_ms > 0 ? formatWallClock(cell.born_at_ms) : null,
+        proof: presentedSemanticRecord ? formatBlockRef(presentedSemanticRecord.as_of.block) : null,
+        created: createdDiffers && presentedSemanticRecord
+          ? formatBlockRef(presentedSemanticRecord.observed_at_block)
+          : null,
+        fee: feeReadout ? { value: feeReadout, title: `${fee} shannons` } : null,
+        cycles: cycles !== null && cycles > 0 ? cycles.toLocaleString('en-US') : null,
+        consumed: consumed
+          ? {
+            txHash: consumed.tx_hash,
+            block: typeof consumed.block === 'number' ? formatBlockRef(consumed.block) : null,
+          }
+          : null,
+        trace: observed
+          ? {
+            accent: VIOLET,
+            state: traceStateReadout,
+            stateColor: HUD_COLORS.goldInk,
+            caption: onTraceWrite
+              ? !identityProofComplete
+                ? READING_TRACE_UNARMED
+                : traceSelected ? READING_TRACE_EXIT : READING_TRACE_ARMED
+              : null,
+            armed: identityProofComplete,
+            selected: traceSelected,
+          }
+          : null,
+        statusLine,
+        statusLineColor: (presentedSemanticPhase ?? semanticPhase) === 'error'
+          ? HUD_COLORS.danger
+          : HUD_COLORS.dim,
+      },
+      bytes: hasBytes,
+      trace,
+    };
+    return cellReadingPages(model);
+  })() : null;
+  const readingHandlers: CellReadingHandlers = {
+    selectedField,
+    onField: activateField,
+    revealAt: factRevealAt,
+    // The same ◇/◆ the register's facts wear, at the page's label rung.
+    proofMark: (field) => {
+      const kind: CellIdentityProofKind | null = field === 'state'
+        ? 'address'
+        : field === 'data' ? 'content' : field === 'born' ? 'anchor' : null;
+      if (kind === null) return null;
+      const read = selectedIdentityProofBinding?.resolvedKinds.includes(kind) ?? false;
+      return (
+        <span
+          data-cell-detail-proof-mark={read ? 'read' : 'unread'}
+          title={read
+            ? 'IDENTITY PROOF · READ'
+            : 'IDENTITY PROOF · tap to read — all three arm MEMORY TRACE'}
+          style={{ flex: '0 0 auto', fontFamily: HUD_FONTS.mono, fontSize: HUD_TYPE.section, color: read ? HUD_COLORS.goldInk : HUD_COLORS.dim, opacity: read ? 1 : STALE_OPACITY }}
+        >
+          {read ? '◆' : '◇'}
+        </span>
+      );
+    },
+    onTrace: onTraceWrite && observed ? () => onTraceWrite(observed.seq) : undefined,
+    onEvidence: onTraceEvidenceFocusChange,
+  };
+  const renderReadingBytes = (pageHeightPx: number) => (
+    <CellScanBytesLit>
+      {(revealed) => (
+        <CellDataReader
+          key={cell.id}
+          phone
+          segments={readerSegments}
+          {...outputData}
+          totalBytes={cell.data_bytes}
+          visibleRows={readerPhoneRoomRows(pageHeightPx)}
+          focus={readerFocus}
+          onFocusChange={releaseSegmentFocus}
+          revealed={revealed}
+        />
+      )}
+    </CellScanBytesLit>
+  );
+
   // The clock is handed DOWN, never read here: the card below is rendered by
   // this body once per selection, and the leaves inside it subscribe to the
   // walk on their own account. That is the whole fix — a tick can no longer
@@ -2046,7 +2369,35 @@ function CellDetailPanel({
         * facts about the specimen and not about the register. Module tags ride
         * their leaders when a clear segment exists; a tight route falls back
         * to the corresponding head, still exactly once. */}
-      {!closedSlots.has('analysis') ? <ConstellationPanel
+      {/* A PHONE's reading plate (T13): the same slot, the register re-edited
+        * as pages a tag row turns. It is a leaf with its own state — which
+        * page is open — so a page turn re-renders the plate, never this body. */}
+      {!closedSlots.has('analysis') && phone && readingPages ? (
+        <CellReadingInstrument
+          cellId={cell.id}
+          pages={readingPages}
+          traceShown={showTracePlate}
+          handles={panelHandles}
+          accent={accent}
+          width={phone.readingWidth}
+          onClose={() => closeSlot('analysis')}
+          attributes={{
+            'data-cell-detail-module': 'ckbytes',
+            'data-cell-detail-scan-field': 'true',
+            'data-cell-detail-enhanced': enhancedDetail ? 'true' : 'false',
+            'data-cell-detail-readability': 'large',
+            'data-memory-identity-binding': 'true',
+            'data-memory-identity-phase': selectedIdentityProofBinding?.phase ?? 'collecting',
+            'data-memory-identity-count': identityProofCount,
+            'data-memory-identity-complete': identityProofComplete ? 'true' : 'false',
+          }}
+          plateRef={analysisPlateRef}
+          sweep={<CellScanSweep plateRef={analysisPlateRef} reduced={reduced} />}
+          handlers={readingHandlers}
+          renderBytes={hasBytes ? renderReadingBytes : undefined}
+        />
+      ) : null}
+      {!closedSlots.has('analysis') && !(phone && readingPages) ? <ConstellationPanel
         slot="analysis"
         handles={panelHandles}
         accent={accent}
