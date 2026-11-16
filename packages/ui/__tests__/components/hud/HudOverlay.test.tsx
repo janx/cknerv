@@ -2547,9 +2547,12 @@ describe('HudOverlay — the rest of a phone\'s frame (T10)', () => {
     expect(px(band.style.top)).toBe(STATUS_STRIP_HEIGHTS.phone);
     expect(px(alarm.style.top)).toBe(STATUS_STRIP_HEIGHTS.phone + px(band.style.height));
     expect(px(plate.style.top)).toBe(STATUS_STRIP_HEIGHTS.phone + 40 + WARNING_BAR_HEIGHT);
-    // …and the lowest of them, with the plate's two rows of type and its
-    // padding (measured live at ~62 px), ends well above the tabs.
+    // …and the lowest of them ends well above the tabs. The plate has no
+    // declared height and jsdom lays nothing out, so its bound is argued from
+    // its own styles — 9 + 10 px of padding, two rows of type with their 6 and
+    // 5 px margins, a gauge: about 63 px — and given room: 80. (Not measured
+    // live: a replay cannot be summoned on demand.)
     expect(px(alarm.style.top) + px(alarm.style.height)).toBeLessThan(tabsTop);
-    expect(px(plate.style.top) + 62).toBeLessThan(tabsTop);
+    expect(px(plate.style.top) + 80).toBeLessThan(tabsTop);
   });
 });
