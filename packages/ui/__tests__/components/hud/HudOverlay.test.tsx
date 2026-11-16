@@ -1455,12 +1455,11 @@ describe('HudOverlay — the boot readout owns the top slot', () => {
   });
 
   it('gives the phone bar its one line whatever the row measures', () => {
-    // The phone layout is not a fit question (D-4): three priority rows in a
-    // different order are a design for a touch screen, and the band under
-    // them is dense because the bar is three rows — not because something was
-    // measured. So boxes that say the row FITS this 560 px page must not undo
-    // it, which is the whole job of the `mobileTopBar ||` in front of the
-    // measurement.
+    // The phone layout is not a fit question (D-4): the phone's bar is a
+    // design for a touch screen, and the band under it is dense because the
+    // bar is the phone's — not because something was measured. So boxes that
+    // say the row FITS this 560 px page must not undo it, which is the whole
+    // job of the phone class's `phone ||` in front of the measurement.
     viewport(560);
     vi.stubGlobal('ResizeObserver', undefined);
     stubStripBoxes(400, 560);
@@ -1468,7 +1467,7 @@ describe('HudOverlay — the boot readout owns the top slot', () => {
     const status = container.querySelector('.cknerv-status-strip') as HTMLElement;
     const banner = container.querySelector('[data-boot-banner]') as HTMLElement;
 
-    expect(status.dataset.statusLayout).toBe('mobile');
+    expect(status.dataset.statusLayout).toBe('phone');
     expect(banner.dataset.bootDense).toBe('true');
     expect(banner.querySelectorAll('[data-boot-phase]')).toHaveLength(1);
   });
@@ -2108,6 +2107,39 @@ describe('HudOverlay — a phone wears the phone HUD, not the rails', () => {
     const tall = render(<HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} />);
     expect(tall.container.querySelector('[data-hud-left-rail]')).not.toBeNull();
     expect(tall.container.querySelector('.cknerv-mesh-rail')).not.toBeNull();
+  });
+
+  it('wears the 44 px phone bar, and hangs the bands and the alarm from it', () => {
+    page(852, 393);
+    resetBootSequenceForTest();
+    const { container } = render(
+      <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} enrichmentSource={enrichmentSource} />,
+    );
+    const status = container.querySelector('.cknerv-status-strip') as HTMLElement;
+    expect(status.dataset.statusLayout).toBe('phone');
+    expect(status.style.height).toBe('44px');
+    // MENU is the phone's one control in the bar.
+    expect(status.querySelector('[data-phone-menu-toggle]')).not.toBeNull();
+    expect(status.querySelector('[data-panel-visibility-toggle]')).toBeNull();
+    // The boot band stands on the bar's shoulders, and is the dense one.
+    const banner = container.querySelector('[data-boot-banner]') as HTMLElement;
+    expect(banner).not.toBeNull();
+    expect(banner.dataset.bootDense).toBe('true');
+    expect(banner.style.top).toBe('44px');
+  });
+
+  it('lists the phone\'s three switches in MENU, in module order', () => {
+    page(393, 659);
+    const { container } = render(
+      <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} />,
+    );
+    fireEvent.click(container.querySelector('[data-phone-menu-toggle]') as HTMLElement);
+    const switches = Array.from(container.querySelectorAll<HTMLElement>('[data-phone-menu-switch]'));
+    expect(switches.map((row) => row.textContent)).toEqual([
+      'SND·06JUKEBOXON',
+      'STAGE·07STAGE SAMPLEOFF',
+      'GL·08RENDER STATSOFF',
+    ]);
   });
 
   it('hands the camera the whole root under the bar, with no rail to clear', () => {

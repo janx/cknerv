@@ -4,7 +4,7 @@ import StatusStrip from './StatusStrip';
 
 type StripProps = Omit<
   ComponentProps<typeof StatusStrip>,
-  'compact' | 'mobile' | 'probe' | 'probeRef' | 'stripRef'
+  'compact' | 'phone' | 'probe' | 'probeRef' | 'stripRef'
 >;
 
 /**
@@ -18,19 +18,11 @@ type StripProps = Omit<
  * strip; the bands, the alarm and the backfill readout stay the overlay's own
  * and stand under whatever bar this draws.
  */
-function PhoneHud({ compact, mobile, stripRef, ...stripProps }: StripProps & {
-  compact: boolean;
-  mobile: boolean;
+function PhoneHud({ stripRef, ...stripProps }: StripProps & {
   stripRef: Ref<HTMLDivElement>;
 }) {
-  return (
-    <StatusStrip
-      {...stripProps}
-      compact={compact}
-      mobile={mobile}
-      stripRef={stripRef}
-    />
-  );
+  // The bar: one 44 px row, and MENU holds the rest (`PhoneMenuContent`).
+  return <StatusStrip {...stripProps} phone stripRef={stripRef} />;
 }
 
 export default memo(PhoneHud);

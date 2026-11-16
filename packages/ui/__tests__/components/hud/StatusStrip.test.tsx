@@ -103,11 +103,10 @@ describe('StatusStrip', () => {
     expect(container.textContent).toContain('CKNERV');
   });
   it.each([
-    { layout: 'wide', compact: false, mobile: false },
-    { layout: 'compact', compact: true, mobile: false },
-    { layout: 'mobile', compact: true, mobile: true },
-  ])('omits the overall status indicator and session uptime in the $layout layout', ({ compact, mobile }) => {
-    const { container } = render(<StatusStrip compact={compact} mobile={mobile} />);
+    { layout: 'wide', compact: false },
+    { layout: 'compact', compact: true },
+  ])('omits the overall status indicator and session uptime in the $layout layout', ({ compact }) => {
+    const { container } = render(<StatusStrip compact={compact} />);
     expect(container.textContent).not.toContain('状态');
     expect(container.textContent).not.toContain('NOMINAL');
     expect(container.querySelector('[data-status-indicator]')).toBeNull();
@@ -172,7 +171,8 @@ describe('StatusStrip', () => {
     // The phone review's 393 × 659 page: the toggle at x 192–270 and a 244 px
     // menu that ended 43 px past the right edge. Placed (`menuPlacement.ts`),
     // it flips to the toggle's right edge, caps its height at the room below
-    // it and scrolls the rest.
+    // it and scrolls the rest. (Measured on the old three-row phone strip;
+    // the folded bar wears the same toggle and the same rule.)
     vi.stubGlobal('innerWidth', 393);
     vi.stubGlobal('innerHeight', 659);
     const original = HTMLElement.prototype.getBoundingClientRect;
@@ -185,14 +185,14 @@ describe('StatusStrip', () => {
     };
     try {
       const { container } = render(
-        <StatusStrip panelControls={panelControls} onPanelVisibilityChange={() => {}} compact mobile />,
+        <StatusStrip panelControls={panelControls} onPanelVisibilityChange={() => {}} compact />,
       );
       fireEvent.click(container.querySelector('[data-panel-visibility-toggle]') as HTMLElement);
       const menu = container.querySelector('[data-panel-visibility-menu]') as HTMLElement;
-      // The phone bar without a context row is 59 px and the menu hangs one
-      // px above its floor: top 4 + 58.
+      // The folded bar is 64 px and the menu hangs one px above its floor:
+      // top 4 + 63.
       expect(menu.style.left).toBe(`${270 - 244 - 192}px`);
-      expect(menu.style.maxHeight).toBe(`${659 - 8 - (4 + 58)}px`);
+      expect(menu.style.maxHeight).toBe(`${659 - 8 - (4 + 63)}px`);
       expect(menu.style.overflowY).toBe('auto');
       expect(menu.style.overflowX).toBe('hidden');
     } finally {
@@ -264,42 +264,6 @@ describe('StatusStrip', () => {
     expect(screen.getByRole('group', { name: 'Render quality' })).not.toBeNull();
   });
 
-  it('keeps primary controls visible in a dedicated mobile layout', () => {
-    const { container } = render(
-      <StatusStrip
-        build={{ version: '1.0.1@61922ba', href: 'https://github.com/janx/cknerv/commit/61922ba' }}
-        panelControls={panelControls}
-        onPanelVisibilityChange={() => {}}
-        cellCount={5_000}
-        enrichmentSource={{
-          source: 'ckbadger',
-          status: 'connecting',
-          capabilities: [],
-        }}
-        compact
-        mobile
-      />,
-    );
-    const root = container.firstElementChild as HTMLElement;
-    const performance = container.querySelector('[data-status-performance]') as HTMLElement;
-    const context = container.querySelector('[data-status-context]') as HTMLElement;
-
-    expect(root.dataset.statusLayout).toBe('mobile');
-    expect(root.style.height).toBe('88px');
-    // The priority row reaches what it holds. It was `overflow: hidden` while
-    // `STAGE CELLS` stood first in it and pushed the quality rail's `L` off a
-    // 390 px phone; the rail is first now, at the row's own origin, and the
-    // chip a reader disclosed can be scrolled to rather than cut.
-    expect(performance.style.overflowX).toBe('auto');
-    expect(performance.style.overflowY).toBe('hidden');
-    expect(performance.querySelector('[data-cell-display-control]')).not.toBeNull();
-    expect(performance.querySelector('[data-render-quality-control]')).not.toBeNull();
-    expect(context.style.overflowX).toBe('auto');
-    expect(context.textContent).toContain('CKBADGERCONNECTING');
-    expect(within(context).getByRole('link', { name: 'CKBADGER' }).getAttribute('href'))
-      .toBe('https://ckbadger.web5.info/');
-  });
-
   it('shows optional indexed-context freshness', () => {
     const { container } = render(
       <StatusStrip
@@ -345,16 +309,14 @@ describe('StatusStrip', () => {
   });
 
   it.each([
-    { layout: 'wide', compact: false, mobile: false },
-    { layout: 'compact', compact: true, mobile: false },
-    { layout: 'mobile', compact: true, mobile: true },
-  ])('places product-owned actions after source status in the $layout layout', ({ compact, mobile }) => {
+    { layout: 'wide', compact: false },
+    { layout: 'compact', compact: true },
+  ])('places product-owned actions after source status in the $layout layout', ({ compact }) => {
     const { container } = render(
       <StatusStrip
         enrichmentSource={{ source: 'ckbadger', status: 'ready', capabilities: [] }}
         actions={<a href="https://web5.info/">WEB5.INFO</a>}
         compact={compact}
-        mobile={mobile}
       />,
     );
 
@@ -637,13 +599,13 @@ describe('StatusStrip as a probe', () => {
   it('measures the one row and is otherwise not there', () => {
     const ref = createRef<HTMLDivElement>();
     const { container } = render(
-      <StatusStrip {...probeProps} compact mobile probe probeRef={ref} />,
+      <StatusStrip {...probeProps} compact phone probe probeRef={ref} />,
     );
     const root = container.firstElementChild as HTMLElement;
 
     // Handed to the overlay, which has nothing else to measure.
     expect(ref.current).toBe(root);
-    // A probe measures the ONE ROW by definition: `compact` and `mobile` are
+    // A probe measures the ONE ROW by definition: `compact` and `phone` are
     // what the fold would DO, and a probe that folded with the strip could
     // never say there was room to unfold again.
     expect(root.dataset.statusLayout).toBe('wide');
@@ -825,14 +787,167 @@ describe('the quality rail is the door to the stage-cells cap', () => {
       .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     cleanup();
 
-    // Phone: the performance row packs from the left and does NOT scroll, so
-    // the same insertion ahead of QUALITY would push the rail off the screen.
-    // The slack is on the right, and the chip takes that instead.
-    const mobile = render(<StatusStrip cellCount={5_000} compact mobile />);
-    const row = mobile.container.querySelector('[data-status-performance]')!;
-    const mobileCells = row.querySelector('[data-cell-display-control]')!;
-    const mobileQuality = row.querySelector('[data-render-quality-control]')!;
-    expect(mobileQuality.compareDocumentPosition(mobileCells))
+    // Folded: the controls row packs from the left, so the same insertion
+    // ahead of QUALITY would push the rail along the row. The slack is on the
+    // right, and the chip takes that instead.
+    const folded = render(<StatusStrip cellCount={5_000} compact />);
+    const row = folded.container.querySelector('[data-status-controls]')!;
+    const foldedCells = row.querySelector('[data-cell-display-control]')!;
+    const foldedQuality = row.querySelector('[data-render-quality-control]')!;
+    expect(foldedQuality.compareDocumentPosition(foldedCells))
       .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+});
+
+describe('the phone bar', () => {
+  /** The roster the HUD hands every strip — five modules a tab stands for and
+   *  the three MENU switches. */
+  const roster = [
+    ...shippedPanelControls,
+    { id: 'sound', code: 'SND·06', label: 'JUKEBOX', visible: true, defaultVisible: true },
+  ];
+  const phoneProps = {
+    build: { version: '1.1.1@2f15937', href: 'https://example.invalid/commit/2f15937' },
+    panelControls: roster,
+    enrichmentSource: { source: 'ckbadger', status: 'ready' as const, capabilities: [] as string[], lag_blocks: 0 },
+    actions: <a href="https://web5.info/">WEB5.INFO</a>,
+    cellCount: 5_000,
+  };
+  const openMenu = (container: HTMLElement) => {
+    fireEvent.click(container.querySelector('[data-phone-menu-toggle]') as HTMLElement);
+    return container.querySelector('[data-phone-menu]') as HTMLElement;
+  };
+
+  it('has no mobile layout left in its height table, and a 44 px phone row', async () => {
+    const { STATUS_STRIP_HEIGHTS } = await import('../../../src/components/hud/StatusStrip');
+    expect(STATUS_STRIP_HEIGHTS).toEqual({ wide: 36, compact: 64, phone: 44 });
+  });
+
+  it('is one 44 px row: the brand, the source\'s word and lag, and MENU', () => {
+    const { container } = render(
+      <StatusStrip {...phoneProps} onPanelVisibilityChange={() => {}} phone />,
+    );
+    const root = container.firstElementChild as HTMLElement;
+    expect(root.dataset.statusLayout).toBe('phone');
+    expect(root.style.height).toBe('44px');
+    expect(root.getAttribute('role')).toBe('navigation');
+    expect(container.querySelector('[data-status-brand]')?.textContent).toBe('CKNERV');
+    const word = container.querySelector('[data-phone-enrichment]') as HTMLElement;
+    expect(word.textContent).toBe('CKBADGERREADY · LAG 0');
+    expect(word.style.whiteSpace).toBe('nowrap');
+    const menu = screen.getByRole('button', { name: /^Menu:/ });
+    expect(menu.textContent).toContain('MENU');
+    expect(menu.getAttribute('aria-haspopup')).toBe('menu');
+    expect(menu.style.height).toBe('44px');
+    expect(menu.style.minWidth).toBe('44px');
+    // Nothing else stands in the bar: the controls are MENU's.
+    expect(container.querySelector('[data-render-quality-control]')).toBeNull();
+    expect(container.querySelector('[data-cell-display-control]')).toBeNull();
+    expect(container.querySelector('[data-build-chip]')).toBeNull();
+    expect(container.querySelector('[data-panel-visibility-toggle]')).toBeNull();
+    expect(container.querySelector('[data-enrichment-chip]')).toBeNull();
+    expect(container.querySelector('[data-status-accent-rail]')).not.toBeNull();
+  });
+
+  it('says nothing about a source that is not configured', () => {
+    const { container } = render(<StatusStrip phone />);
+    expect(container.querySelector('[data-phone-enrichment]')).toBeNull();
+    expect(container.querySelector('[data-phone-menu-toggle]')).not.toBeNull();
+  });
+
+  it('opens MENU onto QUALITY with 44 px tiers, the chip, the product link, BUILD and three switches', () => {
+    const onPanelVisibilityChange = vi.fn();
+    const { container } = render(
+      <StatusStrip {...phoneProps} onPanelVisibilityChange={onPanelVisibilityChange} phone />,
+    );
+    const toggle = container.querySelector('[data-phone-menu-toggle]') as HTMLElement;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    const menu = openMenu(container);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('menu', { name: 'Menu' })).toBe(menu);
+
+    const rows = Array.from(menu.querySelectorAll<HTMLElement>('[data-phone-menu-row]')).map(
+      (row) => row.dataset.phoneMenuRow,
+    );
+    expect(rows).toEqual(['quality', 'stage-cells', 'source', 'build']);
+
+    // QUALITY: every tier a hand's box.
+    const tiers = Array.from(menu.querySelectorAll<HTMLElement>('[data-quality-option]'));
+    expect(tiers.map((tier) => tier.dataset.qualityOption)).toEqual(['auto', 'high', 'med', 'low']);
+    for (const tier of tiers) {
+      expect(tier.style.height).toBe('44px');
+      expect(Number.parseFloat(tier.style.minWidth)).toBeGreaterThanOrEqual(44);
+    }
+    // The chip with its link, the product's link, the build.
+    expect(within(menu).getByRole('link', { name: 'CKBADGER' }).getAttribute('href'))
+      .toBe('https://ckbadger.web5.info/');
+    expect(within(menu).getByRole('link', { name: 'WEB5.INFO' })).not.toBeNull();
+    expect(within(menu).getByRole('link', { name: '1.1.1@2f15937' }).getAttribute('href'))
+      .toBe('https://example.invalid/commit/2f15937');
+
+    // The three switches, and only those three: the five modules are tabs.
+    const switches = within(menu).getAllByRole('menuitemcheckbox');
+    expect(switches.map((row) => row.dataset.phoneMenuSwitch)).toEqual(['stage', 'render', 'sound']);
+    expect(switches.map((row) => row.getAttribute('aria-checked'))).toEqual(['false', 'false', 'true']);
+    for (const row of switches) expect(row.style.height).toBe('44px');
+    fireEvent.click(switches[0]);
+    expect(onPanelVisibilityChange).toHaveBeenCalledWith('stage', true);
+    fireEvent.click(switches[2]);
+    expect(onPanelVisibilityChange).toHaveBeenCalledWith('sound', false);
+  });
+
+  it('holds STAGE CELLS only while it stands, and the tiers are its door', () => {
+    setStageCellsDisclosed(false);
+    const { container } = render(<StatusStrip {...phoneProps} phone />);
+    const menu = openMenu(container);
+    expect(menu.querySelector('[data-cell-display-control]')).toBeNull();
+    fireEvent.click(menu.querySelector('[data-quality-option="med"]') as HTMLElement);
+    expect(getQualityRuntimeSnapshot().mode).toBe('med');
+    expect(menu.querySelector('[data-cell-display-control]')).not.toBeNull();
+  });
+
+  it('stands the menu where all of it is on the screen', () => {
+    // The 360 × 668 page: MENU at the bar's right end. A 320 px menu hung from
+    // its left edge would leave the screen, so it flips to the right edge and
+    // is clamped inside the 8 px room; it is capped at the room below the bar.
+    vi.stubGlobal('innerWidth', 360);
+    vi.stubGlobal('innerHeight', 668);
+    const original = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function measured(this: HTMLElement) {
+      if (!this.hasAttribute('data-phone-menu-control')) return original.call(this);
+      return {
+        x: 285, y: 0, left: 285, top: 0, right: 358, bottom: 44, width: 73, height: 44,
+        toJSON: () => ({}),
+      } as DOMRect;
+    };
+    try {
+      const { container } = render(<StatusStrip {...phoneProps} phone />);
+      const menu = openMenu(container);
+      expect(menu.style.top).toBe('44px');
+      expect(menu.style.left).toBe(`${360 - 8 - 320 - 285}px`);
+      expect(menu.style.maxHeight).toBe(`${668 - 8 - 44}px`);
+      expect(menu.style.overflowY).toBe('auto');
+      expect(menu.style.overflowX).toBe('hidden');
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = original;
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('closes on Escape and on a press outside it', () => {
+    const { container } = render(
+      <div>
+        <StatusStrip {...phoneProps} phone />
+        <button type="button" data-outside>outside</button>
+      </div>,
+    );
+    openMenu(container);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(container.querySelector('[data-phone-menu]')).toBeNull();
+    openMenu(container);
+    fireEvent.pointerDown(container.querySelector('[data-phone-menu]') as HTMLElement);
+    expect(container.querySelector('[data-phone-menu]')).not.toBeNull();
+    fireEvent.pointerDown(container.querySelector('[data-outside]') as HTMLElement);
+    expect(container.querySelector('[data-phone-menu]')).toBeNull();
   });
 });

@@ -583,9 +583,6 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
   // stand exactly as they did wherever the answer is `rails`.
   const layoutClass = useHudLayoutClass();
   const phone = layoutClass === 'phone';
-  // Phones get a third priority row so display/quality controls never depend
-  // on an initially hidden horizontal-scroll position.
-  const mobileTopBar = useMediaQuery('(max-width: 560px)');
   // ——— And the top bar folds for want of room, which is a measurement ———
   //
   // `useStatusStripFold` owns the rule and argues it in full; what happens
@@ -597,10 +594,10 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
   // boot band in `index.html` runs, so the band and the strip stand at the
   // same height across the handover.
   //
-  // ⚠️ `mobileTopBar` still ORs in, and it is not the same kind of statement.
-  // The phone layout is three priority rows in a different order — a design
-  // for a touch screen, not an answer to a fit question — so it stays a media
-  // query and wins over the measurement.
+  // ⚠️ The phone class still ORs in (below), and it is not the same kind of
+  // statement. The phone's bar is one 44 px row with MENU — a design for a
+  // touch screen, not an answer to a fit question — so it stays a media query
+  // and wins over the measurement.
   const rootRef = useRef<HTMLDivElement>(null);
   // The box the camera's frame is stated in: the full-bleed host the canvas
   // fills. This root stands inside the safe area and the canvas does not, and
@@ -646,7 +643,7 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
   );
   const stripEstimate = useMediaQuery(STATUS_STRIP_FOLD_ESTIMATE_QUERY);
   const stripFolded = useStatusStripFold(stripProbeRef, rootRef, stripEstimate);
-  const compactTopBar = mobileTopBar || stripFolded;
+  const compactTopBar = phone || stripFolded;
   const shortViewport = useMediaQuery('(max-height: 860px)');
   const [panelVisibility, setPanelVisibility] = useState<HudPanelVisibility>(
     DEFAULT_PANEL_VISIBILITY,
@@ -812,13 +809,8 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
   // overflows, so click-through to the 3D scene is preserved the rest of the
   // time.
   const railRef = useRef<HTMLDivElement>(null);
-  const mobileBarHasContext = Boolean(
-    enrichmentSource || topBarActions,
-  );
-  const topBarHeight = mobileTopBar
-    ? mobileBarHasContext
-      ? STATUS_STRIP_HEIGHTS.mobileContext
-      : STATUS_STRIP_HEIGHTS.mobile
+  const topBarHeight = phone
+    ? STATUS_STRIP_HEIGHTS.phone
     : compactTopBar
       ? STATUS_STRIP_HEIGHTS.compact
       : STATUS_STRIP_HEIGHTS.wide;
@@ -1063,17 +1055,11 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
           contract on the prop: whatever the app puts there must be safe to
           mount twice. */}
       {phone ? (
-        <PhoneHud
-          {...stripProps}
-          compact={compactTopBar}
-          mobile={mobileTopBar}
-          stripRef={stripRef}
-        />
+        <PhoneHud {...stripProps} stripRef={stripRef} />
       ) : (
         <StatusStrip
           {...stripProps}
           compact={compactTopBar}
-          mobile={mobileTopBar}
           stripRef={stripRef}
         />
       )}

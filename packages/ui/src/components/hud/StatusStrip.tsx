@@ -58,13 +58,15 @@ export type HudPanelControl = {
  *  Which layout the strip is IN is not decided here and is no longer decided
  *  by a screen size: the overlay measures the wide row against the room it has
  *  and folds to `compact` when one row would not fit
- *  (`useStatusStripFold.ts`). The phone's three-row layout stays a media
- *  query — a touch screen is a design, not a fit. */
+ *  (`useStatusStripFold.ts`). The phone's bar is not a fit at all: it is the
+ *  phone layout class's (`hudLayoutClass.ts`), one 44 px row — the brand, the
+ *  source's word and lag, and MENU, which holds everything else the wide row
+ *  carries. It replaced a three-row `mobile` strip (59 px, 88 with its context
+ *  row) that held every control in the bar and stood the rails under it. */
 export const STATUS_STRIP_HEIGHTS = {
   wide: 36,
   compact: 64,
-  mobile: 59,
-  mobileContext: 88,
+  phone: 44,
 } as const;
 
 /** The strip's rail, and it has a rung of its own for exactly the reason its
@@ -404,6 +406,293 @@ function PanelVisibilityControl({ panels, onChange, compact = false, menuOffset 
   );
 }
 
+// ——— THE PHONE'S MENU ————————————————————————————————————————————————————
+//
+// A phone's bar is one 44 px row, and 393 px of it holds the brand, one status
+// word and one button (the plan's D-3). Everything else the wide row carries —
+// the quality rail, the STAGE CELLS cap once it stands, the ckbadger chip and
+// its link, the product's link, the build — stands behind MENU, with the three
+// module switches that no module tab stands for: SND·06, STAGE·07 and GL·08.
+//
+// The CONTENT is its own component (`PhoneMenuContent`) so it can be hosted
+// by whatever opens it. Today that host is the simplest one that keeps all of
+// it reachable and on the screen: a dropdown hung from MENU and placed by the
+// rule the PANELS menu uses (`menuPlacement.ts`).
+
+/** The phone menu's measure: QUALITY and its four 44 px tiers, the widest row,
+ *  with room on either side — and the room a 360 px page leaves (`MENU_EDGE_PX`
+ *  each side) holds it. */
+const PHONE_MENU_WIDTH_PX = 320;
+
+/** The modules MENU switches: the ones no module tab stands for. */
+const PHONE_MENU_SWITCH_IDS: readonly string[] = ['sound', 'stage', 'render'];
+
+/** What MENU holds, and what a host hands it — the same values the strip is
+ *  handed, less the layout. */
+export interface PhoneMenuContentProps {
+  build?: BuildInfo;
+  /** Records available to the visual layer, for STAGE CELLS. */
+  cellCount?: number;
+  cellCapacity?: number;
+  enrichmentSource?: EnrichmentSourceStatus;
+  /** The product's own controls (the app's WEB5.INFO link). */
+  actions?: ReactNode;
+  panelControls?: readonly HudPanelControl[];
+  onPanelVisibilityChange?: (id: string, visible: boolean) => void;
+}
+
+/** One row of the menu: a hand's height, and the section rule between rows —
+ *  the menu stands on `stageGround` at 0.96, where the strip's 0.07 would be
+ *  no line at all. */
+const PHONE_MENU_ROW_STYLE: CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 4,
+  minHeight: TOUCH_TARGET_MIN_PX,
+  padding: '0 4px',
+  borderTop: `1px solid ${rgba(HUD_COLORS.cyanWire, 0.16)}`,
+};
+const PHONE_MENU_FIRST_ROW_STYLE: CSSProperties = { ...PHONE_MENU_ROW_STYLE, borderTop: 0 };
+
+/**
+ * EVERYTHING THE PHONE'S BAR DOES NOT CARRY, in one column of rows a hand can
+ * press: QUALITY with 44 px tiers, STAGE CELLS while it stands, the ckbadger
+ * chip beside the product's link, BUILD, and the SND·06 / STAGE·07 / GL·08
+ * switches. Every control in it is the strip's own — the same stores, the same
+ * disclosure — so a tier chosen here is the tier the desktop bar shows.
+ */
+export function PhoneMenuContent({
+  build,
+  cellCount,
+  cellCapacity,
+  enrichmentSource,
+  actions,
+  panelControls,
+  onPanelVisibilityChange,
+}: PhoneMenuContentProps) {
+  const stageCellsStands = stageCellsControlStands(
+    useStageCellsDisclosed(),
+    useCellDisplayRuntime().mode,
+  );
+  const switches = (panelControls ?? []).filter(
+    (panel) => PHONE_MENU_SWITCH_IDS.includes(panel.id),
+  );
+  return (
+    <div data-phone-menu-content style={{ display: 'flex', flexDirection: 'column' }}>
+      <div data-phone-menu-row="quality" style={PHONE_MENU_FIRST_ROW_STYLE}>
+        <RenderQualityControl reach="hand" />
+      </div>
+      {stageCellsStands ? (
+        <div data-phone-menu-row="stage-cells" style={PHONE_MENU_ROW_STYLE}>
+          <CellDisplayControl availableCells={cellCount} capacity={cellCapacity} />
+        </div>
+      ) : null}
+      {enrichmentSource || actions ? (
+        <div data-phone-menu-row="source" style={PHONE_MENU_ROW_STYLE}>
+          {enrichmentSource ? <EnrichmentChip source={enrichmentSource} /> : null}
+          {actions ? (
+            <div
+              data-status-actions
+              style={{
+                ...NAV_MODULE_STYLE,
+                padding: '0 9px',
+                fontFamily: HUD_FONTS.mono,
+                fontSize: HUD_TYPE.tech,
+                letterSpacing: 0.6,
+                whiteSpace: 'nowrap',
+                pointerEvents: 'auto',
+              }}
+            >
+              {actions}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {build ? (
+        <div data-phone-menu-row="build" style={PHONE_MENU_ROW_STYLE}>
+          <BuildChip build={build} />
+        </div>
+      ) : null}
+      {onPanelVisibilityChange ? switches.map((panel) => (
+        <button
+          key={panel.id}
+          type="button"
+          role="menuitemcheckbox"
+          aria-checked={panel.visible}
+          aria-label={`${panel.label} module`}
+          data-phone-menu-switch={panel.id}
+          className="cknerv-hud-control-button"
+          onClick={(event) => {
+            event.stopPropagation();
+            onPanelVisibilityChange(panel.id, !panel.visible);
+          }}
+          style={{
+            appearance: 'none',
+            display: 'grid',
+            gridTemplateColumns: '72px minmax(0,1fr) auto',
+            alignItems: 'center',
+            width: '100%',
+            height: TOUCH_TARGET_MIN_PX,
+            padding: '0 12px',
+            border: 0,
+            borderTop: `1px solid ${rgba(HUD_COLORS.cyanWire, 0.16)}`,
+            background: panel.visible ? rgba(HUD_COLORS.cyanWire, 0.035) : 'transparent',
+            color: panel.visible ? HUD_COLORS.cyanWire : HUD_COLORS.dim,
+            fontFamily: HUD_FONTS.mono,
+            fontSize: HUD_TYPE.section,
+            lineHeight: 1,
+            textAlign: 'left',
+            cursor: 'pointer',
+          }}
+        >
+          <span style={{ letterSpacing: 0.6 }}>{panel.code}</span>
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', letterSpacing: 0.9 }}>
+            {panel.label}
+          </span>
+          <span style={{ fontSize: HUD_TYPE.label, letterSpacing: 0.6 }}>
+            {panel.visible ? 'ON' : 'OFF'}
+          </span>
+        </button>
+      )) : null}
+    </div>
+  );
+}
+
+/** MENU and the dropdown that hosts `PhoneMenuContent` for now — placed the
+ *  way the PANELS menu is (`menuPlacement.ts`), closed by Escape and by a
+ *  press anywhere outside it. */
+function PhoneMenuControl({ menuOffset, ...content }: PhoneMenuContentProps & {
+  /** Where the menu's top hangs below the control's: the bar's height, so it
+   *  opens at the bar's floor. */
+  menuOffset: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    // The innermost thing claims Escape, in CAPTURE, as the PANELS menu does.
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      setOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('keydown', closeOnEscape, true);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('keydown', closeOnEscape, true);
+    };
+  }, [open]);
+
+  const [placement, setPlacement] = useState<MenuPlacement | null>(null);
+  useLayoutEffect(() => {
+    if (!open) return undefined;
+    const place = () => {
+      const root = rootRef.current;
+      if (!root || typeof window === 'undefined') return;
+      const next = menuPlacement(
+        root.getBoundingClientRect(),
+        PHONE_MENU_WIDTH_PX,
+        { width: window.innerWidth, height: window.innerHeight },
+        readSafeAreaInsets(document),
+        menuOffset,
+      );
+      setPlacement((current) => (
+        current && current.left === next.left && current.maxHeight === next.maxHeight
+          ? current
+          : next
+      ));
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [open, menuOffset]);
+
+  return (
+    <div
+      ref={rootRef}
+      data-phone-menu-control
+      style={{
+        position: 'relative',
+        display: 'flex',
+        alignItems: 'center',
+        alignSelf: 'stretch',
+        flexShrink: 0,
+        pointerEvents: 'auto',
+      }}
+    >
+      <button
+        type="button"
+        className="cknerv-hud-control-button"
+        aria-label="Menu: quality, data source, build and module switches"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        data-phone-menu-toggle
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation();
+          setOpen((current) => !current);
+        }}
+        style={{
+          appearance: 'none',
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 7,
+          height: TOUCH_TARGET_MIN_PX,
+          minWidth: TOUCH_TARGET_MIN_PX,
+          padding: '0 12px',
+          border: 0,
+          borderLeft: `1px solid ${rgba(HUD_COLORS.cyanWire, STRIP_RAIL_ALPHA)}`,
+          background: open ? rgba(HUD_COLORS.cyanWire, 0.09) : 'transparent',
+          color: HUD_COLORS.cyanWire,
+          fontFamily: HUD_FONTS.mono,
+          fontSize: HUD_TYPE.section,
+          lineHeight: 1,
+          letterSpacing: 1.6,
+          textShadow: `0 0 6px ${rgba(HUD_COLORS.cyanWire, 0.38)}`,
+          cursor: 'pointer',
+        }}
+      >
+        <PanelGridMark size={HUD_TYPE.title} />
+        <span>MENU</span>
+      </button>
+      {open ? (
+        <div
+          role="menu"
+          aria-label="Menu"
+          data-phone-menu
+          onPointerDown={(event) => event.stopPropagation()}
+          style={{
+            position: 'absolute',
+            zIndex: 60,
+            top: menuOffset,
+            left: placement?.left ?? 0,
+            width: PHONE_MENU_WIDTH_PX,
+            maxWidth: viewportMinusSafeArea('width', 16),
+            boxSizing: 'border-box',
+            clipPath: PLATE_CUT_CLIP,
+            padding: '2px 4px 4px',
+            border: `1px solid ${rgba(HUD_COLORS.cyanWire, 0.34)}`,
+            background: rgba(HUD_COLORS.stageGround, 0.96),
+            boxShadow: `0 8px 28px ${rgba(HUD_COLORS.ground, 0.72)}, 0 0 18px ${rgba(HUD_COLORS.cyanWire, 0.08)}`,
+            fontFamily: HUD_FONTS.mono,
+            maxHeight: placement?.maxHeight,
+            overflowX: 'hidden',
+            overflowY: 'auto',
+            overscrollBehavior: 'contain',
+          }}
+        >
+          <PhoneMenuContent {...content} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 const ENRICHMENT_COLOR: Record<EnrichmentSourceStatus['status'], string> = {
   disabled: HUD_COLORS.dim,
   connecting: HUD_COLORS.cyanWire,
@@ -465,6 +754,42 @@ function EnrichmentChip({ source, compact = false }: {
         <span style={{ color: HUD_COLORS.dim }}>{source.source.toUpperCase()}</span>
       )}
       <span style={{ color, textShadow: `0 0 6px ${rgba(color, 0.34)}` }}>{source.status.toUpperCase()}{lag}</span>
+    </span>
+  );
+}
+
+/** The phone bar's one status reading: the source, its word and its lag — the
+ *  chip's reading without the chip. The link it carries on a wide row lives
+ *  in MENU on a phone, beside the product's own; a 44 px bar has room for the
+ *  word and no room for a control nobody can tell from the word. */
+function PhoneSourceWord({ source }: { source: EnrichmentSourceStatus }) {
+  const color = ENRICHMENT_COLOR[source.status];
+  const lag = source.lag_blocks == null ? '' : ` · LAG ${source.lag_blocks}`;
+  return (
+    <span
+      data-phone-enrichment
+      data-enrichment-status={source.status}
+      aria-label={`${source.source} ${source.status}${lag}`}
+      title={source.message ?? `Enhanced context from ${source.source}`}
+      style={{
+        flex: '1 1 auto',
+        minWidth: 0,
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 6,
+        overflow: 'hidden',
+        whiteSpace: 'nowrap',
+        fontFamily: HUD_FONTS.mono,
+        fontSize: HUD_TYPE.section,
+        letterSpacing: 0.9,
+        color: HUD_COLORS.dim,
+      }}
+    >
+      <span aria-hidden="true" style={{ flex: '0 0 auto', width: 6, height: 6, borderRadius: '50%', background: color, boxShadow: `0 0 6px ${color}` }} />
+      <span style={{ flex: '0 0 auto' }}>{source.source.toUpperCase()}</span>
+      <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color }}>
+        {source.status.toUpperCase()}{lag}
+      </span>
     </span>
   );
 }
@@ -831,7 +1156,14 @@ function CellDisplayControl({
   );
 }
 
-function RenderQualityControl({ compact = false }: { compact?: boolean }) {
+function RenderQualityControl({ compact = false, reach = 'bar' }: {
+  compact?: boolean;
+  /** `hand`: every tier a 44 px box — the phone's MENU, where the rail is a
+   *  row of its own and not a module squeezed into a bar. */
+  reach?: 'bar' | 'hand';
+}) {
+  const hand = reach === 'hand';
+  const tierHeight = hand ? TOUCH_TARGET_MIN_PX : 18;
   const quality = useQualityRuntime();
   const cap = useCellDisplayRuntime();
   const asked = useStageCellsDisclosed();
@@ -863,7 +1195,15 @@ function RenderQualityControl({ compact = false }: { compact?: boolean }) {
       data-quality-mode={quality.mode}
       data-quality-effective={quality.effective}
       onPointerDown={(event) => event.stopPropagation()}
-      style={{
+      style={hand ? {
+        display: 'flex',
+        alignItems: 'center',
+        gap: 10,
+        height: TOUCH_TARGET_MIN_PX,
+        padding: '0 8px',
+        pointerEvents: 'auto',
+        fontFamily: HUD_FONTS.mono,
+      } : {
         ...NAV_MODULE_STYLE,
         gap: compact ? 4 : 7,
         height: 24,
@@ -876,7 +1216,7 @@ function RenderQualityControl({ compact = false }: { compact?: boolean }) {
         className="cknerv-quality-label"
         style={{
           color: HUD_COLORS.dim,
-          fontSize: HUD_TYPE.tech,
+          fontSize: hand ? HUD_TYPE.section : HUD_TYPE.tech,
           letterSpacing: 1.2,
           lineHeight: 1,
         }}
@@ -890,7 +1230,7 @@ function RenderQualityControl({ compact = false }: { compact?: boolean }) {
           position: 'relative',
           display: 'inline-flex',
           alignItems: 'center',
-          height: 18,
+          height: tierHeight,
           padding: '0 1px 1px',
           background: `linear-gradient(90deg,transparent,${rgba(HUD_COLORS.cyanWire, 0.08)},transparent) left bottom/100% 1px no-repeat`,
         }}
@@ -929,13 +1269,17 @@ function RenderQualityControl({ compact = false }: { compact?: boolean }) {
               style={{
                 appearance: 'none',
                 position: 'relative',
-                minWidth: mode === 'auto' ? 40 : 23,
-                height: 18,
-                padding: '0 3px 2px',
+                minWidth: hand
+                  ? (mode === 'auto' ? 64 : TOUCH_TARGET_MIN_PX)
+                  : (mode === 'auto' ? 40 : 23),
+                height: tierHeight,
+                padding: hand ? '0 6px 2px' : '0 3px 2px',
                 border: 0,
                 background: 'transparent',
                 color: active ? accent : HUD_COLORS.dim,
-                font: `400 ${HUD_TYPE.tech}px/16px ${HUD_FONTS.mono}`,
+                font: hand
+                  ? `400 ${HUD_TYPE.section}px/${tierHeight - 2}px ${HUD_FONTS.mono}`
+                  : `400 ${HUD_TYPE.tech}px/16px ${HUD_FONTS.mono}`,
                 letterSpacing: 0.6,
                 textAlign: 'center',
                 textShadow: active
@@ -951,7 +1295,7 @@ function RenderQualityControl({ compact = false }: { compact?: boolean }) {
                   style={{
                     position: 'absolute',
                     left: 0,
-                    top: 6,
+                    top: hand ? (tierHeight - 5) / 2 : 6,
                     width: 1,
                     height: 5,
                     background: rgba(HUD_COLORS.cyanWire, 0.12),
@@ -965,7 +1309,7 @@ function RenderQualityControl({ compact = false }: { compact?: boolean }) {
                   size={4}
                   fill="ground"
                   centered="x"
-                  style={{ position: 'absolute', left: '50%', bottom: 0 }}
+                  style={{ position: 'absolute', left: '50%', bottom: hand ? 8 : 0 }}
                 />
               ) : null}
             </button>
@@ -985,7 +1329,7 @@ function StatusStrip({
   panelControls,
   onPanelVisibilityChange,
   compact = false,
-  mobile = false,
+  phone = false,
   probe = false,
   probeRef,
   stripRef,
@@ -1020,8 +1364,11 @@ function StatusStrip({
    *  the slack and the hysteresis). The strip stays what it was: told which
    *  layout to wear. */
   compact?: boolean;
-  /** Three-row priority layout that keeps primary controls visible on phones. */
-  mobile?: boolean;
+  /** The phone's bar: one 44 px row of brand, source word and MENU, with every
+   *  other control behind MENU (`PhoneMenuContent`). Worn on the phone layout
+   *  class (`hudLayoutClass.ts`), which is a design and not a fit — so it is
+   *  told, like `compact`, and wins over it. */
+  phone?: boolean;
   /** Render as the PROBE: the wide row, laid out at its natural width, hidden,
    *  and there for no reason but to be measured.
    *
@@ -1032,7 +1379,7 @@ function StatusStrip({
    *  wrong the moment the content moves. A probe makes the fold a function of
    *  what is actually there, at every moment.
    *
-   *  It therefore ignores `compact` and `mobile`: a probe measures the ONE ROW
+   *  It therefore ignores `compact` and `phone`: a probe measures the ONE ROW
    *  by definition, and a probe that folded with the strip could never tell the
    *  overlay it had room to unfold. `visibility: hidden` is what keeps it out
    *  of everything — not hit-tested, not focusable, not in the accessibility
@@ -1050,13 +1397,9 @@ function StatusStrip({
    *  on the probe. */
   stripRef?: Ref<HTMLDivElement>;
 }) {
-  const layout = probe ? 'wide' : mobile ? 'mobile' : compact ? 'compact' : 'wide';
+  const layout = probe ? 'wide' : phone ? 'phone' : compact ? 'compact' : 'wide';
   const dense = layout !== 'wide';
-  const mobileHasContext = layout === 'mobile'
-    && Boolean(enrichmentSource || actions);
-  const barHeight = mobileHasContext
-    ? STATUS_STRIP_HEIGHTS.mobileContext
-    : STATUS_STRIP_HEIGHTS[layout];
+  const barHeight = STATUS_STRIP_HEIGHTS[layout];
   const accentRail = (
     <span
       data-status-accent-rail
@@ -1141,7 +1484,7 @@ function StatusStrip({
       compact={dense}
     />
   );
-  const renderQuality = <RenderQualityControl compact={layout === 'mobile'} />;
+  const renderQuality = <RenderQualityControl />;
   // The cap control comes and goes now, so it stands on the side of the
   // quality rail where the row keeps its SLACK — and then nothing already on
   // screen moves when it arrives, least of all the tier button the reader
@@ -1149,11 +1492,11 @@ function StatusStrip({
   // spacer, so the chip grows leftward into the spacer; the dense rows pack
   // from the left, so there the slack is on the right and it takes that.
   //
-  // ⚠️ On a phone this is not a nicety. The priority row is 390 px wide and
-  // holds 404 px, so something hangs past its end: with the 233 px chip ahead
-  // of the rail that something was the rail's own `L`, and it was cut rather
-  // than scrolled (the row itself, below, says why). Behind the rail instead,
-  // what hangs off the end is a chip the reader asked for.
+  // ⚠️ On a narrow row this is not a nicety. A dense row scrolls, and with the
+  // chip AHEAD of the rail the thing that hung past the row's end was the
+  // rail's own `L` (measured on the old phone strip: 390 px of row holding
+  // 404). Behind the rail instead, what hangs off the end is a chip the reader
+  // asked for.
   const performanceControls = layout === 'wide'
     ? <>{stageCells}{renderQuality}</>
     : <>{renderQuality}{stageCells}</>;
@@ -1164,14 +1507,14 @@ function StatusStrip({
     </>
   );
 
-  if (layout === 'mobile') {
+  if (layout === 'phone') {
     return (
       <div
         ref={stripRef}
         className="cknerv-status-strip"
         role="navigation"
         aria-label="Dashboard controls"
-        data-status-layout="mobile"
+        data-status-layout="phone"
         style={{
           position: 'absolute',
           left: 0,
@@ -1179,63 +1522,45 @@ function StatusStrip({
           top: 0,
           height: barHeight,
           boxSizing: 'border-box',
-          display: 'grid',
-          gridTemplateColumns: 'minmax(0,1fr)',
-          gridTemplateRows: mobileHasContext ? '30px 29px 29px' : '30px 29px',
-          padding: '0 8px',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 10,
+          padding: '0 2px 0 12px',
           overflow: 'visible',
-          background: `linear-gradient(180deg,${rgba(HUD_COLORS.stageGround, 0.985)},${rgba(HUD_COLORS.stageGround, 0.965)})`,
-          boxShadow: `0 7px 22px ${rgba(HUD_COLORS.ground, 0.36)}`,
+          background: `linear-gradient(180deg,${rgba(HUD_COLORS.stageGround, 0.985)},${rgba(HUD_COLORS.stageGround, 0.96)})`,
+          boxShadow: `0 7px 22px ${rgba(HUD_COLORS.ground, 0.32)}`,
         }}
       >
-        {primary}
-        {/* ⚠️ THIS ROW SCROLLS NOW, AND THE REASON IT DID NOT IS THE REASON IT
-            MAY. The phone's third row exists so the display and quality
-            controls never sit behind a scroll position nobody has moved — so
-            it was `overflow: hidden`, and on a 390 px phone that CUT the row:
-            `STAGE CELLS` stood first and the quality rail's `L` fell 30 px off
-            the end, unreachable. The rail is first now and starts at the
-            row's own origin, and what can hang past the edge is a chip the
-            reader disclosed on purpose and can put away with one press. */}
-        <div
-          className="cknerv-status-controls"
-          data-status-controls
-          data-status-performance
+        <span
+          data-status-brand
           style={{
-            gridColumn: '1 / -1',
-            display: 'flex',
+            display: 'inline-flex',
             alignItems: 'center',
-            minWidth: 0,
-            overflowX: 'auto',
-            overflowY: 'hidden',
-            overscrollBehaviorX: 'contain',
-            scrollbarWidth: 'none',
-            pointerEvents: 'auto',
-            borderTop: `1px solid ${rgba(HUD_COLORS.cyanWire, 0.07)}`,
+            gap: 6,
+            flexShrink: 0,
+            fontFamily: HUD_FONTS.display,
+            fontWeight: 500,
+            fontSize: HUD_TYPE.section,
+            letterSpacing: 2.6,
+            color: HUD_COLORS.ink,
           }}
         >
-          {performanceControls}
-        </div>
-        {mobileHasContext ? (
-          <div
-            className="cknerv-status-context"
-            data-status-context
-            style={{
-              gridColumn: '1 / -1',
-              display: 'flex',
-              alignItems: 'center',
-              minWidth: 0,
-              overflowX: 'auto',
-              overflowY: 'hidden',
-              overscrollBehaviorX: 'contain',
-              scrollbarWidth: 'none',
-              pointerEvents: 'auto',
-              borderTop: `1px solid ${rgba(HUD_COLORS.cyanWire, 0.07)}`,
-            }}
-          >
-            {contextControls}
-          </div>
-        ) : null}
+          <BrandMark size={24} />
+          <span>CKNERV</span>
+        </span>
+        {enrichmentSource
+          ? <PhoneSourceWord source={enrichmentSource} />
+          : <span style={{ flex: '1 1 auto' }} />}
+        <PhoneMenuControl
+          build={build}
+          cellCount={cellCount}
+          cellCapacity={cellCapacity}
+          enrichmentSource={enrichmentSource}
+          actions={actions}
+          panelControls={panelControls}
+          onPanelVisibilityChange={onPanelVisibilityChange}
+          menuOffset={barHeight}
+        />
         {accentRail}
       </div>
     );

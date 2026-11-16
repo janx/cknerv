@@ -4509,7 +4509,10 @@ describe('one alpha for a rule', () => {
     const menu = strip.slice(menuAt, menuEnd);
 
     const worn = rulesIn(chrome).map((rule) => rule.alpha);
-    expect(worn.length).toBeGreaterThan(1);
+    // Worn by the folded bar's controls row. (It was three: the phone's old
+    // three-row strip wore it twice, and that strip is gone — a phone's bar is
+    // one row and MENU stands on the menu's ground.)
+    expect(worn.length).toBeGreaterThan(0);
     expect(new Set(worn)).toEqual(new Set([ALPHA_RUNGS.strip]));
 
     // The menu's own, and it is the section rule: the key legend is a second
