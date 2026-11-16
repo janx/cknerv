@@ -79,6 +79,8 @@ import StreamHealthBanner from './StreamHealthBanner';
 import { subscribeHudClock, useHudClockMs, useHudClockSelector } from './hudClock';
 import { invalidateHudOcclusionRects } from '../hudOcclusion';
 import { useHudCameraFrame, type HudCameraFrame } from './useHudCameraFrame';
+import { useHudLayoutClass } from './hudLayoutClass';
+import PhoneHud from './PhoneHud';
 
 // We're "syncing" (catching up, benign) if the node is in IBD, our tip trails the
 // network best-known by more than a couple of blocks, or most peers are ahead of us.
@@ -571,6 +573,16 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
   // threshold a card cannot stand beside its cell at all — rather than where
   // the only loss is some clear stage.
   const railsCollapsed = useMediaQuery(RAILS_COLLAPSE_QUERY);
+  // ——— AND BELOW ALL OF THAT, NO RAILS AT ALL ——————————————————————————
+  //
+  // The HUD's one branch (`hudLayoutClass.ts` argues the numbers): a phone, in
+  // portrait or on its side, wears `PhoneHud` in place of the rails and the
+  // strip. Everything else in this body — the boot count-off, the occlusion
+  // invalidation, the camera frame, the bands, the alarm, the backfill
+  // readout — is one contract for both, and the rails, the probe and the fold
+  // stand exactly as they did wherever the answer is `rails`.
+  const layoutClass = useHudLayoutClass();
+  const phone = layoutClass === 'phone';
   // Phones get a third priority row so display/quality controls never depend
   // on an initially hidden horizontal-scroll position.
   const mobileTopBar = useMediaQuery('(max-width: 560px)');
@@ -814,7 +826,7 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
   // under it as well as between the rails — so the bar's height is part of
   // the layout the frame is keyed on, and a bar that folds re-measures.
   const stripRef = useRef<HTMLDivElement>(null);
-  const cameraLayoutKey = `${railsCollapsed}:${topBarHeight}:${HUD_PANEL_IDS.filter((id) => panelVisibility[id]).join(',')}`;
+  const cameraLayoutKey = `${layoutClass}:${railsCollapsed}:${topBarHeight}:${HUD_PANEL_IDS.filter((id) => panelVisibility[id]).join(',')}`;
   useHudCameraFrame(rootRef, leftRailRef, railRef, cameraLayoutKey, onCameraFrame, stripRef, stageRef);
   const [railScrolls, setRailScrolls] = useState(false);
   const prevCond = useRef<EcgCondition>('FINE');
@@ -991,6 +1003,7 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
   useEffect(() => {
     invalidateHudOcclusionRects();
   }, [
+    layoutClass,
     panelVisibility,
     daoPanelAvailable,
     narrowRail,
@@ -1049,12 +1062,21 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
           of the things that can push the row past its room), and it is a
           contract on the prop: whatever the app puts there must be safe to
           mount twice. */}
-      <StatusStrip
-        {...stripProps}
-        compact={compactTopBar}
-        mobile={mobileTopBar}
-        stripRef={stripRef}
-      />
+      {phone ? (
+        <PhoneHud
+          {...stripProps}
+          compact={compactTopBar}
+          mobile={mobileTopBar}
+          stripRef={stripRef}
+        />
+      ) : (
+        <StatusStrip
+          {...stripProps}
+          compact={compactTopBar}
+          mobile={mobileTopBar}
+          stripRef={stripRef}
+        />
+      )}
       <StatusStrip {...stripProps} probe probeRef={stripProbeRef} />
       {/* One voice in the top slot. While the page is coming up the boot
           sequence owns it outright: `CONNECTING DATA PLANE` and the replay
@@ -1103,11 +1125,12 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
           rather than typed again here. Nothing in either number is the band's:
           it is an overlay and clears nobody. */}
       <WarningBar level={alert.level} trigger={alert.trigger} reducedMotion={reduced} top={alarmTop} />
-      {chainPanelVisible
+      {/* The rails are the `rails` class's alone: a phone has none. */}
+      {!phone && (chainPanelVisible
       || panelVisibility.stage
       || panelVisibility.render
       || daoPanelVisible
-      || panelVisibility.pulse ? (
+      || panelVisibility.pulse) ? (
         <div
           ref={leftRailRef}
           data-hud-left-rail
@@ -1217,7 +1240,7 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
       {/* MESH RAIL — fixed summary telemetry only. Cell, peer and local-node
           detail all follow their entity in scene space now; nothing docks
           beside a summary here any more. */}
-      {panelVisibility.cells || panelVisibility.peers ? (
+      {!phone && (panelVisibility.cells || panelVisibility.peers) ? (
         <div ref={railRef} className="cknerv-mesh-rail" style={railStyle}>
           {/* ⭐ PEER·02 STANDS OVER CELL·03, which is a swap and not a
               preference. The eye reads this rail top-down, so the codes on it

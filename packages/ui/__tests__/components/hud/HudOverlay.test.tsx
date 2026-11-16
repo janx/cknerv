@@ -1031,45 +1031,6 @@ describe('HudOverlay', () => {
     expect(meshRail.style.maxHeight).toBe(viewportMinusSafeArea('height', 90));
   });
 
-  it('keeps a CKB-only phone bar to two priority rows', () => {
-    viewport(560);
-    const { container } = render(
-      <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} />,
-    );
-    const status = container.querySelector('.cknerv-status-strip') as HTMLElement;
-    const leftRail = container.querySelector('[data-hud-left-rail]') as HTMLElement;
-    const meshRail = container.querySelector('.cknerv-mesh-rail') as HTMLElement;
-
-    expect(status.dataset.statusLayout).toBe('mobile');
-    expect(status.style.height).toBe('59px');
-    expect(container.querySelector('[data-status-performance]')).not.toBeNull();
-    expect(container.querySelector('[data-status-context]')).toBeNull();
-    expect(leftRail.style.top).toBe('71px');
-    expect(meshRail.style.top).toBe('71px');
-    expect(meshRail.style.maxHeight).toBe(viewportMinusSafeArea('height', 85));
-  });
-
-  it('adds the mobile context row only when enhanced status is present', () => {
-    viewport(560);
-    const { container } = render(
-      <HudOverlay
-        chain={chain}
-        peers={peers}
-        localNode={localNode}
-        cellsStats={cellsStats}
-        enrichmentSource={enrichmentSource}
-      />,
-    );
-    const status = container.querySelector('.cknerv-status-strip') as HTMLElement;
-    const leftRail = container.querySelector('[data-hud-left-rail]') as HTMLElement;
-
-    expect(status.dataset.statusLayout).toBe('mobile');
-    expect(status.style.height).toBe('88px');
-    expect(container.querySelector('[data-status-context]')?.textContent)
-      .toContain('CKBADGERREADY');
-    expect(leftRail.style.top).toBe('100px');
-  });
-
   it('keeps one row on an 11-inch iPad', () => {
     // 1,180 CSS px in landscape (the Air; the Pro 11" is 1,194 and the mini
     // 1,133). All three were folded by the flat `1280px` query with a hundred
@@ -2101,5 +2062,68 @@ describe('HudOverlay rail collapse', () => {
     expect(cells.textContent).toContain('BORN');
     expect(cells.textContent).toContain('Total observed');
     expect(panelBox(container, 'chain')).toBe(370);
+  });
+});
+
+describe('HudOverlay — a phone wears the phone HUD, not the rails', () => {
+  /** A page of a given size, answering BOTH of the phone query's clauses —
+   *  `viewport` above knows widths only, and a phone on its side is a phone
+   *  because of its height. */
+  const page = (width: number, height: number) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.split(',').some((clause) => {
+        const m = /max-(width|height):\s*(\d+)px/.exec(clause);
+        return m ? (m[1] === 'width' ? width : height) <= Number(m[2]) : false;
+      }),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+  };
+
+  it.each([
+    ['in portrait', 393, 659],
+    ['in a small portrait', 360, 668],
+    ['on its side', 852, 393],
+  ])('renders neither rail %s (%i×%i)', (_name, width, height) => {
+    page(width, height);
+    const { container } = render(
+      <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} enrichmentSource={enrichmentSource} daoState={daoState} />,
+    );
+    expect(container.querySelector('[data-hud-left-rail]')).toBeNull();
+    expect(container.querySelector('.cknerv-mesh-rail')).toBeNull();
+    expect(container.querySelector('[data-hud-panel]')).toBeNull();
+    // The bar a reader can see still stands, and the boot record still
+    // reaches the root the harness waits on.
+    expect(container.querySelector('.cknerv-status-strip')).not.toBeNull();
+    expect((container.firstElementChild as HTMLElement).dataset.hudBoot).toBeDefined();
+  });
+
+  it('keeps the rails one px past the phone, on either axis', () => {
+    page(561, 900);
+    const wide = render(<HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} />);
+    expect(wide.container.querySelector('[data-hud-left-rail]')).not.toBeNull();
+    expect(wide.container.querySelector('.cknerv-mesh-rail')).not.toBeNull();
+    cleanup();
+    page(900, 501);
+    const tall = render(<HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} />);
+    expect(tall.container.querySelector('[data-hud-left-rail]')).not.toBeNull();
+    expect(tall.container.querySelector('.cknerv-mesh-rail')).not.toBeNull();
+  });
+
+  it('hands the camera the whole root under the bar, with no rail to clear', () => {
+    page(393, 659);
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      const root = this.hasAttribute('data-hud-boot');
+      const bar = this.classList.contains('cknerv-status-strip');
+      if (!root && !bar) return RECT_ORIGINAL.call(this);
+      const height = root ? 659 : 59;
+      return { x: 0, y: 0, left: 0, top: 0, width: 393, height, right: 393, bottom: height, toJSON() {} } as DOMRect;
+    };
+    const onCameraFrame = vi.fn();
+    render(<HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} onCameraFrame={onCameraFrame} />);
+    expect(onCameraFrame).toHaveBeenCalledTimes(1);
+    expect(onCameraFrame).toHaveBeenCalledWith({
+      width: 393, height: 659, hole: { left: 0, right: 393, top: 59, bottom: 659 },
+    });
   });
 });
