@@ -380,3 +380,14 @@ describe('CellDetailPanel on a phone — a family nothing could name', () => {
       .toBe(css('borderLeft', `1px solid ${rgba(CONTENT_BANDS.unlisted, PLATE_ROW_RAIL_ALPHA)}`));
   });
 });
+
+describe('CellDetailPanel on a phone — BYTES at eight a row (T14)', () => {
+  it('mounts the reader at eight bytes a row, in its phone dress', () => {
+    const { container } = phone(spore, sporeRecord);
+    turn(container, 'bytes');
+    const reader = container.querySelector<HTMLElement>('[data-plate-page="bytes"] [data-cell-data-reader]')!;
+    expect(reader.getAttribute('data-cell-data-reader-rows')).toBe(String(Math.ceil(89 / 8)));
+    expect(reader.querySelector('[data-cell-data-reader-head="phone"]')).not.toBeNull();
+    expect(reader.querySelector('[data-cell-data-reader-row="1"]')?.firstElementChild?.textContent).toBe('00008');
+  });
+});

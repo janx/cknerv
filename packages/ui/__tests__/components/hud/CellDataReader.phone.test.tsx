@@ -6,7 +6,10 @@
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import CellDataReader, {
+  readerDumpWidth,
   READER_PHONE_FALLBACK_ROWS,
   READER_PHONE_HEAD_PX,
   READER_PHONE_ROW_HEIGHT_PX,
@@ -22,6 +25,8 @@ import { HUD_TYPE } from '../../../src/components/hud/hudTheme';
 import { platePageHeightPx } from '../../../src/components/hud/PlatePages';
 
 afterEach(() => { cleanup(); });
+
+const READER_SOURCE = readFileSync(resolve(process.cwd(), 'src/components/hud/CellDataReader.tsx'), 'utf8');
 
 function bytesOf(size: number): Uint8Array {
   const bytes = new Uint8Array(size);
@@ -109,5 +114,71 @@ describe('CellDataReader on a phone (T13)', () => {
     expect(readerPhoneRoomRows(Number.NaN)).toBe(READER_PHONE_FALLBACK_ROWS);
     expect(readerPhoneRoomRows(platePageHeightPx(171))).toBe(READER_PHONE_FALLBACK_ROWS);
     expect(readerPhoneRoomRows(50)).toBe(READER_BOX_MIN_ROWS);
+  });
+});
+
+describe('CellDataReader at eight bytes a row (T14)', () => {
+  function eightReader(size: number, visibleRows = 4) {
+    const bytes = bytesOf(size);
+    return render(
+      <CellDataReader
+        phone
+        bytesPerRow={8}
+        segments={[]}
+        bytes={bytes}
+        heldBytes={bytes.length}
+        totalBytes={bytes.length}
+        phase="held"
+        message={null}
+        dataHash={null}
+        live={null}
+        visibleRows={visibleRows}
+        focus={null}
+        onFocusChange={vi.fn()}
+      />,
+    );
+  }
+
+  it('draws eight bytes and eight characters a row, at offsets that count in eights', () => {
+    const { container } = eightReader(89);
+    const row = (index: number) => container.querySelector<HTMLElement>(`[data-cell-data-reader-row="${index}"]`)!;
+    expect(row(0).querySelectorAll('[data-cell-data-reader-byte]')).toHaveLength(8);
+    expect(row(0).querySelectorAll('[data-cell-data-reader-char]')).toHaveLength(8);
+    expect(row(1).firstElementChild?.textContent).toBe('00008');
+    expect(row(2).firstElementChild?.textContent).toBe('00010');
+    // 89 bytes: the last row holds one byte and keeps its seven empty columns.
+    expect(container.querySelector('[data-cell-data-reader]')?.getAttribute('data-cell-data-reader-rows')).toBe('12');
+    expect(row(11).querySelectorAll('[data-cell-data-reader-byte]')).toHaveLength(1);
+  });
+
+  it('derives the dump\'s width from the row: 40 ch and its gutter', () => {
+    // jsdom does not keep a `calc()` it cannot resolve, so the width is read
+    // where it is written: the one function the dump's style calls.
+    expect(readerDumpWidth(8)).toBe('calc(40ch + 8px)');
+    expect(readerDumpWidth()).toBe('calc(73ch + 8px)');
+    expect(READER_SOURCE).toContain('width: readerDumpWidth(bytesPerRow),');
+    const { container } = eightReader(89);
+    const dump = container.querySelector<HTMLElement>('[data-cell-data-reader-dump]')!;
+    expect(dump.getAttribute('aria-label')).toBe('Cell output data, 8 bytes to a row');
+  });
+
+  it('has no group gap inside a row of eight, and none after its last byte', () => {
+    const { container } = eightReader(16);
+    const cells = Array.from(container.querySelectorAll<HTMLElement>('[data-cell-data-reader-row="0"] [data-cell-data-reader-byte]'));
+    expect(cells.map((cell) => cell.style.marginRight)).toEqual(['1ch', '1ch', '1ch', '1ch', '1ch', '1ch', '1ch', '0px']);
+  });
+
+  it('moves the caret a row of eight at a time', () => {
+    const { container } = eightReader(89);
+    const dump = container.querySelector<HTMLElement>('[data-cell-data-reader-dump]')!;
+    fireEvent.click(container.querySelector('[data-cell-data-reader-byte="3"]')!);
+    fireEvent.keyDown(dump, { key: 'ArrowDown' });
+    expect(container.querySelector('[data-cell-data-reader]')?.getAttribute('data-cell-data-reader-selection')).toBe('11:12');
+  });
+
+  it('keeps the byte map as the scrollbar of a dump that scrolls (D-5)', () => {
+    expect(eightReader(89).container.querySelector('[data-cell-data-reader-map]')).not.toBeNull();
+    cleanup();
+    expect(eightReader(32).container.querySelector('[data-cell-data-reader-map]')).toBeNull();
   });
 });

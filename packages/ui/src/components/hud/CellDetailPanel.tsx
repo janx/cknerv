@@ -132,6 +132,7 @@ import {
   useCellOutputData,
 } from '../../hooks/useCellOutputData';
 import {
+  READER_PHONE_BYTES_PER_ROW,
   READER_VISIBLE_ROWS,
 } from '../../derives/cellDataReader.derive';
 import {
@@ -2333,6 +2334,7 @@ function CellDetailPanel({
         <CellDataReader
           key={cell.id}
           phone
+          bytesPerRow={READER_PHONE_BYTES_PER_ROW}
           segments={readerSegments}
           {...outputData}
           totalBytes={cell.data_bytes}

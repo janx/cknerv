@@ -14,6 +14,8 @@ import {
   READER_BOX_MIN_ROWS,
   READER_BYTES_PER_ROW,
   READER_OVERSCAN_ROWS,
+  readerHexGapCh,
+  readerRowCh,
   buildSegmentIndex,
   formatReaderInteger,
   formatReaderOffset,
@@ -198,15 +200,27 @@ export function readerPhoneRoomRows(pageHeightPx: number): number {
  */
 export const READER_CHROME_PX = 62;
 
-/** A row's width in characters, and the reason the dump is a fixed measure:
- *
- *      5 offset + 2 gap + 48 hex (16×2 with its group gaps) + 2 gap + 16 ASCII
- *
- *  Share Tech Mono's advance is 0.54 em, so 73 ch is 355 px at `label` (9 px).
- *  The gutter lost a digit with `formatReaderOffset` (five digits reach
- *  1 MiB, which no CKB payload does), and the dump's declared measure follows
- *  it — the row is the width of what it prints, not of what it used to. */
-const READER_ROW_CH = 73;
+// A row's width in characters, and the reason the dump is a fixed measure:
+//
+//     5 offset + 2 gap + 48 hex (16×2 with its group gaps) + 2 gap + 16 ASCII
+//
+// Share Tech Mono's advance is 0.54 em, so 73 ch is 355 px at `label` (9 px).
+// The gutter lost a digit with `formatReaderOffset` (five digits reach 1 MiB,
+// which no CKB payload does), and the dump's declared measure follows it — the
+// row is the width of what it prints, not of what it used to.
+//
+// Derived (T14) rather than typed: `readerRowCh` (the derive) states the sum
+// for any row — 73 for the card's sixteen bytes, 40 for a phone's eight — and
+// the dump asks it for the row it is drawing. Only the card's sixteen feeds
+// the 408 px below.
+
+/** The dump's width, as CSS: the row's characters plus the 8 px its padding
+ *  takes where the native bar used to stand. A function of the row, so a
+ *  phone's eight-byte dump (`calc(40ch + 8px)`) and the card's sixteen
+ *  (`calc(73ch + 8px)`) are one statement. */
+export function readerDumpWidth(bytesPerRow: number = READER_BYTES_PER_ROW): string {
+  return `calc(${readerRowCh(bytesPerRow)}ch + 8px)`;
+}
 
 /** The byte map's width, which is also the scrollbar's (R2-4: they are one
  *  thing). Eight pixels is what a scrollbar is — narrow enough to read as the
@@ -435,6 +449,11 @@ export interface CellDataReaderProps {
    *  (no card floor — the page is the room). Absent: the card's reader, every
    *  number as it was. */
   phone?: boolean;
+  /** Bytes a row of the dump holds (T14): the card's sixteen unless told
+   *  otherwise — a phone's BYTES page says eight. The dump's width, its row
+   *  count, its windows, its key steps and its byte map's scroll half all read
+   *  it; the map's drawing does not (it is a fact about the payload). */
+  bytesPerRow?: number;
 }
 
 export default function CellDataReader({
@@ -452,6 +471,7 @@ export default function CellDataReader({
   reading,
   revealed,
   phone = false,
+  bytesPerRow = READER_BYTES_PER_ROW,
 }: CellDataReaderProps) {
   // A walk owns the bytes, or nobody does. `staged` is which of those it is —
   // the attributes and the reveal state belong to a walk and are absent when
@@ -481,8 +501,8 @@ export default function CellDataReader({
   // The plate's remainder under the frame is plain plate ground — the zone
   // still stretches to the plate's bottom, the frame no longer does.
   const boxRows = phone
-    ? readerBoxRows(totalBytes, visibleRows, READER_BOX_MIN_ROWS)
-    : readerBoxRows(totalBytes, visibleRows);
+    ? readerBoxRows(totalBytes, visibleRows, READER_BOX_MIN_ROWS, bytesPerRow)
+    : readerBoxRows(totalBytes, visibleRows, undefined, bytesPerRow);
   const viewHeight = boxRows * rowHeight;
   const { firstRow, lastRow, rowCount } = readerRowWindow(
     scrollTop,
@@ -490,8 +510,9 @@ export default function CellDataReader({
     totalBytes,
     boxRows,
     READER_OVERSCAN_ROWS,
+    bytesPerRow,
   );
-  const showsMap = readerShowsMap(totalBytes, boxRows);
+  const showsMap = readerShowsMap(totalBytes, boxRows, bytesPerRow);
 
   const slots = useMemo(() => segmentColorSlots(segments), [segments]);
   const segmentIndex = useMemo(
@@ -527,13 +548,13 @@ export default function CellDataReader({
    *  that recentred the dump would throw away the reader's place on every
    *  arrow press. */
   const keepByteInView = useCallback((byte: number) => {
-    const top = Math.floor(byte / READER_BYTES_PER_ROW) * rowHeight;
+    const top = Math.floor(byte / bytesPerRow) * rowHeight;
     const current = dumpRef.current?.scrollTop ?? scrollTop;
     if (top < current) scrollDumpTo(top);
     else if (top + rowHeight > current + viewHeight) {
       scrollDumpTo(top + rowHeight - viewHeight);
     }
-  }, [rowHeight, scrollDumpTo, scrollTop, viewHeight]);
+  }, [bytesPerRow, rowHeight, scrollDumpTo, scrollTop, viewHeight]);
 
   // ——— Selection ————————————————————————————————————————————————————————
 
@@ -570,7 +591,7 @@ export default function CellDataReader({
     const end = Math.max(start + 1, Math.min(totalBytes, Math.trunc(focus.end)));
     hoverRef.current = null;
     setSelection({ caret: start, anchor: start, start, end, segment: focus.segment });
-    scrollRowToTop(Math.floor(start / READER_BYTES_PER_ROW));
+    scrollRowToTop(Math.floor(start / bytesPerRow));
     // `focus` itself is deliberately not a dependency: the nonce IS its
     // identity, and re-running on a new object with the same nonce would
     // re-scroll a reader who had moved on.
@@ -595,7 +616,7 @@ export default function CellDataReader({
   // ——— Keys ————————————————————————————————————————————————————————————
 
   const onDumpKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const step = readerKeyStep(event.key, boxRows);
+    const step = readerKeyStep(event.key, boxRows, bytesPerRow);
     if (step === null) return;
     event.preventDefault();
     const from = selection?.caret ?? 0;
@@ -893,10 +914,10 @@ export default function CellDataReader({
 
   const rows = [];
   for (let row = firstRow; row < lastRow; row += 1) {
-    const start = row * READER_BYTES_PER_ROW;
+    const start = row * bytesPerRow;
     const hex = [];
     const ascii = [];
-    for (let column = 0; column < READER_BYTES_PER_ROW; column += 1) {
+    for (let column = 0; column < bytesPerRow; column += 1) {
       const index = start + column;
       // The last row of a payload that is not a multiple of sixteen: the
       // columns stay, so the row under it lines up.
@@ -905,7 +926,8 @@ export default function CellDataReader({
         ascii.push(<span key={index} style={{ display: 'inline-block', width: '1ch' }} />);
         continue;
       }
-      const gap = column === 7 ? '2ch' : column === READER_BYTES_PER_ROW - 1 ? 0 : '1ch';
+      const gapCh = readerHexGapCh(column, bytesPerRow);
+      const gap = gapCh === 0 ? 0 : `${gapCh}ch`;
       // Everything past what the browser holds is a ghost — while the node is
       // still answering AND after it has failed to. Drawing `bytes[i]` there
       // would print a zero somebody could mistake for the Cell's own.
@@ -1167,7 +1189,9 @@ export default function CellDataReader({
             ref={dumpRef}
             className={READER_DUMP_CLASS}
             data-cell-data-reader-dump="true"
-            aria-label="Cell output data, sixteen bytes to a row"
+            aria-label={bytesPerRow === READER_BYTES_PER_ROW
+              ? 'Cell output data, sixteen bytes to a row'
+              : `Cell output data, ${bytesPerRow} bytes to a row`}
             tabIndex={0}
             onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
             onKeyDown={onDumpKeyDown}
@@ -1190,7 +1214,8 @@ export default function CellDataReader({
             }}
             style={{
               position: 'relative',
-              width: `calc(${READER_ROW_CH}ch + 8px)`,
+              // The row's own measure, derived from the bytes it holds.
+              width: readerDumpWidth(bytesPerRow),
               height: viewHeight,
               paddingRight: 8,
               overflowY: 'auto',

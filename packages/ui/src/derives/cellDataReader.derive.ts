@@ -27,6 +27,49 @@ import { QUALITATIVE_BUCKET_COLORS } from '../components/hud/hudTheme';
  *  offset IS the column the byte sits in. */
 export const READER_BYTES_PER_ROW = 16;
 
+/** …and on a PHONE's BYTES page, eight (the plan's T14). A 377 px plate holds
+ *  sixteen bytes a row only at a type size under the phone floor; eight at the
+ *  `value` rung is 40 characters, and the low digit of every offset is still
+ *  a column a reader can count on — it reads 0 or 8. Everything below that
+ *  divides a payload into rows takes the row as a parameter, defaulting to the
+ *  card's sixteen, so the card's arithmetic is the arithmetic it always was. */
+export const READER_PHONE_BYTES_PER_ROW = 8;
+
+/** A hex dump keeps a group gap every eight bytes. */
+const READER_GROUP_BYTES = 8;
+
+/**
+ * A row's width in characters, derived from how many bytes it holds:
+ *
+ *     5 offset + 2 gap + hex + 2 gap + one ASCII cell a byte
+ *
+ * where the hex is two digits a byte, a one-character gap between bytes, and
+ * one more at every group boundary. Sixteen bytes: 5 + 2 + 48 + 2 + 16 = 73,
+ * the card's measure. Eight: 5 + 2 + 23 + 2 + 8 = 40 — one group, no inner
+ * group gap, which is why it is 40 and not the 41 the plan wrote.
+ */
+export function readerRowCh(bytesPerRow: number = READER_BYTES_PER_ROW): number {
+  const bytes = readerRowBytes(bytesPerRow);
+  const groups = Math.ceil(bytes / READER_GROUP_BYTES);
+  const hex = bytes * 2 + (bytes - 1) + (groups - 1);
+  return 5 + 2 + hex + 2 + bytes;
+}
+
+/** The gap after one byte's hex cell, in characters: none after the row's last
+ *  byte, two at a group boundary, one between bytes. */
+export function readerHexGapCh(column: number, bytesPerRow: number = READER_BYTES_PER_ROW): number {
+  const bytes = readerRowBytes(bytesPerRow);
+  if (column >= bytes - 1) return 0;
+  return column % READER_GROUP_BYTES === READER_GROUP_BYTES - 1 ? 2 : 1;
+}
+
+/** A row's byte count, as a whole positive number whatever was handed in. */
+function readerRowBytes(bytesPerRow: number): number {
+  return Number.isFinite(bytesPerRow) && bytesPerRow >= 1
+    ? Math.trunc(bytesPerRow)
+    : READER_BYTES_PER_ROW;
+}
+
 /** Rows the dump shows when nothing has been measured yet — the frame before
  *  the analysis plate's ResizeObserver has answered, and every jsdom test,
  *  which lays nothing out. `readerRowsUnderScan` replaces it with the plate's
@@ -247,11 +290,12 @@ export function readerRowWindow(
   totalBytes: number,
   visibleRows: number,
   overscan: number,
+  bytesPerRow: number = READER_BYTES_PER_ROW,
 ): ReaderRowWindow {
   const bytes = Number.isFinite(totalBytes)
     ? Math.max(0, Math.trunc(totalBytes))
     : 0;
-  const rowCount = Math.ceil(bytes / READER_BYTES_PER_ROW);
+  const rowCount = Math.ceil(bytes / readerRowBytes(bytesPerRow));
   if (rowCount === 0) return { firstRow: 0, lastRow: 0, rowCount: 0 };
   const height = Number.isFinite(rowHeight) && rowHeight > 0 ? rowHeight : 1;
   const overscanRows = Number.isFinite(overscan)
@@ -485,13 +529,15 @@ export function readerMapIsFlat(
 export function readerKeyStep(
   key: string,
   visibleRows: number,
+  bytesPerRow: number = READER_BYTES_PER_ROW,
 ): number | 'home' | 'end' | null {
+  const row = readerRowBytes(bytesPerRow);
   // A page is never zero rows: a PageDown that moves nothing reads as a key
   // the reader swallowed.
-  const page = Math.max(1, Math.trunc(visibleRows)) * READER_BYTES_PER_ROW;
+  const page = Math.max(1, Math.trunc(visibleRows)) * row;
   switch (key) {
-    case 'ArrowUp': return -READER_BYTES_PER_ROW;
-    case 'ArrowDown': return READER_BYTES_PER_ROW;
+    case 'ArrowUp': return -row;
+    case 'ArrowDown': return row;
     case 'ArrowLeft': return -1;
     case 'ArrowRight': return 1;
     case 'PageUp': return -page;
@@ -603,11 +649,12 @@ export function readerBoxRows(
   totalBytes: number,
   roomRows: number,
   roomFloorRows: number = READER_MIN_VISIBLE_ROWS,
+  bytesPerRow: number = READER_BYTES_PER_ROW,
 ): number {
   const bytes = Number.isFinite(totalBytes)
     ? Math.max(0, Math.trunc(totalBytes))
     : 0;
-  const rows = Math.ceil(bytes / READER_BYTES_PER_ROW);
+  const rows = Math.ceil(bytes / readerRowBytes(bytesPerRow));
   // The ROOM's own floor is still the reader's six: a plate that reported less
   // than that never had a say in the first place (`readerRowsUnderScan` floors
   // there too), and a garbled room must not shrink the box below what the
@@ -652,11 +699,19 @@ export const READER_MAP_MIN_ROWS = 16;
  * scrolls with its native bar hidden and no map beside it would be a surface
  * with no way to say it has more.
  */
-export function readerShowsMap(totalBytes: number, boxRows: number): boolean {
+export function readerShowsMap(
+  totalBytes: number,
+  boxRows: number,
+  bytesPerRow: number = READER_BYTES_PER_ROW,
+): boolean {
   const bytes = Number.isFinite(totalBytes)
     ? Math.max(0, Math.trunc(totalBytes))
     : 0;
-  const rows = Math.ceil(bytes / READER_BYTES_PER_ROW);
+  const rows = Math.ceil(bytes / readerRowBytes(bytesPerRow));
   const box = Number.isFinite(boxRows) ? Math.max(0, Math.trunc(boxRows)) : 0;
-  return rows > READER_MAP_MIN_ROWS || rows > box;
+  // The drawing's half is a fact about the PAYLOAD — 256 bytes is where its
+  // bands stop being told apart — so it is stated in bytes and does not move
+  // when a phone halves the row. The scrollbar's half is a fact about the
+  // box, and is counted in the rows the box actually stands.
+  return bytes > READER_MAP_MIN_ROWS * READER_BYTES_PER_ROW || rows > box;
 }
