@@ -27,10 +27,13 @@ import {
   SceneInspectionConnector,
   useSceneInspectionDismiss,
   useSceneInspectionExit,
+  phoneSeatedCardStyle,
   useSceneInspectionLayoutSide,
+  useSceneInspectionPhoneMeasure,
   type SceneInspectionHandles,
 } from './sceneInspection';
 import { useHudOcclusionRects } from './hudOcclusion';
+import { useHudLayoutClass } from './hud/hudLayoutClass';
 
 /** The probe is a readout beside its node, not a specimen scan: it places by
  *  the card's own 340px column and a typical plate stack until measured. */
@@ -131,6 +134,10 @@ export default function PeerInspectionOverlay({
     ? HUD_COLORS.caution
     : selectedPeerLinkAccent({ peer, tip, localVersion }, focusFacet);
   const layoutSide = useSceneInspectionLayoutSide(handles);
+  // A phone seats the card by its own rule and hands it a measure; every
+  // page that wears rails passes nothing and the card is what it was.
+  const phone = useHudLayoutClass() === 'phone';
+  const phoneMeasure = useSceneInspectionPhoneMeasure(handles);
   const handleFacetChange = useCallback((facet: PeerLinkFacet | null) => {
     setFocusFacet(facet);
   }, []);
@@ -197,6 +204,7 @@ export default function PeerInspectionOverlay({
           candidacy={candidacy}
           onFacetChange={handleFacetChange}
           onClose={onClose}
+          style={phone ? phoneSeatedCardStyle(phoneMeasure) : undefined}
         />
       </div>
     </div>

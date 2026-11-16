@@ -28,7 +28,19 @@ import {
   writeInspectionStage,
   type InspectionStage,
   type InspectionStageReading,
+  INSPECTOR_GAP_PX,
+  PHONE_CARD_MIN_HEIGHT_PX,
+  PHONE_CARD_MIN_MEASURE_PX,
+  PHONE_CARD_SEAT_HOLD_PX,
+  phoneCardPlacement,
+  phoneCardSeat,
+  phoneCardSeatHolds,
+  phoneSeatedCardStyle,
+  resolvePhoneInspectorPlacement,
+  type InspectionStageBox,
+  type PhoneCardSeat,
 } from '../../src/components/sceneInspection';
+import { CONSTELLATION_UNAVAILABLE_RESOLVE_PX } from '../../src/derives/cellConstellation.derive';
 import { HUD_MOTION } from '../../src/components/hud/hudTheme';
 
 /** Every case below runs on the solver defaults: gap 42, edge 14, safe top
@@ -1288,5 +1300,285 @@ describe('the stage comes from the layout (T11)', () => {
       expect(frame).not.toContain('INSPECTOR_SAFE_TOP_PX');
       expect(frame).not.toContain('INSPECTOR_EDGE_PX');
     }
+  });
+});
+
+// ——— A phone's entity card (T15) ——————————————————————————————————————————
+
+/** The four dialects' own column. */
+const CARD_COLUMN_PX = 340;
+
+/** A card in its seat, as the DOM will lay it out: the seat's measure, and
+ *  the content's height capped at the seat's. */
+function seatedBox(
+  seat: PhoneCardSeat,
+  anchor: { x: number; y: number },
+  contentHeight: number,
+  box: InspectionStageBox,
+  sticky: { x?: number; y?: number } = {},
+) {
+  const width = seat.width;
+  const height = Math.min(contentHeight, seat.maxHeight);
+  const placed = phoneCardPlacement({
+    seat, anchorX: anchor.x, anchorY: anchor.y, panelWidth: width, panelHeight: height, box,
+    preferredX: sticky.x, preferredY: sticky.y,
+  });
+  return { placed, width, height, left: anchor.x + placed.x, top: anchor.y + placed.y };
+}
+
+/** Where the connector's far end lands: the tether's length out of the card's
+ *  near edge, at the anchor's coordinate along that edge (clamped 15 px off
+ *  the card's corners, as `positionLeader` draws it). */
+function tetherEnd(card: ReturnType<typeof seatedBox>, anchor: { x: number; y: number }) {
+  const { placed, left, top, width, height } = card;
+  if (placed.side === 'right' || placed.side === 'left') {
+    const along = Math.max(15, Math.min(height - 15, anchor.y - top));
+    return { x: placed.side === 'right' ? left - INSPECTOR_GAP_PX : left + width + INSPECTOR_GAP_PX, y: top + along };
+  }
+  const along = Math.max(15, Math.min(width - 15, anchor.x - left));
+  return { x: left + along, y: placed.side === 'below' ? top - INSPECTOR_GAP_PX : top + height + INSPECTOR_GAP_PX };
+}
+
+function expectInside(card: ReturnType<typeof seatedBox>, box: InspectionStageBox) {
+  expect(card.left).toBeGreaterThanOrEqual(box.left - 1e-9);
+  expect(card.top).toBeGreaterThanOrEqual(box.top - 1e-9);
+  expect(card.left + card.width).toBeLessThanOrEqual(box.right + 1e-9);
+  expect(card.top + card.height).toBeLessThanOrEqual(box.bottom + 1e-9);
+}
+
+/** Anchors 12 px apart over the stage, 15 px in from its sides (the tether
+ *  meets a card 15 px off its corners, so an entity closer than that to the
+ *  stage's edge is met 15 px along). */
+function stageGrid(box: InspectionStageBox): Array<{ x: number; y: number }> {
+  const out: Array<{ x: number; y: number }> = [];
+  for (let y = box.top + 15; y <= box.bottom - 15; y += 12) {
+    for (let x = box.left + 15; x <= box.right - 15; x += 12) out.push({ x, y });
+  }
+  return out;
+}
+
+function phoneHandles(): SceneInspectionHandles {
+  return createSceneInspectionHandles({
+    defaultSize: { width: CARD_COLUMN_PX, height: 460 },
+    accent: '#ABCDEF',
+    placementDataKey: 'probePlacement',
+    connectorDataKey: 'probeConnectorDirection',
+  });
+}
+
+describe('a phone\'s entity card is seated, never docked (T15)', () => {
+  it('holds its seat by the constellation solver\'s own hold', () => {
+    expect(PHONE_CARD_SEAT_HOLD_PX).toBe(CONSTELLATION_UNAVAILABLE_RESOLVE_PX);
+    expect(PHONE_CARD_SEAT_HOLD_PX).toBe(24);
+  });
+
+  it.each(PHONES)('stands every card inside the stage at the tether\'s length from its entity, anywhere on the stage — $name', (phone) => {
+    const box = phone.box;
+    let beside = 0;
+    let stacked = 0;
+    for (const anchor of stageGrid(box)) {
+      const seat = phoneCardSeat({ anchorX: anchor.x, anchorY: anchor.y, naturalWidth: CARD_COLUMN_PX, box });
+      expect(['beside', 'stacked']).toContain(seat.family);
+      if (seat.family === 'beside') beside += 1; else stacked += 1;
+      // The desktop card's whole height (782) and a short one: both capped by
+      // the seat, both on the stage, both tethered to the entity.
+      for (const content of [782, 200]) {
+        const card = seatedBox(seat, anchor, content, box);
+        expectInside(card, box);
+        const end = tetherEnd(card, anchor);
+        expect(end.x).toBeCloseTo(anchor.x, 9);
+        expect(end.y).toBeCloseTo(anchor.y, 9);
+      }
+    }
+    // On its side every anchor clears a 280 px measure on one side; in
+    // portrait only an entity at the stage's very edge can.
+    if (phone.dock === 'right') expect(stacked).toBe(0);
+    else expect(beside / (beside + stacked)).toBeLessThan(0.12);
+  });
+
+  it.each(PHONES)('takes as its height the room on the side it stands on, less the hold — $name', (phone) => {
+    const box = phone.box;
+    for (const anchor of stageGrid(box)) {
+      const seat = phoneCardSeat({ anchorX: anchor.x, anchorY: anchor.y, naturalWidth: CARD_COLUMN_PX, box });
+      const room = seat.family === 'beside'
+        ? box.bottom - box.top + PHONE_CARD_SEAT_HOLD_PX
+        : seat.side === 'above'
+          ? anchor.y - box.top - INSPECTOR_GAP_PX
+          : box.bottom - anchor.y - INSPECTOR_GAP_PX;
+      expect(seat.maxHeight).toBe(Math.max(
+        PHONE_CARD_MIN_HEIGHT_PX,
+        Math.floor(room - PHONE_CARD_SEAT_HOLD_PX),
+      ));
+      const sideRoom = seat.side === 'right'
+        ? box.right - anchor.x - INSPECTOR_GAP_PX - PHONE_CARD_SEAT_HOLD_PX
+        : anchor.x - box.left - INSPECTOR_GAP_PX - PHONE_CARD_SEAT_HOLD_PX;
+      expect(seat.width).toBe(Math.floor(seat.family === 'beside'
+        ? Math.min(CARD_COLUMN_PX, sideRoom)
+        : Math.min(CARD_COLUMN_PX, box.right - box.left)));
+      if (seat.family === 'beside') expect(seat.width).toBeGreaterThanOrEqual(PHONE_CARD_MIN_MEASURE_PX);
+    }
+  });
+
+  it('reads the mock\'s two pictures: stacked over a peer low on a portrait stage, beside one on its side', () => {
+    const portrait = PHONES[1].box;
+    const over = phoneCardSeat({ anchorX: 161, anchorY: 400, naturalWidth: CARD_COLUMN_PX, box: portrait });
+    expect(over).toMatchObject({ family: 'stacked', side: 'above', width: 340, maxHeight: 400 - 52 - 42 - 24 });
+    const land = PHONES[3].box;
+    const beside = phoneCardSeat({ anchorX: 238, anchorY: 219, naturalWidth: CARD_COLUMN_PX, box: land });
+    expect(beside).toMatchObject({ family: 'beside', side: 'right', width: 340, maxHeight: 320 - 52 });
+  });
+
+  it('seats the local node on the centre line beside it on its side, at the measure the side leaves', () => {
+    const land = PHONES[3].box;
+    const centre = (land.left + land.right) / 2;
+    const seat = phoneCardSeat({ anchorX: centre, anchorY: 186, naturalWidth: CARD_COLUMN_PX, box: land });
+    expect(seat).toMatchObject({ family: 'beside', side: 'right', width: 359 - 42 - 24, maxHeight: 268 });
+  });
+
+  it('keeps the side it holds through an exact tie and through last-bit noise on the centre line', () => {
+    const land = PHONES[3].box;
+    const centre = (land.left + land.right) / 2;
+    const first = phoneCardSeat({ anchorX: centre, anchorY: 186, naturalWidth: CARD_COLUMN_PX, box: land });
+    for (const nudge of [0, 2.2737367544323206e-13, -2.2737367544323206e-13]) {
+      const again = phoneCardSeat({
+        anchorX: centre + nudge, anchorY: 186, naturalWidth: CARD_COLUMN_PX, box: land,
+        heldFamily: 'beside', heldSide: 'left',
+      });
+      expect(again.side).toBe('left');
+    }
+    expect(first.side).toBe('right');
+  });
+});
+
+describe('a phone\'s entity card holds its seat while the entity drifts (T15)', () => {
+  /** One frame through the handles, as the anchor's frame calls it, with the
+   *  card measured at what its seat let it be (the DOM's answer). */
+  function frame(
+    handles: SceneInspectionHandles,
+    anchor: { x: number; y: number },
+    stage: InspectionStage,
+    content: number,
+  ) {
+    const placed = resolvePhoneInspectorPlacement(handles, anchor.x, anchor.y, stage);
+    const measure = handles.phoneMeasure!;
+    const height = Math.min(content, measure.maxHeight);
+    if (handles.measured.width !== measure.width || handles.measured.height !== height) {
+      commitInspectionCardSize(handles, measure.width, height);
+      return resolvePhoneInspectorPlacement(handles, anchor.x, anchor.y, stage);
+    }
+    return placed;
+  }
+
+  it.each(PHONES)('keeps one seat, one measure and the tether on the entity for a minute of drift inside the hold — $name', (phone) => {
+    const stage = writeInspectionStage(freshStage(), phone.width, phone.height, phoneReading(phone));
+    const box = phone.box;
+    // A peer low on the stage in portrait, mid-height on its side: a colony
+    // turning a selected peer slowly, plus the projection's float noise.
+    const home = phone.dock === 'right'
+      ? { x: 238, y: 219 }
+      : { x: (box.left + box.right) / 2, y: box.bottom - 190 };
+    const handles = phoneHandles();
+    let notified = 0;
+    handles.layoutListeners.add(() => { notified += 1; });
+    frame(handles, home, stage, 782);
+    const seat = handles.phoneSeat;
+    const measure = handles.phoneMeasure;
+    for (let tick = 0; tick < 3600; tick += 1) {
+      const anchor = {
+        x: home.x + 20 * Math.sin(tick / 97) + 1e-13 * Math.sin(tick),
+        y: home.y + 20 * Math.cos(tick / 61) - 1e-13 * Math.cos(tick),
+      };
+      const placed = frame(handles, anchor, stage, 782);
+      const card = {
+        placed,
+        width: handles.measured.width,
+        height: handles.measured.height,
+        left: anchor.x + placed.x,
+        top: anchor.y + placed.y,
+      };
+      expectInside(card, box);
+      const end = tetherEnd(card, anchor);
+      expect(end.x).toBeCloseTo(anchor.x, 6);
+      expect(end.y).toBeCloseTo(anchor.y, 6);
+      expect(handles.phoneSeat).toBe(seat);
+      expect(handles.phoneMeasure).toBe(measure);
+    }
+    // One notice: the first seat. Nothing in a minute of drift re-rendered
+    // the card, and nothing flipped its side.
+    expect(notified).toBe(1);
+  });
+
+  it('holds the local node on the centre line, its projection jittering in the last bit, for a minute', () => {
+    for (const phone of PHONES) {
+      const stage = writeInspectionStage(freshStage(), phone.width, phone.height, phoneReading(phone));
+      const box = phone.box;
+      const centre = { x: phone.width / 2, y: (box.top + box.bottom) / 2 };
+      const handles = phoneHandles();
+      frame(handles, centre, stage, 460);
+      const seat = handles.phoneSeat;
+      const sides = new Set<string>();
+      for (let tick = 0; tick < 3600; tick += 1) {
+        const noise = (tick % 2 === 0 ? 1 : -1) * 2.2737367544323206e-13;
+        sides.add(frame(handles, { x: centre.x + noise, y: centre.y - noise }, stage, 460).side);
+      }
+      expect(handles.phoneSeat).toBe(seat);
+      expect([...sides]).toEqual([seat!.side]);
+    }
+  });
+
+  it('takes the seat afresh only when the entity leaves the hold, a step per hold', () => {
+    const phone = PHONES[1];
+    const stage = writeInspectionStage(freshStage(), phone.width, phone.height, phoneReading(phone));
+    const handles = phoneHandles();
+    let notified = 0;
+    handles.layoutListeners.add(() => { notified += 1; });
+    const heights: number[] = [];
+    // A peer carried 240 px up the stage at half a pixel a frame.
+    for (let tick = 0; tick <= 480; tick += 1) {
+      frame(handles, { x: 196, y: 560 - tick / 2 }, stage, 782);
+      const last = heights[heights.length - 1];
+      if (last !== handles.phoneMeasure!.maxHeight) heights.push(handles.phoneMeasure!.maxHeight);
+    }
+    // 240 px of travel through a 24 px hold re-seats every 24 to 25 px: no
+    // more than ten steps, each the room's own change, and never a frame of
+    // breathing between them.
+    expect(heights.length).toBeLessThanOrEqual(11);
+    expect(notified).toBe(heights.length);
+    for (let index = 1; index < heights.length; index += 1) {
+      expect(Math.abs(heights[index] - heights[index - 1])).toBeGreaterThan(PHONE_CARD_SEAT_HOLD_PX - 1);
+    }
+  });
+
+  it('asks afresh when the stage or the column changes, not only when the entity travels', () => {
+    const box = PHONES[1].box;
+    const seat = phoneCardSeat({ anchorX: 196, anchorY: 400, naturalWidth: CARD_COLUMN_PX, box });
+    expect(phoneCardSeatHolds(seat, 196 + 24, 400 - 24, box, CARD_COLUMN_PX)).toBe(true);
+    expect(phoneCardSeatHolds(seat, 196 + 24.5, 400, box, CARD_COLUMN_PX)).toBe(false);
+    expect(phoneCardSeatHolds(seat, 196, 400, { ...box, bottom: box.bottom - 1 }, CARD_COLUMN_PX)).toBe(false);
+    expect(phoneCardSeatHolds(seat, 196, 400, box, 320)).toBe(false);
+  });
+
+  it('forgets the seat with the selection', () => {
+    const phone = PHONES[1];
+    const stage = writeInspectionStage(freshStage(), phone.width, phone.height, phoneReading(phone));
+    const handles = phoneHandles();
+    resolvePhoneInspectorPlacement(handles, 196, 400, stage);
+    expect(handles.phoneSeat).not.toBeNull();
+    resetInspectionPlacementLock(handles);
+    expect(handles.phoneSeat).toBeNull();
+  });
+
+  it('hides the card until a phone frame has seated it, then gives it the seat\'s box', () => {
+    expect(phoneSeatedCardStyle(null)).toEqual({ visibility: 'hidden' });
+    expect(phoneSeatedCardStyle({ width: 293, maxHeight: 268 })).toMatchObject({
+      width: 293, maxWidth: 'none', maxHeight: 268,
+    });
+  });
+
+  it('seats a card on a phone by the phone\'s rule, and every page with rails by the desktop solver', () => {
+    const source = readFileSync(join(COMPONENTS_DIR, 'sceneInspection.tsx'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
+    const frameSource = source.slice(source.lastIndexOf('useFrame(('));
+    expect(frameSource).toMatch(/layoutClass === 'phone'\s*\?\s*resolvePhoneInspectorPlacement\(handles, anchorX, anchorY, stage\)\s*:\s*resolveStickyInspectorPlacement\(/);
   });
 });

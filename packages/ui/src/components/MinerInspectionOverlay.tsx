@@ -22,10 +22,13 @@ import {
   SceneInspectionConnector,
   useSceneInspectionDismiss,
   useSceneInspectionExit,
+  phoneSeatedCardStyle,
   useSceneInspectionLayoutSide,
+  useSceneInspectionPhoneMeasure,
   type SceneInspectionHandles,
 } from './sceneInspection';
 import { useHudOcclusionRects } from './hudOcclusion';
+import { useHudLayoutClass } from './hud/hudLayoutClass';
 
 /** The shortest of the four dialects — a header, two chain facts, the declared
  *  build with its join, and one honesty line — so it places by its own small
@@ -128,6 +131,10 @@ export default function MinerInspectionOverlay({
   // own cyan for exactly as long as the card is open.
   handles.accent = MINER_NODE_ACCENT;
   const layoutSide = useSceneInspectionLayoutSide(handles);
+  // A phone seats the card by its own rule and hands it a measure; every
+  // page that wears rails passes nothing and the card is what it was.
+  const phone = useHudLayoutClass() === 'phone';
+  const phoneMeasure = useSceneInspectionPhoneMeasure(handles);
   useSceneInspectionDismiss(cardRef, onClose);
   useSceneInspectionExit(handles, cardRef, leaving, reduced);
 
@@ -184,6 +191,7 @@ export default function MinerInspectionOverlay({
           subject={subject}
           layoutSide={layoutSide}
           onClose={onClose}
+          style={phone ? phoneSeatedCardStyle(phoneMeasure) : undefined}
         />
       </div>
     </div>

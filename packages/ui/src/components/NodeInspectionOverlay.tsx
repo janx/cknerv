@@ -19,10 +19,13 @@ import {
   SceneInspectionConnector,
   useSceneInspectionDismiss,
   useSceneInspectionExit,
+  phoneSeatedCardStyle,
   useSceneInspectionLayoutSide,
+  useSceneInspectionPhoneMeasure,
   type SceneInspectionHandles,
 } from './sceneInspection';
 import { useHudOcclusionRects } from './hudOcclusion';
+import { useHudLayoutClass } from './hud/hudLayoutClass';
 
 /** The self probe is a shorter stack than the link probe — three plates and
  *  no compass — so it places by its own box until the card is measured. */
@@ -110,6 +113,10 @@ export default function NodeInspectionOverlay({
   // the chain anchor's own cyan for as long as the card is open.
   handles.accent = NODE_SELF_ACCENT;
   const layoutSide = useSceneInspectionLayoutSide(handles);
+  // A phone seats the card by its own rule and hands it a measure; every
+  // page that wears rails passes nothing and the card is what it was.
+  const phone = useHudLayoutClass() === 'phone';
+  const phoneMeasure = useSceneInspectionPhoneMeasure(handles);
   useSceneInspectionDismiss(cardRef, onClose);
   useSceneInspectionExit(handles, cardRef, leaving, reduced);
 
@@ -170,6 +177,7 @@ export default function NodeInspectionOverlay({
           layoutSide={layoutSide}
           sighting={sighting}
           onClose={onClose}
+          style={phone ? phoneSeatedCardStyle(phoneMeasure) : undefined}
         />
       </div>
     </div>

@@ -23,10 +23,13 @@ import {
   SceneInspectionConnector,
   useSceneInspectionDismiss,
   useSceneInspectionExit,
+  phoneSeatedCardStyle,
   useSceneInspectionLayoutSide,
+  useSceneInspectionPhoneMeasure,
   type SceneInspectionHandles,
 } from './sceneInspection';
 import { useHudOcclusionRects } from './hudOcclusion';
+import { useHudLayoutClass } from './hud/hudLayoutClass';
 
 /** The shortest of the three dialects — a header, three roster facts, the
  *  dossier and one honesty line — so it places by its own small box until the
@@ -119,6 +122,10 @@ export default function SightedInspectionOverlay({
   // tier's own cyan for exactly as long as the card is open.
   handles.accent = SIGHTED_NODE_ACCENT;
   const layoutSide = useSceneInspectionLayoutSide(handles);
+  // A phone seats the card by its own rule and hands it a measure; every
+  // page that wears rails passes nothing and the card is what it was.
+  const phone = useHudLayoutClass() === 'phone';
+  const phoneMeasure = useSceneInspectionPhoneMeasure(handles);
   useSceneInspectionDismiss(cardRef, onClose);
   useSceneInspectionExit(handles, cardRef, leaving, reduced);
 
@@ -177,6 +184,7 @@ export default function SightedInspectionOverlay({
           sighting={sighting}
           candidacy={candidacy}
           onClose={onClose}
+          style={phone ? phoneSeatedCardStyle(phoneMeasure) : undefined}
         />
       </div>
     </div>

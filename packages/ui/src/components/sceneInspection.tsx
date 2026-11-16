@@ -12,6 +12,7 @@ import {
   CELL_CLICK_MAX_POINTER_DELTA_PX,
   pointerClickSlopPx,
 } from '../derives/cellInteraction.derive';
+import { CONSTELLATION_UNAVAILABLE_RESOLVE_PX } from '../derives/cellConstellation.derive';
 import {
   HUD_COLORS,
   HUD_FONTS,
@@ -296,6 +297,14 @@ export interface SceneInspectionHandles {
    * dialect owns its DOM vocabulary, so the chassis is told the words. */
   placementDataKey: string;
   connectorDataKey: string;
+  /** A phone's held seat (`phoneCardSeat`): decided in the frame loop, kept
+   *  while the entity stays inside the hold, null between selections and on
+   *  every page that wears rails. Frame-loop state, never read by React. */
+  phoneSeat: PhoneCardSeat | null;
+  /** …and the two numbers of it the card is laid out by, on the same store as
+   *  the side: replaced (never mutated) when either changes, so a React reader
+   *  re-renders on a re-seat and on nothing else. */
+  phoneMeasure: PhoneCardMeasure | null;
 }
 
 export function createSceneInspectionHandles({
@@ -331,6 +340,8 @@ export function createSceneInspectionHandles({
     layoutListeners: new Set(),
     placementDataKey,
     connectorDataKey,
+    phoneSeat: null,
+    phoneMeasure: null,
   };
 }
 
@@ -361,6 +372,10 @@ export function resetInspectionPlacementLock(
   lock.y = null;
   lock.x = null;
   lock.side = null;
+  // A phone's seat is a decision about one selection too. The measure the
+  // card is laid out by stays until the next seat replaces it: dropping it
+  // here would re-render the card at no size for the frame between.
+  handles.phoneSeat = null;
 }
 
 /** Release a card the dialect is unmounting, so no frame can write into it. */
@@ -403,6 +418,16 @@ function useInspectionLayoutStore<T>(
 
 const readLayoutSide = (handles: SceneInspectionHandles) => handles.layoutSide;
 const readLayoutFamily = (handles: SceneInspectionHandles) => handles.layoutFamily;
+const readPhoneMeasure = (handles: SceneInspectionHandles) => handles.phoneMeasure;
+
+/** The measure a phone's seat lays the card out by — its width and the most
+ *  height it may take — or null until the first phone frame has seated it.
+ *  Re-renders on a re-seat only (the seat is held against drift). */
+export function useSceneInspectionPhoneMeasure(
+  handles: SceneInspectionHandles,
+): PhoneCardMeasure | null {
+  return useInspectionLayoutStore(handles, readPhoneMeasure);
+}
 
 /** The frame loop chooses the side, the card renders in React: the mutable
  * channel is the store both halves share, and it notifies only on a flip. */
@@ -863,6 +888,301 @@ export function resolveStickyInspectorPlacement(
     lock.family = family;
     lock.y = family === 'beside' ? placement.y : null;
     lock.x = family === 'stacked' ? placement.x : null;
+  }
+  lock.side = placement.side;
+  return placement;
+}
+
+// ——— A phone's entity card (the plan's T15) ————————————————————————————————
+//
+// On a phone the docked family is never the answer. A card taller than the
+// band is not hung under the bar against an edge with its foot off the screen
+// (measured before this: 340 × 782 at y 104 on a 659 px page, the tether's dot
+// at x −7); it stands BESIDE its entity when a side leaves it a readable
+// measure, STACKED above or below it otherwise, and it is as tall as the room
+// on that side — its page body scrolls, never the card and never the page.
+//
+// ⭐ THE SEAT IS HELD, AND THE CARD STILL FOLLOWS. A selected peer turns with
+// its colony (damped, not stopped) and the local node stands on the orbit
+// target, the screen's centre line, where an unheld choice once strobed on
+// last-bit float noise (`INSPECTOR_SIDE_HYSTERESIS`). So the decisions — the
+// family, the side, the card's measure and its height — are taken once at an
+// anchor point and held while the entity stays within
+// `PHONE_CARD_SEAT_HOLD_PX` of it, and each is taken with that hold to spare.
+// Inside the hold the card moves with its entity at exactly the tether's
+// length, so the connector always ends on the entity, and it cannot leave the
+// stage, because the room it was given is the room less the hold. Past the
+// hold the seat is taken afresh where the entity now is: a step every 24 px
+// of travel, never a card that breathes with every frame of it.
+
+/** The drift a phone's card seat holds through: the constellation solver's own
+ *  hold (a walk keeps its verdict for this much travel of the anchor), so a
+ *  tapped Cell and a tapped peer give way to motion by one measure. */
+export const PHONE_CARD_SEAT_HOLD_PX = CONSTELLATION_UNAVAILABLE_RESOLVE_PX;
+
+/** The narrowest a card may stand beside its entity. The four dialects are
+ *  340 px columns; their phone pages are two facts to a row, and at 280 a
+ *  column still holds a 16-character value at 13 px. On a phone on its side
+ *  every anchor clears it on one side or the other (the stage is 718 px wide,
+ *  and a card on the centre line has 359 − 42 − 24 = 293); in portrait only an
+ *  entity at the stage's very edge does. */
+export const PHONE_CARD_MIN_MEASURE_PX = 280;
+
+/** The shortest a card may be made: its two edges, a 44 px head, the 45 px tag
+ *  row and one 44 px row of facts. An entity standing off the stage (under
+ *  the bar, past a side) has no room on either side, and a card of no height
+ *  is no answer. */
+export const PHONE_CARD_MIN_HEIGHT_PX = 2 + 44 + 45 + 44;
+
+export interface PhoneCardMeasure {
+  /** The card's measure in its seat: the dialect's own column, or what the
+   *  side it stands on leaves when that is less. */
+  width: number;
+  /** The most height the card may take: the room on the side it stands on
+   *  (beside: the stage's whole height), less the hold. */
+  maxHeight: number;
+}
+
+export interface PhoneCardSeat extends PhoneCardMeasure {
+  family: 'beside' | 'stacked';
+  side: SceneInspectorPlacementSide;
+  /** Where the entity stood when the seat was taken. */
+  anchorX: number;
+  anchorY: number;
+  /** The stage and the natural measure it was taken in: either changing is a
+   *  new question, not drift. */
+  box: InspectionStageBox;
+  naturalWidth: number;
+}
+
+/**
+ * Where a phone's entity card stands, decided at one anchor point. Pure.
+ *
+ * Beside when either side leaves `PHONE_CARD_MIN_MEASURE_PX` after the tether
+ * and the hold (the roomier side; a held side keeps the card under the same
+ * quarter-card hysteresis the desktop solver applies); stacked otherwise,
+ * above or below by the same rule. The measure is the dialect's column or the
+ * side's room, whichever is less; the height is the stage's (beside) or the
+ * room on the chosen side (stacked), less the hold, never under
+ * `PHONE_CARD_MIN_HEIGHT_PX`.
+ */
+export function phoneCardSeat({
+  anchorX,
+  anchorY,
+  naturalWidth,
+  box,
+  heldFamily = null,
+  heldSide = null,
+  gap = INSPECTOR_GAP_PX,
+  hold = PHONE_CARD_SEAT_HOLD_PX,
+}: {
+  anchorX: number;
+  anchorY: number;
+  naturalWidth: number;
+  box: InspectionStageBox;
+  heldFamily?: PhoneCardSeat['family'] | null;
+  heldSide?: SceneInspectorPlacementSide | null;
+  gap?: number;
+  hold?: number;
+}): PhoneCardSeat {
+  const stageWidth = box.right - box.left;
+  const stageHeight = box.bottom - box.top;
+  const measure = Math.max(0, Math.min(naturalWidth, stageWidth));
+  const roomRight = box.right - anchorX - gap - hold;
+  const roomLeft = anchorX - box.left - gap - hold;
+  const floor = Math.min(measure, PHONE_CARD_MIN_MEASURE_PX);
+  const canRight = roomRight >= floor;
+  const canLeft = roomLeft >= floor;
+  const seated = { anchorX, anchorY, box: { ...box }, naturalWidth };
+  if (canRight || canLeft) {
+    const roomier = canRight && (!canLeft || roomRight >= roomLeft) ? 'right' : 'left';
+    const side = settleInspectorSide(
+      roomier,
+      roomier === 'right' ? 'left' : 'right',
+      Math.abs(roomRight - roomLeft),
+      roomier === 'right' ? canLeft : canRight,
+      heldFamily === 'beside' ? heldSide : null,
+      measure * INSPECTOR_SIDE_HYSTERESIS,
+    );
+    const room = side === 'right' ? roomRight : roomLeft;
+    return {
+      family: 'beside',
+      side,
+      width: Math.floor(Math.min(measure, room)),
+      maxHeight: Math.max(PHONE_CARD_MIN_HEIGHT_PX, Math.floor(stageHeight)),
+      ...seated,
+    };
+  }
+  const roomAbove = anchorY - box.top - gap - hold;
+  const roomBelow = box.bottom - anchorY - gap - hold;
+  const roomier = roomBelow >= roomAbove ? 'below' : 'above';
+  const side = settleInspectorSide(
+    roomier,
+    roomier === 'below' ? 'above' : 'below',
+    Math.abs(roomBelow - roomAbove),
+    true,
+    heldFamily === 'stacked' ? heldSide : null,
+    (stageHeight / 2) * INSPECTOR_SIDE_HYSTERESIS,
+  );
+  const room = side === 'below' ? roomBelow : roomAbove;
+  return {
+    family: 'stacked',
+    side,
+    width: Math.floor(measure),
+    maxHeight: Math.max(PHONE_CARD_MIN_HEIGHT_PX, Math.floor(room)),
+    ...seated,
+  };
+}
+
+/** Does a held seat still stand for an entity at (anchorX, anchorY) in this
+ *  stage? Within the hold on both axes, the same stage, the same column. */
+export function phoneCardSeatHolds(
+  seat: PhoneCardSeat,
+  anchorX: number,
+  anchorY: number,
+  box: InspectionStageBox,
+  naturalWidth: number,
+  hold: number = PHONE_CARD_SEAT_HOLD_PX,
+): boolean {
+  return Math.abs(anchorX - seat.anchorX) <= hold
+    && Math.abs(anchorY - seat.anchorY) <= hold
+    && seat.box.left === box.left
+    && seat.box.top === box.top
+    && seat.box.right === box.right
+    && seat.box.bottom === box.bottom
+    && seat.naturalWidth === naturalWidth;
+}
+
+/**
+ * The card's offset from its entity in a held seat, for a card of the
+ * measured size. Pure.
+ *
+ * Beside: the tether's length to the side, the free axis (y) at the sticky
+ * offset or centred, clamped into the stage. Stacked: the tether's length
+ * above or below, the free axis (x) the same way. The stacked y is clamped
+ * into the stage as well, which is a no-op for a card no taller than its seat
+ * inside the hold and keeps a card whose new measure has not reached the DOM
+ * yet on the stage for the frame it takes.
+ */
+export function phoneCardPlacement({
+  seat,
+  anchorX,
+  anchorY,
+  panelWidth,
+  panelHeight,
+  box,
+  preferredX,
+  preferredY,
+  gap = INSPECTOR_GAP_PX,
+}: {
+  seat: PhoneCardSeat;
+  anchorX: number;
+  anchorY: number;
+  panelWidth: number;
+  panelHeight: number;
+  box: InspectionStageBox;
+  preferredX?: number;
+  preferredY?: number;
+  gap?: number;
+}): SceneInspectorPlacement {
+  const minY = box.top - anchorY;
+  const maxY = Math.max(minY, box.bottom - panelHeight - anchorY);
+  if (seat.family === 'beside') {
+    const besideY = typeof preferredY === 'number' ? preferredY : -panelHeight / 2;
+    return {
+      family: 'beside',
+      side: seat.side,
+      x: seat.side === 'right' ? gap : -gap - panelWidth,
+      y: Math.max(minY, Math.min(maxY, besideY)),
+    };
+  }
+  const minX = box.left - anchorX;
+  const maxX = Math.max(minX, box.right - panelWidth - anchorX);
+  const stackedX = typeof preferredX === 'number' ? preferredX : -panelWidth / 2;
+  const stackedY = seat.side === 'below' ? gap : -panelHeight - gap;
+  return {
+    family: 'stacked',
+    side: seat.side,
+    x: Math.max(minX, Math.min(maxX, stackedX)),
+    y: Math.max(minY, Math.min(maxY, stackedY)),
+  };
+}
+
+/** A card's box in its phone seat: the seat's measure and height cap, and the
+ *  card itself as the one thing that scrolls until it is paged. Hidden until
+ *  the first phone frame has seated it, so no frame shows the desktop box. */
+export function phoneSeatedCardStyle(measure: PhoneCardMeasure | null): CSSProperties {
+  if (!measure) return { visibility: 'hidden' };
+  return {
+    width: measure.width,
+    maxWidth: 'none',
+    maxHeight: measure.maxHeight,
+    overflowY: 'auto',
+    overscrollBehavior: 'contain',
+    pointerEvents: 'auto',
+  };
+}
+
+const PHONE_SEAT_BOX_SCRATCH: InspectionStageBox = { left: 0, top: 0, right: 0, bottom: 0 };
+
+/** Tell the card a new measure, only when it is one: the store notifies, and
+ *  the card re-renders at most once per re-seat. */
+function publishPhoneMeasure(handles: SceneInspectionHandles, seat: PhoneCardSeat): void {
+  const current = handles.phoneMeasure;
+  if (current && current.width === seat.width && current.maxHeight === seat.maxHeight) return;
+  handles.phoneMeasure = { width: seat.width, maxHeight: seat.maxHeight };
+  handles.layoutListeners.forEach((listener) => listener());
+}
+
+/**
+ * The phone's answer to `resolveStickyInspectorPlacement`: hold the seat while
+ * the entity stays inside the hold, take it afresh when it leaves, and place
+ * the card in it under the same per-selection sticky offsets. Mutation-only
+ * over the handles; allocates only on a re-seat.
+ */
+export function resolvePhoneInspectorPlacement(
+  handles: SceneInspectionHandles,
+  anchorX: number,
+  anchorY: number,
+  stage: InspectionStage,
+): SceneInspectorPlacement {
+  const box = PHONE_SEAT_BOX_SCRATCH;
+  box.left = stage.edge;
+  box.top = stage.safeTop;
+  box.right = stage.width - stage.edge;
+  box.bottom = stage.height - stage.edge;
+  // The dialect's own column, not the measured box: on a phone the measured
+  // box IS the last seat's measure, and a seat decided from it would only
+  // ever shrink.
+  const naturalWidth = handles.defaultSize.width;
+  let seat = handles.phoneSeat;
+  if (!seat || !phoneCardSeatHolds(seat, anchorX, anchorY, box, naturalWidth)) {
+    seat = phoneCardSeat({
+      anchorX,
+      anchorY,
+      naturalWidth,
+      box,
+      heldFamily: seat?.family ?? null,
+      heldSide: seat?.side ?? null,
+    });
+    handles.phoneSeat = seat;
+    publishPhoneMeasure(handles, seat);
+  }
+  const lock = handles.placementLock;
+  const placement = phoneCardPlacement({
+    seat,
+    anchorX,
+    anchorY,
+    panelWidth: handles.measured.width,
+    panelHeight: handles.measured.height,
+    box,
+    preferredX: lock.family === 'stacked' ? lock.x ?? undefined : undefined,
+    preferredY: lock.family === 'beside' ? lock.y ?? undefined : undefined,
+  });
+  if (lock.family !== placement.family) {
+    lock.family = placement.family;
+    lock.y = placement.family === 'beside' ? placement.y : null;
+    lock.x = placement.family === 'stacked' ? placement.x : null;
   }
   lock.side = placement.side;
   return placement;
@@ -1421,16 +1741,21 @@ export function SceneInspectionAnchor({
       size.height,
       stageReading.current,
     );
-    const placement = resolveStickyInspectorPlacement(
-      handles,
-      anchorX,
-      anchorY,
-      stage.width,
-      stage.height,
-      obstacles,
-      stage.safeTop,
-      stage.edge,
-    );
+    // A phone seats its card by its own rule (never docked; beside or stacked
+    // in a held seat, as tall as the room). Every page that wears rails takes
+    // the solver it always had, with the arguments it always had.
+    const placement = stageReading.current.layoutClass === 'phone'
+      ? resolvePhoneInspectorPlacement(handles, anchorX, anchorY, stage)
+      : resolveStickyInspectorPlacement(
+        handles,
+        anchorX,
+        anchorY,
+        stage.width,
+        stage.height,
+        obstacles,
+        stage.safeTop,
+        stage.edge,
+      );
     setInspectionLayout(handles, placement);
     // Ahead of the write gate on purpose: the dialect's own screen-space
     // channels are mutation-only and must see every frame the entity is on
