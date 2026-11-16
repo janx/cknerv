@@ -86,6 +86,7 @@ import PanelSheet, { SheetZoom, type PhoneSheetDescription } from './PanelSheet'
 import { MODULE_TABS_HEIGHT_PX } from './ModuleTabs';
 import {
   isPhoneMenuInstrumentId,
+  PHONE_SHEET_COMMON_MEASURE_PX,
   PHONE_SHEET_SIDE_WIDTH_PX,
   type PhoneSheetBox,
   type PhoneSheetId,
@@ -255,6 +256,16 @@ const CHAIN_PANEL_DENSE_STYLE: CSSProperties = { ...PANEL_FLOW, width: `min(${CH
 // visible or CKB·01 is temporarily hidden from the panel menu.
 const PULSE_PANEL_STYLE: CSSProperties = { ...PANEL_FLOW, width: `min(${CHAIN_PANEL_WIDTH_PX}px, ${viewportMinusSafeArea('width', 58)})` };
 const PULSE_PANEL_DENSE_STYLE: CSSProperties = { ...PANEL_FLOW, width: `min(${CHAIN_PANEL_DENSE_WIDTH_PX}px, ${viewportMinusSafeArea('width', 58)})` };
+// ——— A phone's sheet lays every panel out at one measure at least (O-12) ———
+// The collapsed-rail style each panel already wears, plus `min-width` at the
+// common measure (CKB·01's): CSS takes the larger of the two, which is
+// `phoneSheetPanelMeasure` — so PEER·02, CELL·03 and GL·08 fill CKB·01's
+// measure and read at its scale, and STAGE·07 keeps its own wider one. Their
+// own `width` is untouched: they are still the panels a collapsed rail draws.
+const SHEET_MEASURE: CSSProperties = { minWidth: PHONE_SHEET_COMMON_MEASURE_PX };
+const SHEET_CHAIN_PANEL_STYLE: CSSProperties = { ...CHAIN_PANEL_DENSE_STYLE, ...SHEET_MEASURE };
+const SHEET_PULSE_PANEL_STYLE: CSSProperties = { ...PULSE_PANEL_DENSE_STYLE, ...SHEET_MEASURE };
+const SHEET_PANEL_FLOW: CSSProperties = { ...PANEL_FLOW, ...SHEET_MEASURE };
 
 /** What a `HudPanel` adds around its declared measure: `13px 15px` of padding
  *  on a box that is not `border-box`, so 30 px of width. Restated here rather
@@ -1185,7 +1196,7 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
                 compactActivity={shortViewport}
                 folded
                 reorgLive={reorgAlertStanding(alert)}
-                style={CHAIN_PANEL_DENSE_STYLE}
+                style={SHEET_CHAIN_PANEL_STYLE}
               />
             </div>
           </SheetZoom>
@@ -1194,7 +1205,7 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
         return (
           <SheetZoom available={width}>
             <div data-hud-panel="peers">
-              <NetworkPanel summary={summary} consensus={consensus} syncRatio={syncRatio} enrichmentSource={enrichmentSource} networkAtlas={networkAtlas} producers={producerView} dense style={PANEL_FLOW} />
+              <NetworkPanel summary={summary} consensus={consensus} syncRatio={syncRatio} enrichmentSource={enrichmentSource} networkAtlas={networkAtlas} producers={producerView} dense style={SHEET_PANEL_FLOW} />
             </div>
           </SheetZoom>
         );
@@ -1202,7 +1213,7 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
         return (
           <SheetZoom available={width}>
             <div data-hud-panel="cells">
-              <CellsPanel stats={cellsStats} churn={churn} reducedMotion={reduced} dense style={PANEL_FLOW} />
+              <CellsPanel stats={cellsStats} churn={churn} reducedMotion={reduced} dense style={SHEET_PANEL_FLOW} />
             </div>
           </SheetZoom>
         );
@@ -1219,7 +1230,7 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
                 avgMs={avgMs}
                 condition={condition}
                 reducedMotion={reduced}
-                style={PULSE_PANEL_DENSE_STYLE}
+                style={SHEET_PULSE_PANEL_STYLE}
               />
             </div>
           </SheetZoom>
@@ -1228,7 +1239,7 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
         return daoPanelAvailable ? (
           <SheetZoom available={width}>
             <div data-hud-panel="dao">
-              <DaoStatePanel source={enrichmentSource} record={daoState} style={PULSE_PANEL_DENSE_STYLE} />
+              <DaoStatePanel source={enrichmentSource} record={daoState} style={SHEET_PULSE_PANEL_STYLE} />
             </div>
           </SheetZoom>
         ) : null;
@@ -1242,7 +1253,7 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
                 scriptRegistry={scriptRegistry}
                 model={cellPopulation}
                 colonyCount={colonyCount}
-                style={PANEL_FLOW}
+                style={SHEET_PANEL_FLOW}
               />
             </div>
           </SheetZoom>
@@ -1251,7 +1262,7 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
         return (
           <SheetZoom available={width}>
             <div data-hud-panel="render">
-              <RenderStatsPanel style={PANEL_FLOW} />
+              <RenderStatsPanel style={SHEET_PANEL_FLOW} />
             </div>
           </SheetZoom>
         );

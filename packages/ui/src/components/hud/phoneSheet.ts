@@ -71,6 +71,44 @@ export function panelSheetZoom(availableWidth: number, panelWidth: number): numb
   return Math.round((availableWidth / panelWidth) * 1000) / 1000;
 }
 
+/**
+ * ⭐ EVERY SHEET READS AT ONE SCALE (O-12). The sheet lays a panel out at the
+ * wider of its own measure and the COMMON measure — the collapsed left rail's
+ * panel, CKB·01 at its folded 268 px — and enlarges it by the room over that.
+ * So PEER·02 and CELL·03 (a dense 210) and GL·08 (no stated width: its
+ * content's, ~166) are laid out at 268 and read at CKB·01's scale, where each
+ * once had its own (×1.571, ×1.923 beside CKB·01's ×1.265: three type sizes for
+ * one slot); STAGE·07 (302) is wider than the common measure and keeps
+ * fit-to-width.
+ *
+ * Restated from `BlockchainReadout`'s `CHAIN_PANEL_DENSE_WIDTH_PX` rather than
+ * imported (this module stays free of the panels it measures); a test fails if
+ * the two ever disagree. It is a CONTENT measure: `HudPanel` adds its frame
+ * around it (`PHONE_SHEET_PANEL_FRAME_PX`).
+ */
+export const PHONE_SHEET_COMMON_MEASURE_PX = 268;
+
+/** What `HudPanel` adds around its declared measure (`13px 15px` of padding on
+ *  a content box): the width a sheet divides by is the panel's outer width. */
+export const PHONE_SHEET_PANEL_FRAME_PX = 30;
+
+/**
+ * The content measure a sheet lays a panel out at: its own, or the common one
+ * when its own is narrower. `null` is a panel that states no width (GL·08): it
+ * is laid out at the common measure, and only content wider than that could
+ * widen it. In the page this is `min-width: common` on top of the panel's own
+ * `width` — CSS takes the larger — so the arithmetic here is the layout's.
+ */
+export function phoneSheetPanelMeasure(own: number | null): number {
+  return own === null ? PHONE_SHEET_COMMON_MEASURE_PX : Math.max(own, PHONE_SHEET_COMMON_MEASURE_PX);
+}
+
+/** The enlargement a sheet with `room` px gives a panel of that own measure:
+ *  the room over the outer width it is laid out at. */
+export function phoneSheetPanelZoom(room: number, own: number | null): number {
+  return panelSheetZoom(room, phoneSheetPanelMeasure(own) + PHONE_SHEET_PANEL_FRAME_PX);
+}
+
 /** The room a sheet leaves the thing it holds: its own width less a gutter on
  *  each side. */
 export function phoneSheetContentWidth(sheetWidth: number): number {

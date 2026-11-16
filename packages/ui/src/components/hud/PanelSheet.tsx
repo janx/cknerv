@@ -17,9 +17,11 @@ import { CloseButton } from './primitives';
 
 /**
  * A PANEL, ENLARGED TO FILL ITS SHEET (the plan's D-6). The panel lays itself
- * out exactly as a collapsed rail lays it out — the host measures it at its
- * own width (`max-content`) — and CSS `zoom` carries it to the room the sheet
- * has: one line per sheet, and the panel never learns it is on a phone.
+ * out as a collapsed rail lays it out, at no less than the common measure the
+ * host hands it as a `min-width` (O-12, `phoneSheetPanelMeasure`) — the host
+ * measures it at that width (`max-content`) — and CSS `zoom` carries it to the
+ * room the sheet has: one line per sheet, one scale for every panel narrower
+ * than the common measure, and the panel never learns it is on a phone.
  *
  * ⚠️ `offsetWidth`, never the client rect: under `zoom` the client rect is the
  * ENLARGED box (Chromium 157, measured), and a measure taken off it would feed

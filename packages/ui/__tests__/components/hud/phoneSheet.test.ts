@@ -3,10 +3,14 @@ import {
   isPhoneMenuInstrumentId,
   panelSheetZoom,
   PHONE_MENU_INSTRUMENT_IDS,
+  PHONE_SHEET_COMMON_MEASURE_PX,
   PHONE_SHEET_GUTTER_PX,
+  PHONE_SHEET_PANEL_FRAME_PX,
   PHONE_SHEET_SIDE_WIDTH_PX,
   phoneSheetBoxInStage,
   phoneSheetContentWidth,
+  phoneSheetPanelMeasure,
+  phoneSheetPanelZoom,
 } from '../../../src/components/hud/phoneSheet';
 import { CHAIN_PANEL_DENSE_WIDTH_PX } from '../../../src/components/hud/BlockchainReadout';
 
@@ -40,6 +44,65 @@ describe('panelSheetZoom — a collapsed panel enlarged to its sheet (D-6)', () 
 
   it('keeps three decimals, so two measurements of one box are one style', () => {
     expect(panelSheetZoom(377, 298)).toBe(panelSheetZoom(377.0000001, 298));
+  });
+});
+
+describe('every sheet reads at one scale (O-12)', () => {
+  // The panels' own content measures, as the collapsed rails state them:
+  // CKB·01, ECG·04 and DAO·05 the chain's dense 268; PEER·02 and CELL·03 the
+  // mesh rail's dense 210; STAGE·07 its 302; GL·08 none (its content's).
+  const PANELS: readonly [string, number | null][] = [
+    ['CKB·01', CHAIN_PANEL_DENSE_WIDTH_PX],
+    ['PEER·02', 210],
+    ['CELL·03', 210],
+    ['ECG·04', CHAIN_PANEL_DENSE_WIDTH_PX],
+    ['DAO·05', CHAIN_PANEL_DENSE_WIDTH_PX],
+    ['STAGE·07', 302],
+    ['GL·08', null],
+  ];
+  // The room each dock leaves (measured live, C's T8 entry): under a 393 px
+  // stage 377, under a 360 px one 344, beside the stage 343 (the side sheet's
+  // 1 px rule takes a pixel off its 344).
+  const DOCKS: readonly [string, number][] = [
+    ['under a 393 px stage', 377],
+    ['under a 360 px stage', 344],
+    ['beside the stage', 343],
+  ];
+  // [dock, panel] → [measure laid out at, zoom]
+  const EXPECTED: Record<string, Record<string, [number, number]>> = {
+    'under a 393 px stage': {
+      'CKB·01': [268, 1.265], 'PEER·02': [268, 1.265], 'CELL·03': [268, 1.265],
+      'ECG·04': [268, 1.265], 'DAO·05': [268, 1.265], 'STAGE·07': [302, 1.136], 'GL·08': [268, 1.265],
+    },
+    'under a 360 px stage': {
+      'CKB·01': [268, 1.154], 'PEER·02': [268, 1.154], 'CELL·03': [268, 1.154],
+      'ECG·04': [268, 1.154], 'DAO·05': [268, 1.154], 'STAGE·07': [302, 1.036], 'GL·08': [268, 1.154],
+    },
+    'beside the stage': {
+      'CKB·01': [268, 1.151], 'PEER·02': [268, 1.151], 'CELL·03': [268, 1.151],
+      'ECG·04': [268, 1.151], 'DAO·05': [268, 1.151], 'STAGE·07': [302, 1.033], 'GL·08': [268, 1.151],
+    },
+  };
+  const rows = DOCKS.flatMap(([dock, room]) => PANELS.map(([panel, own]) => [dock, room, panel, own] as const));
+  it.each(rows)('%s (%i px of room): %s', (dock, room, panel, own) => {
+    const [measure, zoom] = EXPECTED[dock][panel];
+    expect(phoneSheetPanelMeasure(own)).toBe(measure);
+    expect(phoneSheetPanelZoom(room, own)).toBe(zoom);
+  });
+
+  it('is CKB·01\'s collapsed measure, the panel every other is read beside', () => {
+    expect(PHONE_SHEET_COMMON_MEASURE_PX).toBe(CHAIN_PANEL_DENSE_WIDTH_PX);
+    expect(PHONE_SHEET_PANEL_FRAME_PX).toBe(FRAME);
+  });
+
+  it('gives every panel no wider than the common measure the same scale in a sheet, and a wider one less', () => {
+    for (const [, room] of DOCKS) {
+      const common = phoneSheetPanelZoom(room, CHAIN_PANEL_DENSE_WIDTH_PX);
+      const zooms = PANELS.filter(([, own]) => own === null || own <= PHONE_SHEET_COMMON_MEASURE_PX)
+        .map(([, own]) => phoneSheetPanelZoom(room, own));
+      expect(new Set(zooms)).toEqual(new Set([common]));
+      expect(phoneSheetPanelZoom(room, 302)).toBeLessThan(common);
+    }
   });
 });
 

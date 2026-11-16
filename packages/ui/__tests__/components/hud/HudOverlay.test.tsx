@@ -2372,6 +2372,31 @@ describe('HudOverlay — the phone\'s one sheet (T8)', () => {
     expect(measure('dao')).toBe(268);
   });
 
+  it('lays every panel out at CKB·01\'s measure at least, so every sheet reads at one scale (O-12)', () => {
+    phonePage(393, 659);
+    const { container } = render(hud());
+    const open = (id: string) => {
+      if (id === 'stage' || id === 'render') {
+        fireEvent.click(container.querySelector('[data-phone-menu-toggle]') as HTMLElement);
+        fireEvent.click(container.querySelector(`[data-phone-menu-open="${id}"]`) as HTMLElement);
+      } else {
+        fireEvent.click(tab(container, id));
+      }
+      const frame = container.querySelector(`[data-phone-sheet] [data-hud-panel="${id}"] [data-hud-occlusion="true"]`) as HTMLElement;
+      return { minWidth: frame.style.minWidth, width: frame.style.width };
+    };
+    // jsdom lays nothing out, so the rule is read where the page reads it: a
+    // `min-width` at the common measure on top of the panel's own `width`.
+    // The browser takes the larger — PEER·02 / CELL·03 / GL·08 fill 268,
+    // STAGE·07 keeps its 302 (measured live: ledger, T8b).
+    for (const id of ['chain', 'peers', 'cells', 'pulse', 'dao', 'stage', 'render']) {
+      expect(open(id).minWidth, id).toBe('268px');
+    }
+    expect(open('peers').width).toBe('210px');
+    expect(open('stage').width).toBe('302px');
+    expect(open('render').width).toBe('');
+  });
+
   it('is an occluder the inspection reads, like a rail', () => {
     phonePage(393, 659);
     HTMLElement.prototype.getBoundingClientRect = function () {
