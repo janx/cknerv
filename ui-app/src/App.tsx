@@ -847,6 +847,11 @@ export default function App({
       : NO_STAGE_VIEW_OFFSET),
     [phoneSheetBox, cameraFrame],
   );
+  // …and the selection's slide (T12): the branch taken when no sheet is open.
+  // Its target follows the Cell every frame — the colony turns under a reading
+  // — so it is a channel the Cell's anchor writes and `CameraFraming` reads
+  // once a frame, never state; the sheet's branch stays first.
+  const stageOffsetFollow = phoneSheetBox ? null : cellInspectionHandles.slide;
   const phoneSheetRef = useRef<PhoneSheetId | null>(null);
   phoneSheetRef.current = phoneSheet;
   const selectionRef = useRef({ cell: selectedCellId, net: selectedNetId });
@@ -2744,6 +2749,7 @@ export default function App({
             automationActiveRef={cameraAutomationActiveRef}
             manualRevision={orbitInteractionRevision}
             viewOffset={stageOffset}
+            follow={stageOffsetFollow}
             reducedMotion={reducedMotion}
           />
           {/* Last in the Canvas on purpose: its frame verdict has to follow

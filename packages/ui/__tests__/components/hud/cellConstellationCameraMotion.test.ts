@@ -161,3 +161,51 @@ describe('selected Cell camera-motion gate', () => {
     )).toBe(false);
   });
 });
+
+/** A phone slides its stage by the projection's view offset (T9, T12) — a
+ *  window the full view's size, so a pure shift. */
+function slideTo(camera: THREE.PerspectiveCamera, x: number, y: number): void {
+  if (x === 0 && y === 0) camera.clearViewOffset();
+  else camera.setViewOffset(1920, VIEWPORT_H, x, y, 1920, VIEWPORT_H);
+}
+
+describe('a slid stage is drift, not a jump (T12)', () => {
+  it('follows a Cell the colony is turning with the leaders up: a fraction of a pixel a frame is drift', () => {
+    const camera = cameraAtRest();
+    const anchor = new THREE.Vector3();
+    const state = createCellConstellationCameraMotion();
+    slideTo(camera, 0, 120);
+    settleCellConstellationCameraMotion(state, camera, anchor, VIEWPORT_H, 0);
+    let atMs = 0;
+    for (let frame = 1; frame <= 240; frame += 1) {
+      // The selection's slide keeping a turning Cell on its seat.
+      slideTo(camera, frame * 0.04, 120 - frame * 0.075);
+      atMs += FRAME_MS;
+      expect(settleCellConstellationCameraMotion(state, camera, anchor, VIEWPORT_H, atMs)).toBe(false);
+    }
+  });
+
+  it('opens the motion window for the slide\'s own ease, measured in the pixels it moved the picture', () => {
+    const camera = cameraAtRest();
+    const anchor = new THREE.Vector3();
+    const state = createCellConstellationCameraMotion();
+    settleCellConstellationCameraMotion(state, camera, anchor, VIEWPORT_H, 0);
+    // Just under the motion threshold vertically: drift.
+    slideTo(camera, 0, CONSTELLATION_CAMERA_MOTION_PX - 0.5);
+    expect(settleCellConstellationCameraMotion(state, camera, anchor, VIEWPORT_H, FRAME_MS)).toBe(false);
+    // A frame of a real slide, sideways: motion, as an orbit is.
+    slideTo(camera, CONSTELLATION_CAMERA_MOTION_PX + 1, CONSTELLATION_CAMERA_MOTION_PX - 0.5);
+    expect(settleCellConstellationCameraMotion(state, camera, anchor, VIEWPORT_H, 2 * FRAME_MS)).toBe(true);
+  });
+
+  it('still calls a projection that changed in anything but the shift a jump', () => {
+    const camera = cameraAtRest();
+    const anchor = new THREE.Vector3();
+    const state = createCellConstellationCameraMotion();
+    slideTo(camera, 10, 10);
+    settleCellConstellationCameraMotion(state, camera, anchor, VIEWPORT_H, 0);
+    camera.aspect = 4 / 3;
+    camera.updateProjectionMatrix();
+    expect(settleCellConstellationCameraMotion(state, camera, anchor, VIEWPORT_H, FRAME_MS)).toBe(true);
+  });
+});

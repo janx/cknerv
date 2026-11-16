@@ -41,7 +41,11 @@ import {
   type CellConstellationCameraMotion,
 } from './hud/cellConstellationCameraMotion';
 import {
+  CONSTELLATION_UNAVAILABLE_RESOLVE_PX,
+  constellationChip,
+  constellationPlacement,
   resetConstellationLock,
+  type ConstellationPanel,
   type ConstellationSlot,
 } from '../derives/cellConstellation.derive';
 import {
@@ -50,7 +54,27 @@ import {
   useSceneInspectionDismiss,
   writeInspectionStage,
   type InspectionStage,
+  type InspectionStageReading,
 } from './sceneInspection';
+import type { PhoneDock } from './hud/hudLayoutClass';
+import {
+  CONSTELLATION_MIN_WIDTH_PX,
+} from './hud/cellConstellationFrame';
+import {
+  PHONE_CHIP_HEIGHT_PX,
+  PHONE_SLIDE_ARRIVED_PX,
+  PHONE_SPECIMEN_HEAD_PX,
+  choosePhoneSeatBand,
+  createStageSlide,
+  phoneConstellationMeasures,
+  phoneReadingPlateHeight,
+  phoneSeatBands,
+  phoneSeatOffset,
+  type PhoneConstellationMeasures,
+  type PhonePlate,
+  type PhoneSeatBand,
+  type StageSlide,
+} from './hud/phoneConstellation';
 import {
   dimHudPanelsUnder,
   hudOcclusionVersion,
@@ -65,6 +89,10 @@ export type CellInspectionHandles = CellConstellationHandles & {
   /** Kept on App's reused channel so a Cell switch during damping does not
    * reset camera history and flash the new selection's leaders for one frame. */
   cameraMotion: CellConstellationCameraMotion;
+  /** Where a phone's stage has to slide for this Cell's two instruments to
+   *  stand around it (D-8, T12): written by the anchor every frame it projects
+   *  the Cell, read by `CameraFraming`, which alone eases and applies it. */
+  slide: StageSlide;
 };
 
 export { useSceneInspectionDismiss as useCellInspectionDismiss } from './sceneInspection';
@@ -81,7 +109,237 @@ export function createCellInspectionHandles(): CellInspectionHandles {
   return {
     ...createCellConstellationHandles(),
     cameraMotion: createCellConstellationCameraMotion(),
+    slide: createStageSlide(),
   };
+}
+
+/** The braid and the reading plate on a phone, or null on every page that
+ *  wears rails — from the ruler's box and the dock, never from the DOM the
+ *  plates are about to be measured into. */
+const NO_HUD_OBSTACLES: readonly HudOcclusionRect[] = [];
+
+export function phoneMeasuresOf(
+  reading: InspectionStageReading,
+): PhoneConstellationMeasures | null {
+  if (reading.layoutClass !== 'phone' || !reading.layer) return null;
+  return phoneConstellationMeasures(reading.layer, reading.dock);
+}
+
+const sameMeasures = (
+  a: PhoneConstellationMeasures | null,
+  b: PhoneConstellationMeasures | null,
+): boolean => a === b || (a !== null && b !== null
+  && a.specimenWidth === b.specimenWidth && a.readingWidth === b.readingWidth);
+
+/** What the seat bands were last built from, so a frame whose stage, plates
+ *  and chip are unchanged builds nothing (the frame loop may not allocate). */
+export interface PhoneSeatMemo {
+  stageWidth: number; stageHeight: number; safeTop: number; edge: number;
+  dock: PhoneDock | '';
+  braidWidth: number; braidHeight: number;
+  readingWidth: number; readingHeight: number;
+  chipWidth: number; chipHeight: number;
+  bands: PhoneSeatBand[];
+  /**
+   * Where this selection is in its one decision.
+   *
+   *  - `asking`: the plates are not measured yet, so nothing has been asked.
+   *  - `standing`: the solver seats both instruments, at the heights they
+   *    asked, where the Cell stands — nothing slides, and the Cell drifts with
+   *    the colony as it does on a desktop.
+   *  - `sliding`: it does not (no seat, or only a squeezed one), so the stage
+   *    slides the Cell to the nearest seat and holds it there for the rest of
+   *    the selection.
+   *
+   * The solver is the judge of which: this never decides a seat.
+   */
+  mode: 'asking' | 'standing' | 'sliding';
+  /** The arrangement a sliding selection took, held while it is on offer. */
+  arrangement: PhoneSeatBand['arrangement'] | null;
+  /** Whether the slide was still on its way last frame: its arrival is when
+   *  the walk is asked again, at the seat. */
+  inFlight: boolean;
+  /** The next arrival composes afresh: the selection has just begun to slide,
+   *  and whatever the walk seated where the Cell was tapped (a squeezed
+   *  plate) is not to be carried to the seat. */
+  recompose: boolean;
+}
+
+export function createPhoneSeatMemo(): PhoneSeatMemo {
+  return {
+    stageWidth: -1, stageHeight: -1, safeTop: -1, edge: -1, dock: '',
+    braidWidth: -1, braidHeight: -1, readingWidth: -1, readingHeight: -1,
+    chipWidth: -1, chipHeight: -1, bands: [], mode: 'asking', arrangement: null,
+    inFlight: false, recompose: false,
+  };
+}
+
+/**
+ * Would the solver seat every open plate, at the height it asked, with the
+ * Cell at `(x, y)`? Asked of the solver itself — the walk's own question
+ * (`constellationPlacement`: the same panels, chip claim, rails and stage the
+ * frame writer hands it, geometry only) — once, when a selection is first
+ * measured, and before the walk has painted anything a slide would then
+ * move.
+ */
+function phoneSeatsHere(
+  handles: CellInspectionHandles,
+  stage: InspectionStage,
+  obstacles: readonly HudOcclusionRect[],
+  x: number,
+  y: number,
+  braid: PhonePlate | null,
+  reading: PhonePlate | null,
+): boolean {
+  const panels: ConstellationPanel[] = [];
+  if (reading) {
+    const leader = handles.leaders.analysis;
+    panels.push({ slot: 'analysis', ...reading, labelWidth: leader.labelWidth, labelHeight: leader.labelHeight });
+  }
+  if (braid) {
+    const leader = handles.leaders.specimen;
+    panels.push({ slot: 'specimen', ...braid, labelWidth: leader.labelWidth, labelHeight: leader.labelHeight });
+  }
+  const chip = constellationChip({
+    anchorX: x, anchorY: y, stageWidth: stage.width, stageHeight: stage.height, edge: stage.edge,
+    chipWidth: handles.chipWidth, chipHeight: handles.chipHeight,
+  }, []);
+  const placements = constellationPlacement({
+    anchorX: x, anchorY: y, stageWidth: stage.width, stageHeight: stage.height,
+    panels, obstacles, safeTop: stage.safeTop, edge: stage.edge,
+    reserved: [{ left: chip.left, top: chip.top, right: chip.right, bottom: chip.bottom }],
+  });
+  return placements.length === panels.length && placements.every((plate) => !plate.capped);
+}
+
+/**
+ * A phone's half of one frame (the plan's T12): the reading plate's height,
+ * and — when the solver has no full-height seat for both instruments where the
+ * Cell stands — the seat the Cell needs and the slide that carries it there.
+ * A Cell that already seats where it was tapped is not moved at all (O-15: the
+ * least slide that seats both, and none is least).
+ *
+ * Returns true while a slide is still on its way, which the frame treats as
+ * the camera moving: the walk is not asked anything until the Cell stands
+ * where its answer can be yes. On the frame the slide arrives the walk is
+ * asked afresh — a stage that had no room is otherwise not asked again until
+ * the Cell has travelled 24 px (`CONSTELLATION_UNAVAILABLE_RESOLVE_PX`), and
+ * a Cell the slide has just put down never does.
+ *
+ * Nothing here seats a plate. The heights and widths it settles are the ones
+ * the walk is then handed, and `hardValid` stays the only judge of what stands.
+ */
+export function seatPhoneConstellation(
+  handles: CellInspectionHandles,
+  stage: InspectionStage,
+  dock: PhoneDock,
+  anchorX: number,
+  anchorY: number,
+  camera: THREE.Camera,
+  memo: PhoneSeatMemo,
+  obstacles: readonly HudOcclusionRect[] = NO_HUD_OBSTACLES,
+): boolean {
+  const slide = handles.slide;
+  const braid = handles.panels.specimen;
+  const reading = handles.panels.analysis;
+  const braidOn = braid.present && braid.height > 0;
+  const chipHeight = handles.chipHeight > 0 ? handles.chipHeight : PHONE_CHIP_HEIGHT_PX;
+  if (reading.present) {
+    const height = phoneReadingPlateHeight(
+      stage,
+      dock,
+      braidOn ? braid.height : braid.width + PHONE_SPECIMEN_HEAD_PX,
+      chipHeight,
+    );
+    if (Math.abs(reading.height - height) >= 0.5) {
+      reading.height = height;
+      invalidateConstellationFrame(handles);
+    }
+  }
+  const readingOn = reading.present && reading.height > 0;
+  if (!(handles.chipWidth > 0 && handles.chipHeight > 0) || (!braidOn && !readingOn)) {
+    slide.active = false;
+    return false;
+  }
+  // The widths the walk will take them at (`collectPanels`).
+  const room = Math.max(CONSTELLATION_MIN_WIDTH_PX, stage.width - stage.edge * 2);
+  const braidWidth = braidOn ? Math.min(braid.width, room) : 0;
+  const braidHeight = braidOn ? braid.height : 0;
+  const readingWidth = readingOn ? Math.min(reading.width, room) : 0;
+  const readingHeight = readingOn ? reading.height : 0;
+  if (memo.stageWidth !== stage.width || memo.stageHeight !== stage.height
+    || memo.safeTop !== stage.safeTop || memo.edge !== stage.edge || memo.dock !== dock
+    || memo.braidWidth !== braidWidth || memo.braidHeight !== braidHeight
+    || memo.readingWidth !== readingWidth || memo.readingHeight !== readingHeight
+    || memo.chipWidth !== handles.chipWidth || memo.chipHeight !== handles.chipHeight) {
+    memo.stageWidth = stage.width; memo.stageHeight = stage.height;
+    memo.safeTop = stage.safeTop; memo.edge = stage.edge; memo.dock = dock;
+    memo.braidWidth = braidWidth; memo.braidHeight = braidHeight;
+    memo.readingWidth = readingWidth; memo.readingHeight = readingHeight;
+    memo.chipWidth = handles.chipWidth; memo.chipHeight = handles.chipHeight;
+    memo.bands = phoneSeatBands(
+      stage,
+      dock,
+      braidOn ? { width: braidWidth, height: braidHeight } : null,
+      readingOn ? { width: readingWidth, height: readingHeight } : null,
+      { width: handles.chipWidth, height: handles.chipHeight },
+    );
+  }
+  // Where the Cell would stand with no slide: the projection carries the
+  // offset now on the camera, so the projected point plus that offset.
+  const view = (camera as THREE.PerspectiveCamera).view;
+  const offsetX = view?.enabled ? view.offsetX : 0;
+  const offsetY = view?.enabled ? view.offsetY : 0;
+  const unslidX = anchorX + offsetX;
+  const unslidY = anchorY + offsetY;
+  const wasSliding = memo.mode === 'sliding';
+  if (memo.mode === 'asking') {
+    // The one question, asked before the walk paints anything: does the Cell
+    // already have both instruments' seats, at full height, where it stands?
+    memo.mode = phoneSeatsHere(
+      handles, stage, obstacles, unslidX, unslidY,
+      braidOn ? { width: braidWidth, height: braidHeight } : null,
+      readingOn ? { width: readingWidth, height: readingHeight } : null,
+    ) ? 'standing' : 'sliding';
+  } else if (memo.mode === 'standing' && handles.layoutKey !== '' && handles.lastLayout
+    && handles.lastLayout.status !== 'normal'
+    && Math.hypot(handles.appliedAnchorX - anchorX, handles.appliedAnchorY - anchorY)
+      < CONSTELLATION_UNAVAILABLE_RESOLVE_PX) {
+    // A standing Cell the colony (or the reader) has since carried out of its
+    // seats: the walk now finds no full-height room for it here.
+    memo.mode = 'sliding';
+  }
+  if (memo.mode === 'standing') {
+    slide.active = false;
+    return false;
+  }
+  if (!wasSliding) {
+    // Just began to slide: whatever stands where the Cell was is not carried
+    // to the seat, and the arrival asks afresh even for a slide too short to
+    // be in flight at all.
+    memo.recompose = true;
+    memo.inFlight = true;
+  }
+  const band = choosePhoneSeatBand(unslidX, unslidY, memo.bands, memo.arrangement);
+  if (!band) {
+    slide.active = false;
+    return false;
+  }
+  memo.arrangement = band.arrangement;
+  phoneSeatOffset(unslidX, unslidY, band, slide);
+  slide.active = true;
+  const inFlight = Math.abs(slide.x - offsetX) > PHONE_SLIDE_ARRIVED_PX
+    || Math.abs(slide.y - offsetY) > PHONE_SLIDE_ARRIVED_PX;
+  // Arrived: ask the walk again, here — whatever it last said about the
+  // place the Cell was tapped is not an answer about the seat — and, the
+  // first time, compose afresh rather than carry a squeezed seat over.
+  if (memo.inFlight && !inFlight) {
+    if (memo.recompose) resetConstellationLock(handles.lock);
+    memo.recompose = false;
+    invalidateConstellationFrame(handles);
+  }
+  memo.inFlight = inFlight;
+  return inFlight;
 }
 
 /** The stage is black and the tether is two pixels of line drawn on it, which
@@ -151,10 +409,16 @@ export function CellInspectionAnchor({
   const projected = useRef(new THREE.Vector3());
   const stageReading = useInspectionStage();
   const stageScratch = useRef<InspectionStage>({ width: 0, height: 0, safeTop: 0, edge: 0 });
+  // One per selection: the anchor is keyed by the Cell, so a new Cell starts
+  // with no arrangement held.
+  const phoneSeat = useRef<PhoneSeatMemo | null>(null);
+  if (phoneSeat.current === null) phoneSeat.current = createPhoneSeatMemo();
   const obstacles = useHudOcclusionRects();
 
   // The braid inset must not draw into a hidden or unmounted panel.
   useEffect(() => () => clearCellPortraitCardOrigin(), []);
+  // …and a stage slid for this Cell goes home when the Cell is let go.
+  useEffect(() => () => { handles.slide.active = false; }, [handles]);
   useEffect(() => {
     resetConstellationLock(handles.lock);
     resetConstellationSeats(handles);
@@ -176,14 +440,19 @@ export function CellInspectionAnchor({
     anchorWorld.current.setFromMatrixPosition(anchor.matrixWorld);
     projected.current.copy(anchorWorld.current).project(camera);
     // A constellation on its way out is not repositioned and not re-shown: its
-    // opacity belongs to the exit for as long as the exit lasts.
-    if (handles.leaving) return;
+    // opacity belongs to the exit for as long as the exit lasts — and the
+    // stage it slid goes home while it fades (D-8).
+    if (handles.leaving) {
+      handles.slide.active = false;
+      return;
+    }
     const visible = projected.current.z >= -1
       && projected.current.z <= 1
       && Math.abs(projected.current.x) <= 1.08
       && Math.abs(projected.current.y) <= 1.08;
     setConstellationVisible(handles, visible);
     if (!visible) {
+      handles.slide.active = false;
       invalidateConstellationFrame(handles);
       clearCellPortraitCardOrigin();
       return;
@@ -199,6 +468,16 @@ export function CellInspectionAnchor({
     const stage = writeInspectionStage(
       stageScratch.current, size.width, size.height, stageReading.current,
     );
+    // A phone seats two instruments, and slides the stage until the Cell
+    // stands where both can (T12). Until the slide arrives the walk is held
+    // exactly as it is for a moving camera.
+    let sliding = false;
+    if (stageReading.current.layoutClass === 'phone') {
+      sliding = seatPhoneConstellation(
+        handles, stage, stageReading.current.dock, anchorX, anchorY, camera,
+        phoneSeat.current as PhoneSeatMemo, obstacles,
+      );
+    } else handles.slide.active = false;
     const cameraMoving = settleCellConstellationCameraMotion(
       handles.cameraMotion,
       camera,
@@ -206,7 +485,7 @@ export function CellInspectionAnchor({
       size.height,
       clock.elapsedTime * 1_000,
     );
-    if (cameraMoving) {
+    if (cameraMoving || sliding) {
       const specimen = suspendConstellationFrame(
         handles,
         anchorX,
@@ -279,6 +558,20 @@ function CellInspectionOverlay(props: CellInspectionOverlayProps) {
   } = panelProps;
   const reduced = useReducedMotion();
   const rootRef = useRef<HTMLDivElement>(null);
+  // A phone's two plates, measured for the stage they will stand on (T12):
+  // React state, because the plates render at these measures, but it changes
+  // only when the measures do — a resize that leaves them equal renders nothing.
+  const takePhoneMeasures = useRef<(reading: InspectionStageReading) => void>(() => {});
+  const stageReading = useInspectionStage(
+    useCallback((reading: InspectionStageReading) => takePhoneMeasures.current(reading), []),
+  );
+  const [phone, setPhone] = useState<PhoneConstellationMeasures | null>(
+    () => phoneMeasuresOf(stageReading.current),
+  );
+  takePhoneMeasures.current = (reading) => {
+    const next = phoneMeasuresOf(reading);
+    setPhone((previous) => (sameMeasures(previous, next) ? previous : next));
+  };
   const [focusField, setFocusField] = useState<CellInspectionFacet | null>(null);
   const [openSlots, setOpenSlots] = useState<readonly ConstellationSlot[]>([]);
   const accent = selectedCellScanAccent(panelProps, focusField);
@@ -425,6 +718,7 @@ function CellInspectionOverlay(props: CellInspectionOverlayProps) {
           {...panelProps}
           handles={handles}
           accent={accent}
+          phone={phone}
           onSlotsChange={setOpenSlots}
           onInspectionFieldChange={handleInspectionFieldChange}
         />

@@ -111,3 +111,60 @@ describe('CameraFraming — the view offset (T9)', () => {
     expect(runtime.camera!.view).toBeNull();
   });
 });
+
+describe('CameraFraming — a selection\'s slide follows its Cell (T12)', () => {
+  it('takes the follow channel over the sheet\'s offset while it is active, and eases into it', () => {
+    const follow = { active: true, x: 0, y: -120 };
+    const { target } = mount(PORTRAIT, { follow });
+    const position = runtime.camera!.position.clone();
+    const aim = target.clone();
+    run(1);
+    expect(runtime.camera!.view!.offsetY).toBeLessThan(0);
+    expect(runtime.camera!.view!.offsetY).toBeGreaterThan(-120);
+    run(120);
+    expect(runtime.camera!.view).toMatchObject({ enabled: true, offsetX: 0, offsetY: -120 });
+    // A slide is not a pose (D-7, D-8).
+    expect(runtime.camera!.position.equals(position)).toBe(true);
+    expect(target.equals(aim)).toBe(true);
+  });
+
+  it('reads the channel once a frame, so a target the colony keeps moving is followed without a render', () => {
+    const follow = { active: true, x: 0, y: -120 };
+    mount(PORTRAIT, { follow });
+    run(120);
+    // The anchor writes the channel in place, every frame; nothing re-renders.
+    for (let frame = 0; frame < 60; frame += 1) {
+      follow.y -= 0.075;
+      follow.x += 0.04;
+      run(1);
+    }
+    run(120);
+    expect(runtime.camera!.view!.offsetY).toBeCloseTo(-124.5, 6);
+    expect(runtime.camera!.view!.offsetX).toBeCloseTo(2.4, 6);
+  });
+
+  it('never lets the picture alias the channel: a target that jumps is eased into, not copied', () => {
+    const follow = { active: true, x: 0, y: 40 };
+    mount(PORTRAIT, { follow });
+    run(200);
+    expect(runtime.camera!.view!.offsetY).toBe(40);
+    follow.y = 200;
+    run(1);
+    expect(runtime.camera!.view!.offsetY).toBeGreaterThan(40);
+    expect(runtime.camera!.view!.offsetY).toBeLessThan(200);
+  });
+
+  it('goes home when the channel goes inactive, and the sheet\'s branch stands when it is handed none', () => {
+    const follow = { active: true, x: 0, y: -120 };
+    const { props, view } = mount(PORTRAIT, { follow });
+    run(120);
+    follow.active = false;
+    run(120);
+    expect(runtime.camera!.view?.enabled).toBe(false);
+    // The app hands no channel while a sheet is open: the sheet's offset rules.
+    follow.active = true;
+    view.rerender(<CameraFraming {...props} follow={null} viewOffset={{ x: 0, y: 90 }} />);
+    run(120);
+    expect(runtime.camera!.view!.offsetY).toBe(90);
+  });
+});

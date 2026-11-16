@@ -71,6 +71,7 @@ import {
   createCellConstellationHandles,
   type CellConstellationHandles,
 } from './cellConstellationFrame';
+import type { PhoneConstellationMeasures } from './phoneConstellation';
 import type { ConstellationSlot } from '../../derives/cellConstellation.derive';
 import {
   ConsensusMemoryTracePlate,
@@ -433,6 +434,17 @@ export interface CellDetailPanelProps {
   /** Review labs render the portrait as a self-contained Canvas instead of
    * through the app's main-context inset pass. */
   portraitStandalone?: boolean;
+  /**
+   * A PHONE's presentation (the plan's T12, D-9), or null/absent for every
+   * page that wears rails. On a phone two instruments stand around the Cell,
+   * not four: the braid at its compact measure and one reading plate in the
+   * register's slot (`analysis`), whose height the stage decides and whose
+   * content scrolls inside it — SCAN·02's reader and SCAN·03's trace are not
+   * plates there (their content is the reading plate's to page). The measures
+   * are the overlay's (`phoneConstellationMeasures`); this panel only hands
+   * them to the plates.
+   */
+  phone?: PhoneConstellationMeasures | null;
   onClose: () => void;
   style?: CSSProperties;
 }
@@ -1326,6 +1338,7 @@ function CellDetailPanel({
   accent = CELL_CARD_ACCENT,
   onSlotsChange,
   portraitStandalone = false,
+  phone = null,
   style,
 }: CellDetailPanelProps) {
   const reduced = useReducedMotion();
@@ -1818,14 +1831,18 @@ function CellDetailPanel({
   // The walk owns the geometry; this owns the census — and it is the census the
   // overlay needs, because there is one leader per instrument and a Cell with
   // no bytes must grow no line to a reader that is not there.
+  // A phone stands two of them (D-9): the reader's and the trace's content is
+  // the reading plate's to page, never a plate of its own there.
+  const onPhone = phone !== null;
   const openSlots = useMemo<ConstellationSlot[]>(() => {
     const slots: ConstellationSlot[] = [];
     if (!closedSlots.has('analysis')) slots.push('analysis');
     if (!closedSlots.has('specimen')) slots.push('specimen');
+    if (onPhone) return slots;
     if (hasBytes && !closedSlots.has('reader')) slots.push('reader');
     if (showTracePlate && traceReadout && !closedSlots.has('trace')) slots.push('trace');
     return slots;
-  }, [closedSlots, hasBytes, showTracePlate, traceReadout]);
+  }, [closedSlots, hasBytes, onPhone, showTracePlate, traceReadout]);
   useEffect(() => {
     onSlotsChange?.(openSlots);
   }, [onSlotsChange, openSlots]);
@@ -2037,6 +2054,10 @@ function CellDetailPanel({
         status={<CellScanStatusReadout landmarks={order.length} />}
         onClose={() => closeSlot('analysis')}
         closeTitle="Close CKBYTES ANALYSIS"
+        // A phone's reading plate: its width is the overlay's, its height the
+        // room its seat leaves, and the register scrolls inside it (O-16).
+        width={phone?.readingWidth}
+        sizedBy={phone ? 'stage' : 'content'}
         attributes={{
           'data-cell-detail-module': 'ckbytes',
           'data-cell-detail-scan-field': 'true',
@@ -2560,13 +2581,17 @@ function CellDetailPanel({
             title="Drag the specimen square to orbit it"
             style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: HUD_COLORS.dim, fontFamily: HUD_FONTS.mono, fontSize: HUD_TYPE.label, letterSpacing: 0.9, whiteSpace: 'nowrap' }}
           >
-            DRAG TO ORBIT
+            {/* The words are a desktop's 280 px head; a phone's compact braid
+              * (180–197 px) keeps the mark and the title, so its head still
+              * holds the plate's own close control. */}
+            {phone ? null : 'DRAG TO ORBIT'}
             <DragAxisMark />
           </span>
         )}
         onClose={() => closeSlot('specimen')}
         closeTitle="Close CELL SCAN"
         windowed
+        width={phone?.specimenWidth}
         attributes={{ 'data-cell-detail-module': 'specimen' }}
       >
       <section
@@ -2675,7 +2700,7 @@ function CellDetailPanel({
         * by `readerOpen === (request.cellId === cell.id)`, and an always-on
         * zone has no such unmount. Without the key, a selection made on one
         * Cell would point at a byte of the next. */}
-      {hasBytes && !closedSlots.has('reader') ? (
+      {hasBytes && !onPhone && !closedSlots.has('reader') ? (
         <ConstellationPanel
           slot="reader"
           handles={panelHandles}
@@ -2723,7 +2748,7 @@ function CellDetailPanel({
         * instruments. It keeps its own height, close control and route while
         * the solver may use a side column or a folded shelf to keep all four
         * modules clear. */}
-      {showTracePlate && traceReadout && !closedSlots.has('trace') ? (
+      {showTracePlate && traceReadout && !onPhone && !closedSlots.has('trace') ? (
         <ConstellationPanel
           slot="trace"
           handles={panelHandles}

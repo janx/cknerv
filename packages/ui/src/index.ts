@@ -30,6 +30,9 @@ export type { HudCameraFrame } from './components/hud/useHudCameraFrame';
 export type { PhoneSheetId, PhoneSheetBox } from './components/hud/phoneSheet';
 // …and which HUD the page wears, so the app knows SND·06 lives in that sheet.
 export { useHudLayoutClass } from './components/hud/hudLayoutClass';
+// …and the slide a phone's selection asks of the stage (T12): the anchor
+// writes it, the app's `CameraFraming` eases and applies it.
+export type { StageSlide } from './components/hud/phoneConstellation';
 export {
   snapshotConstellationWorkStats,
   resetConstellationWorkStats,

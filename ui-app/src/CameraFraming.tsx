@@ -3,7 +3,7 @@ import type { ElementRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import type { OrbitControls } from '@react-three/drei';
 import { PerspectiveCamera } from 'three';
-import { CELLS_Y, type HudCameraFrame } from '@cknerv/ui';
+import { CELLS_Y, type HudCameraFrame, type StageSlide } from '@cknerv/ui';
 import { fitCameraToHole } from './camera-hole-fit';
 import type { OrbitGestureState } from './orbit-gesture-state';
 import {
@@ -51,7 +51,7 @@ export function useInitialStageCamera(frame: HudCameraFrame | null) {
 
 export default function CameraFraming({
   frame, controlsRef, gestureRef, automationActiveRef, manualRevision,
-  viewOffset = NO_STAGE_VIEW_OFFSET, reducedMotion = false,
+  viewOffset = NO_STAGE_VIEW_OFFSET, follow = null, reducedMotion = false,
 }: {
   frame: HudCameraFrame;
   controlsRef: { readonly current: ElementRef<typeof OrbitControls> | null };
@@ -62,6 +62,11 @@ export default function CameraFraming({
    *  target the projection's view offset is eased toward. The app decides it;
    *  this owns the eased value and the camera it is written to. */
   viewOffset?: StageViewOffset;
+  /** A target that moves every frame — a phone's selection, whose Cell the
+   *  colony keeps turning (D-8, T12) — read here once a frame, and taken over
+   *  `viewOffset` while it is `active`. The app hands it only while no sheet
+   *  is open (the sheet's branch is first). */
+  follow?: StageSlide | null;
   reducedMotion?: boolean;
 }) {
   const camera = useThree((state) => state.camera);
@@ -85,15 +90,30 @@ export default function CameraFraming({
   offsetReduced.current = reducedMotion;
   const offsetNow = useRef<StageViewOffset>(NO_STAGE_VIEW_OFFSET);
   const offsetApplied = useRef<AppliedStageViewOffset | null>(null);
+  const followRef = useRef(follow);
+  followRef.current = follow;
+  // The follow channel is written in place by its anchor; the ease may keep
+  // the target it is handed as the picture's own position (it returns it on
+  // arrival), so it is handed a copy that is replaced, never mutated.
+  const followTarget = useRef<StageViewOffset | null>(null);
   // Route flights live in the frame loop. Latch their ownership even if a
   // whole flight finishes before the next window or panel-layout change.
   useFrame((state, delta) => {
     takeOwnership();
     const size = state?.size;
     if (!size) return;
+    const following = followRef.current;
+    let target = offsetTarget.current;
+    if (following?.active) {
+      const held = followTarget.current;
+      if (!held || held.x !== following.x || held.y !== following.y) {
+        followTarget.current = { x: following.x, y: following.y };
+      }
+      target = followTarget.current as StageViewOffset;
+    }
     offsetNow.current = easeStageViewOffset(
       offsetNow.current,
-      offsetTarget.current,
+      target,
       (delta ?? 0) * 1000,
       offsetReduced.current,
     );

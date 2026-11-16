@@ -1,5 +1,6 @@
 import { type ReactNode, useLayoutEffect, useRef } from 'react';
 import {
+  CONSTELLATION_WIDTH,
   invalidateConstellationFrame,
   type CellConstellationHandles,
 } from './cellConstellationFrame';
@@ -40,6 +41,8 @@ export default function ConstellationPanel({
   onClose,
   closeTitle,
   windowed = false,
+  width,
+  sizedBy = 'content',
   attributes,
   bodyStyle,
   children,
@@ -63,6 +66,19 @@ export default function ConstellationPanel({
    *  on an iPad, the braid came through as a grey ghost at a tenth of its ink.
    *  So the ground moves to the head and the body keeps its hole. */
   windowed?: boolean;
+  /** The plate's measure, where the presentation chooses one — a phone's
+   *  compact braid and its reading plate (`phoneConstellationMeasures`).
+   *  Absent, the slot's own measure (`CONSTELLATION_WIDTH`) — and it is
+   *  WRITTEN back, not merely left alone, because App keeps one channel for
+   *  every selection and a page that stops being a phone must not keep a
+   *  phone's measure. */
+  width?: number;
+  /** Who decides how tall the plate is. `content`, everywhere but one place:
+   *  the plate asks for what its content measures and the walk may cap it.
+   *  `stage` is a phone's reading plate, whose height is the room its seat
+   *  leaves (`phoneReadingPlateHeight`, written by the frame loop that knows
+   *  the stage): it measures nothing, and its content scrolls inside it. */
+  sizedBy?: 'content' | 'stage';
   attributes?: Record<string, string | number | boolean | undefined>;
   bodyStyle?: React.CSSProperties;
   children: ReactNode;
@@ -78,6 +94,13 @@ export default function ConstellationPanel({
     const handle = handles.panels[slot];
     if (!host || !head || !content || !handle) return undefined;
     handle.host = host;
+    // The measure first: the specimen's windowed floor below is read from it,
+    // and a measure that changed changes everyone's placement.
+    const measureWidth = width ?? CONSTELLATION_WIDTH[slot] ?? handle.width;
+    if (handle.width !== measureWidth) {
+      handle.width = measureWidth;
+      invalidateConstellationFrame(handles);
+    }
     // A fresh host has no screen-space seat. Keep it out of the first paint
     // until a canonical or geometry-validated presentation places this exact
     // DOM node; old handle geometry may belong to another selected Cell.
@@ -88,6 +111,10 @@ export default function ConstellationPanel({
     if (!handles.detached && handle.positionedHost !== host) host.style.visibility = 'hidden';
     handle.present = true;
     const measure = () => {
+      // A plate the stage sizes asks for nothing: the frame loop writes its
+      // height from the room its seat leaves, and reading the content here
+      // would be a second author on the one number the walk solves with.
+      if (sizedBy === 'stage') return;
       // ⚠️ THE HEAD AND THE HAIRLINES COUNT, AND THEY WERE MISSED.
       //
       // The walk is handed a height and writes it straight onto the host, so
@@ -125,7 +152,7 @@ export default function ConstellationPanel({
       observer.disconnect();
       detach();
     };
-  }, [handles, slot, windowed]);
+  }, [handles, slot, windowed, width, sizedBy]);
 
   return (
     <div
@@ -219,7 +246,17 @@ export default function ConstellationPanel({
       <div
         className={CONSTELLATION_SCROLLER_CLASS}
         data-cell-panel-scroller={slot}
-        style={{ position: 'relative', flex: '1 1 auto', minHeight: 0, ...bodyStyle }}
+        style={{
+          position: 'relative',
+          flex: '1 1 auto',
+          minHeight: 0,
+          // A plate the stage sizes is never "capped" — it is exactly as tall
+          // as it asked — so the capped rule's scroller never applies to it;
+          // what does not fit its room scrolls here, plainly (O-16), until a
+          // phone presentation pages it.
+          ...(sizedBy === 'stage' ? { overflowX: 'hidden' as const, overflowY: 'auto' as const } : null),
+          ...bodyStyle,
+        }}
       >
         <div ref={contentRef} data-cell-panel-content={slot}>
           {children}

@@ -1308,7 +1308,11 @@ export function writeInspectionStage(
  * The cell dialect's constellation solves against the same stage and holds
  * the same rule: no layout read in its own frame loop either.
  */
-export function useInspectionStage(): RefObject<InspectionStageReading> {
+export function useInspectionStage(
+  /** Told after every re-reading, for a caller that keeps something of it as
+   *  React state (the phone's plate measures). Never called in a frame. */
+  onMeasure?: (reading: InspectionStageReading) => void,
+): { readonly current: InspectionStageReading } {
   const layoutClass = useHudLayoutClass();
   const dock = usePhoneDock();
   const reading = useRef<InspectionStageReading>({
@@ -1317,6 +1321,8 @@ export function useInspectionStage(): RefObject<InspectionStageReading> {
     layoutClass,
     dock,
   });
+  const listener = useRef(onMeasure);
+  listener.current = onMeasure;
   useEffect(() => {
     const measure = () => {
       reading.current = {
@@ -1327,6 +1333,7 @@ export function useInspectionStage(): RefObject<InspectionStageReading> {
         layoutClass,
         dock,
       };
+      listener.current?.(reading.current);
     };
     measure();
     window.addEventListener('resize', measure);
