@@ -1,6 +1,7 @@
-import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
-import { HUD_COLORS, HUD_FONTS, HUD_TYPE, rgba, TOUCH_TARGET_MIN_PX } from './hudTheme';
+import { useRef, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { HUD_COLORS, HUD_FONTS, HUD_TYPE, rgba, SCROLL_GAUGE, TOUCH_TARGET_MIN_PX } from './hudTheme';
 import { PlateModuleCode, REVEAL_GHOST_OPACITY } from './primitives';
+import { ScrollGauge, useScrollGauge } from './ScrollGauge';
 
 // ——— Paged plates (a phone's reading) —————————————————————————————————————
 //
@@ -173,38 +174,67 @@ export function PlatePageTags({ pages, open, onOpen, code, accent, label }: {
  *
  * `scroll="none"` is a promise that the page fits — FACTS makes it — and the
  * page clips rather than growing a scrollbar nobody designed. `scroll="auto"`
- * is a page that may outgrow its room; it scrolls plainly and says so in
- * `data-plate-page-scroll`, which is how the one scroll affordance finds it.
+ * is a page that may outgrow its room; it scrolls, says so in
+ * `data-plate-page-scroll`, and wears the scroll gauge (`ScrollGauge.tsx`):
+ * edge fades and a diamond on a gutter line, drawn OVER the page's right edge
+ * in the plate's accent, with the native bar hidden under them. The gauge
+ * takes no room: the page is exactly as wide and as tall as it was counted to
+ * be.
+ *
+ * The page stands in a viewport (`data-plate-page-viewport`) that does not
+ * scroll and holds the gauge beside it — the box the gauge's state is written
+ * on. It is there for a page that fits too, so a page whose room changes
+ * between fitting and not keeps its element (and its reader's place).
  *
  * The page is a SIZE container: a fact row is a third of `100cqh`, which is
  * this box, so the rows divide whatever height the plate was given without
  * anybody measuring it.
  */
-export function PlatePage({ id, scroll, attributes, children }: {
+export function PlatePage({ id, scroll, accent, attributes, children }: {
   id: string;
   scroll: 'none' | 'auto';
+  /** The plate's accent, which its gauge wears. */
+  accent?: string;
   attributes?: Record<string, string | number | undefined>;
   children: ReactNode;
 }) {
+  const pageRef = useRef<HTMLDivElement>(null);
+  const gauged = scroll === 'auto';
+  useScrollGauge(pageRef, { enabled: gauged });
   return (
     <div
-      role="tabpanel"
-      data-plate-page={id}
-      data-plate-page-scroll={scroll}
-      {...attributes}
+      data-plate-page-viewport={id}
+      data-scroll-gauge-viewport={gauged ? 'true' : undefined}
       style={{
         position: 'relative',
-        boxSizing: 'border-box',
         height: '100%',
         minHeight: 0,
         minWidth: 0,
-        containerType: 'size',
-        overflowX: 'hidden',
-        overflowY: scroll === 'auto' ? 'auto' : 'hidden',
-        overscrollBehavior: 'contain',
-      }}
+        ...(accent ? { [SCROLL_GAUGE.accent]: accent } : {}),
+      } as CSSProperties}
     >
-      {children}
+      <div
+        ref={pageRef}
+        role="tabpanel"
+        data-plate-page={id}
+        data-plate-page-scroll={scroll}
+        {...attributes}
+        className={gauged ? SCROLL_GAUGE.scroller : undefined}
+        style={{
+          position: 'relative',
+          boxSizing: 'border-box',
+          height: '100%',
+          minHeight: 0,
+          minWidth: 0,
+          containerType: 'size',
+          overflowX: 'hidden',
+          overflowY: gauged ? 'auto' : 'hidden',
+          overscrollBehavior: 'contain',
+        }}
+      >
+        {children}
+      </div>
+      {gauged ? <ScrollGauge /> : null}
     </div>
   );
 }

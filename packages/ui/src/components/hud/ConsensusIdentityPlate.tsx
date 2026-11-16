@@ -29,12 +29,13 @@ import {
 import { formatBlockRef, formatOutpoint } from './cellFormat';
 import { HUD_COLORS, HUD_FONTS, HUD_MOTION, HUD_TYPE, rgba, STALE_OPACITY } from './hudTheme';
 import { DiamondMark, PLATE_EDGE_ALPHA, PLATE_ROW_RAIL_ALPHA } from './primitives';
+import { SCROLL_GAUGE_EDGE_EPSILON_PX, syncScrollGauge, type ScrollGaugeNames } from './ScrollGauge';
 
 const CYAN = HUD_COLORS.cyanWire;
 const VIOLET = HUD_COLORS.memory;
 const LOCKED_GOLD = HUD_COLORS.goldInk;
 const ROUTE_LENS_MIN_CELLS = 9;
-const ROUTE_SCROLL_EDGE_EPSILON_PX = 1;
+const ROUTE_SCROLL_EDGE_EPSILON_PX = SCROLL_GAUGE_EDGE_EPSILON_PX;
 const ROUTE_SCROLL_ANCHOR_INSET_PX = 4;
 type RouteHopPulseStyle = CSSProperties & {
   '--route-hop-pulse-color': string;
@@ -51,25 +52,21 @@ function routeHopPulseStyle(
   } as RouteHopPulseStyle;
 }
 
+/** The route ledger was the scroll gauge's first author (`ScrollGauge.tsx`
+ *  lifted it from here) and keeps its own names for the state, which its
+ *  stylesheet (`hudTheme.ts`, the same rule set under these names) reads. */
+export const ROUTE_LEDGER_SCROLL_GAUGE_NAMES: ScrollGaugeNames = {
+  scrollable: 'data-memory-evidence-route-scrollable',
+  before: 'data-memory-evidence-route-scroll-before',
+  after: 'data-memory-evidence-route-scroll-after',
+  progress: '--route-ledger-scroll-progress',
+};
+
 function syncRouteLedgerScrollAffordance(node: HTMLDivElement): void {
-  const viewport = node.closest<HTMLElement>(
-    '[data-memory-evidence-route-scroll-viewport="true"]',
-  );
-  if (!viewport) return;
-  const maxScrollTop = Math.max(0, node.scrollHeight - node.clientHeight);
-  const scrollTop = Math.min(maxScrollTop, Math.max(0, node.scrollTop));
-  const scrollable = maxScrollTop > ROUTE_SCROLL_EDGE_EPSILON_PX;
-  const hasBefore = scrollable
-    && scrollTop > ROUTE_SCROLL_EDGE_EPSILON_PX;
-  const hasAfter = scrollable
-    && scrollTop < maxScrollTop - ROUTE_SCROLL_EDGE_EPSILON_PX;
-  const progress = scrollable ? scrollTop / maxScrollTop : 0;
-  viewport.dataset.memoryEvidenceRouteScrollable = String(scrollable);
-  viewport.dataset.memoryEvidenceRouteScrollBefore = String(hasBefore);
-  viewport.dataset.memoryEvidenceRouteScrollAfter = String(hasAfter);
-  viewport.style.setProperty(
-    '--route-ledger-scroll-progress',
-    `${(progress * 100).toFixed(2)}%`,
+  syncScrollGauge(
+    node,
+    node.closest<HTMLElement>('[data-memory-evidence-route-scroll-viewport="true"]'),
+    ROUTE_LEDGER_SCROLL_GAUGE_NAMES,
   );
 }
 

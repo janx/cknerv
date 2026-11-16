@@ -6975,3 +6975,60 @@ describe('every degraded state is a colour, a form and a word', () => {
     expect(plate).toContain('{visual.title}');
   });
 });
+
+// ——— T16 (R6, D-4): one scroll affordance on a phone ——————————————————————
+//
+// Where a phone surface cannot avoid a scroller, its affordance is the scroll
+// gauge (`ScrollGauge.tsx`): fades, a gutter line and a diamond, the native
+// bar hidden under it. A styled native bar is the thing the ruling replaced, so
+// no phone surface may dress one — and every scroller a phone surface declares
+// wears the gauge.
+const PHONE_SURFACES = [
+  'PhoneHud.tsx',
+  'ModuleTabs.tsx',
+  'PanelSheet.tsx',
+  'phoneSheet.ts',
+  'PlatePages.tsx',
+  'PhoneEntityCard.tsx',
+  'CellReadingPlate.tsx',
+  'phoneConstellation.ts',
+  'hudLayoutClass.ts',
+  'ScrollGauge.tsx',
+] as const;
+
+describe('one scroll affordance on a phone', () => {
+  const phone = () => PHONE_SURFACES.map((name) => {
+    const source = SOURCES.find((candidate) => candidate.name === name);
+    expect(source, `${name} is not in the HUD directory any more`).toBeDefined();
+    return { name, text: code(source!.text) };
+  });
+
+  it('no phone surface dresses a native scrollbar', () => {
+    for (const { name, text } of phone()) {
+      expect(text, `${name} sets a scrollbar colour`).not.toMatch(/scrollbarColor|scrollbar-color/);
+      expect(text, `${name} styles the native bar`).not.toMatch(/scrollbarWidth:\s*'thin'|::-webkit-scrollbar/);
+    }
+  });
+
+  it('every scroller a phone surface declares wears the gauge', () => {
+    const scrollers = phone().filter(({ text }) => /overflowY:\s*[^,}]*'auto'/.test(text));
+    // The two that exist: a plate's page and a sheet's body.
+    expect(scrollers.map(({ name }) => name).sort()).toEqual(['PanelSheet.tsx', 'PlatePages.tsx']);
+    for (const { name, text } of scrollers) {
+      expect(text, `${name} scrolls without the gauge`).toMatch(/useScrollGauge\(/);
+      expect(text, `${name} scrolls without hiding the native bar under the gauge`).toContain('className={');
+      expect(text, `${name} scrolls without hiding the native bar under the gauge`).toMatch(/SCROLL_GAUGE\.scroller/);
+      expect(text, `${name} scrolls without drawing the gauge`).toContain('<ScrollGauge />');
+    }
+  });
+
+  it('the gauge\'s own rules never paint a native bar', () => {
+    const theme = code(SOURCES.find((source) => source.name === 'hudTheme.ts')?.text ?? '');
+    const generator = theme.slice(theme.indexOf('export function scrollGaugeRules('), theme.indexOf('export const SCROLL_GAUGE ='));
+    expect(generator.length).toBeGreaterThan(200);
+    expect(generator).not.toMatch(/scrollbar/);
+    const worn = theme.split('\n').filter((line) => line.includes('SCROLL_GAUGE.scroller'));
+    expect(worn.join('\n')).toContain('scrollbar-width:none');
+    expect(worn.join('\n')).not.toMatch(/scrollbar-color|scrollbar-width:thin/);
+  });
+});

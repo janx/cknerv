@@ -251,6 +251,7 @@ export default function PhoneEntityCard({
           <PlatePage
             id={page.id}
             scroll={overflow > 0 ? 'auto' : 'none'}
+            accent={accent}
             attributes={{ 'data-entity-card-overflow': Math.ceil(overflow) }}
           >
             {page.kind === 'signal' && renderPage ? renderPage(page, height - entityCardChromePx(headLines)) : (

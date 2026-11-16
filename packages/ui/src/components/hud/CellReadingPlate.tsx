@@ -273,9 +273,11 @@ function BytesPage({ render }: { render: (pageHeightPx: number) => ReactNode }) 
  * Every other fact page may outgrow its room on a rich record and declares
  * `auto`.
  */
-export function CellReadingPageBody({ page, handlers, renderBytes }: {
+export function CellReadingPageBody({ page, handlers, renderBytes, accent }: {
   page: CellReadingPage;
   handlers: CellReadingHandlers;
+  /** The plate's accent, which a scrolling page's gauge wears. */
+  accent?: string;
   /** The reader, handed the page's height. Absent, BYTES shows nothing. */
   renderBytes?: (pageHeightPx: number) => ReactNode;
 }) {
@@ -283,7 +285,7 @@ export function CellReadingPageBody({ page, handlers, renderBytes }: {
     return renderBytes ? <BytesPage render={renderBytes} /> : <PlatePage id="bytes" scroll="none">{null}</PlatePage>;
   }
   return (
-    <PlatePage id={page.id} scroll={page.id === 'facts' ? 'none' : 'auto'}>
+    <PlatePage id={page.id} scroll={page.id === 'facts' ? 'none' : 'auto'} accent={accent}>
       <PlateFactGrid>
         {page.facts.map((fact) => (
           <ReadingFact key={fact.key} fact={fact} handlers={handlers} />
@@ -375,7 +377,7 @@ export function CellReadingInstrument({
         style={{ position: 'relative', height: '100%', minWidth: 0 }}
       >
         {sweep}
-        <CellReadingPageBody page={page} handlers={handlers} renderBytes={renderBytes} />
+        <CellReadingPageBody page={page} handlers={handlers} renderBytes={renderBytes} accent={accent} />
       </section>
     </ConstellationPanel>
   );

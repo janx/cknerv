@@ -12,8 +12,9 @@ import {
   type PhoneSheetBox,
   type PhoneSheetId,
 } from './phoneSheet';
-import { HUD_COLORS, HUD_MOTION, rgba } from './hudTheme';
+import { HUD_COLORS, HUD_MOTION, rgba, SCROLL_GAUGE } from './hudTheme';
 import { CloseButton } from './primitives';
+import { ScrollGauge, useScrollGauge } from './ScrollGauge';
 
 /**
  * A PANEL, ENLARGED TO FILL ITS SHEET (the plan's D-6). The panel lays itself
@@ -132,6 +133,10 @@ export default function PanelSheet({
   children: (id: PhoneSheetId, contentWidth: number) => ReactNode;
 }) {
   const sheetRef = useRef<HTMLElement>(null);
+  // The body's scroll gauge follows whatever the slot holds: a sheet handed
+  // another panel is re-read after the render that hands it over.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useScrollGauge(bodyRef);
   const [sheetWidth, setSheetWidth] = useState(0);
 
   // ——— What is shown: the open slot, or for the length of the slide out, the
@@ -318,30 +323,49 @@ export default function PanelSheet({
           <CloseButton onClose={onClose} title={shown.closeTitle} />
         </span>
       </div>
-      {/* Plain `overflow: auto` for now: a sheet whose content outgrows the
-          stage scrolls natively until the one scroll gauge is dressed on it
-          (the plan's T16). */}
+      {/* A sheet whose content outgrows the stage scrolls in its body, and
+          wears the one scroll gauge (R6, `ScrollGauge.tsx`) in the sheet's
+          accent: fades at the edges with more beyond them and a diamond on a
+          gutter line, drawn over the body's right edge, the native bar hidden
+          under it. The viewport around the body is the gauge's box. A body
+          that fits shows none of it. */}
       <div
-        data-phone-sheet-body
+        data-phone-sheet-viewport
+        data-scroll-gauge-viewport="true"
         style={{
+          position: 'relative',
           flex: '1 1 auto',
           minHeight: 0,
-          overflowX: 'hidden',
-          overflowY: 'auto',
-          overscrollBehavior: 'contain',
-          paddingBottom: side ? PHONE_SHEET_FOOT_PX.right : 0,
-        }}
+          display: 'flex',
+          flexDirection: 'column',
+          [SCROLL_GAUGE.accent]: shown.accent,
+        } as CSSProperties}
       >
-        {shownId !== null && !keptShown
-          ? children(shownId, phoneSheetContentWidth(sheetWidth))
-          : null}
-        {keep ? (
-          <div
-            ref={keep.slotRef}
-            data-phone-sheet-slot={keep.id}
-            style={keptShown ? undefined : KEPT_SLOT_HIDDEN}
-          />
-        ) : null}
+        <div
+          ref={bodyRef}
+          data-phone-sheet-body
+          className={SCROLL_GAUGE.scroller}
+          style={{
+            flex: '1 1 auto',
+            minHeight: 0,
+            overflowX: 'hidden',
+            overflowY: 'auto',
+            overscrollBehavior: 'contain',
+            paddingBottom: side ? PHONE_SHEET_FOOT_PX.right : 0,
+          }}
+        >
+          {shownId !== null && !keptShown
+            ? children(shownId, phoneSheetContentWidth(sheetWidth))
+            : null}
+          {keep ? (
+            <div
+              ref={keep.slotRef}
+              data-phone-sheet-slot={keep.id}
+              style={keptShown ? undefined : KEPT_SLOT_HIDDEN}
+            />
+          ) : null}
+        </div>
+        <ScrollGauge />
       </div>
     </section>
   );

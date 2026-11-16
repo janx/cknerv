@@ -27,10 +27,12 @@ import {
   HUD_MOTION,
   HUD_TYPE,
   rgba,
+  SCROLL_GAUGE,
   TOUCH_TARGET_MIN_PX,
   viewportMinusSafeArea,
 } from './hudTheme';
 import { DiamondMark, DirectionMark, PanelGridMark, PLATE_CUT_CLIP } from './primitives';
+import { ScrollGauge, useScrollGauge } from './ScrollGauge';
 import {
   setStageCellsDisclosed,
   stageCellsControlStands,
@@ -143,6 +145,12 @@ function PanelVisibilityControl({ panels, onChange, compact = false, menuOffset 
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  // The menu scrolls only where the room below the toggle cannot hold it, and
+  // there it wears the one scroll gauge (R6) — on a box laid over the menu's
+  // own, because the menu IS the scroller and its placement is pinned to it.
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuGaugeRef = useRef<HTMLSpanElement>(null);
+  useScrollGauge(menuRef, { viewportRef: menuGaugeRef });
   const visibleCount = panels.filter((panel) => panel.visible).length;
   // A UI preference is not a health reading, so this control speaks the
   // active-config language AUTO/MAN already uses: cyan = sitting at the
@@ -312,6 +320,8 @@ function PanelVisibilityControl({ panels, onChange, compact = false, menuOffset 
             overflowY: 'auto',
             overscrollBehavior: 'contain',
           }}
+          ref={menuRef}
+          className={SCROLL_GAUGE.scroller}
         >
           <div
             style={{
@@ -408,6 +418,32 @@ function PanelVisibilityControl({ panels, onChange, compact = false, menuOffset 
             <span style={{ marginLeft: 'auto' }}>ESC CLOSE · ` TWEAKS · ← → HOPS</span>
           </div>
         </div>
+      ) : null}
+      {open ? (
+        // The gauge's box: the menu's own placement and, for its height, the
+        // cap the menu scrolls under — a menu shorter than its cap does not
+        // scroll and shows none of the gauge, and one that scrolls is exactly
+        // that tall.
+        <span
+          ref={menuGaugeRef}
+          aria-hidden="true"
+          data-scroll-gauge-viewport="true"
+          data-panel-visibility-menu-gauge
+          style={{
+            position: 'absolute',
+            zIndex: 61,
+            top: menuOffset,
+            left: placement?.left ?? 0,
+            width: PANEL_MENU_WIDTH_PX,
+            maxWidth: viewportMinusSafeArea('width', 16),
+            height: placement?.maxHeight,
+            boxSizing: 'border-box',
+            pointerEvents: 'none',
+            [SCROLL_GAUGE.accent]: HUD_COLORS.orange,
+          } as CSSProperties}
+        >
+          <ScrollGauge />
+        </span>
       ) : null}
     </div>
   );

@@ -1035,6 +1035,129 @@ const FONT_FACES = [
   `@font-face{font-family:'Orbitron Local';font-weight:400 500;font-display:swap;src:url("${orbitronUrl}") format("woff2")}`,
 ];
 
+// ——— THE SCROLL GAUGE: one affordance wherever a scroller cannot be avoided ———
+//
+// The user's ruling (R6): where a scroller is unavoidable its affordance is a
+// designed element, never a browser's bar. The design is the one the route
+// ledger already drew (D-4): a 14 px fade at an edge that has more beyond it,
+// in the ground the plates stand on; a 1 px gutter line; and a diamond on that
+// line at the scroll position. The state is written onto the VIEWPORT (the
+// non-scrolling box around the scroller) by `useScrollGauge` / `syncScrollGauge`
+// (`ScrollGauge.tsx`) — `data-scrollable`, `data-scroll-before`,
+// `data-scroll-after` and the `--scroll-progress` custom property — and these
+// rules read it, so a scroll moves the diamond without a React render.
+//
+// ONE rule set, worn twice. The route ledger was its first author and keeps
+// its own names (`data-memory-evidence-route-*`, `--route-ledger-scroll-progress`,
+// its classes) and its own inks, so it renders exactly as it did; every other
+// gauge takes its colour from `--scroll-accent` on its viewport. The geometry
+// is the generator's alone.
+
+/** Where one gauge's rules apply, and what it calls its state. */
+export interface ScrollGaugeRuleScope {
+  /** The viewport: the box the state is written on. */
+  viewport: string;
+  /** How the viewport reaches its gauge: `' '` (any descendant) or `' > '`. */
+  combinator: ' ' | ' > ';
+  edge: string;
+  edgeBefore: string;
+  edgeAfter: string;
+  position: string;
+  marker: string;
+  scrollable: string;
+  before: string;
+  after: string;
+  progress: string;
+  /** Inks: the edges' hairline, the gutter line, the diamond's outline and its glow. */
+  ink: { edgeLine: string; line: string; marker: string; glow: string };
+}
+
+/**
+ * The gauge's rules for one scope: `dress` (the parts, hidden until the state
+ * asks for them) and `states` (what each state shows). They are two strings
+ * because the route ledger shows its state only under 1,100 px — the one width
+ * band where its ledger scrolls — and keeps that media block as it was.
+ */
+export function scrollGaugeRules(scope: ScrollGaugeRuleScope): { dress: string; states: string } {
+  const fade = (direction: number) => (
+    `linear-gradient(${direction}deg,${rgba(HUD_COLORS.stageGround, 0.98)},${rgba(HUD_COLORS.stageGround, 0)})`
+  );
+  const dress = `\n${scope.edge}{position:absolute;left:0;right:9px;z-index:2;height:14px;pointer-events:none;opacity:0}`
+    + `\n${scope.edgeBefore}{top:0;background:${fade(180)};box-shadow:inset 0 1px 0 ${scope.ink.edgeLine}}`
+    + `\n${scope.edgeAfter}{bottom:0;background:${fade(0)};box-shadow:inset 0 -1px 0 ${scope.ink.edgeLine}}`
+    + `\n${scope.position}{position:absolute;top:3px;right:4px;bottom:3px;z-index:3;width:4px;border-right:1px solid ${scope.ink.line};pointer-events:none;opacity:0}`
+    + `\n${scope.marker}{position:absolute;left:100%;top:var(${scope.progress},0%);width:4px;height:4px;border:1px solid ${scope.ink.marker};background:${HUD_COLORS.ground};box-shadow:0 0 6px ${scope.ink.glow};transform:translate(-50%,-50%) ${DIAMOND_ROTATION}}`;
+  const at = (attribute: string, part: string) => (
+    `${scope.viewport}[${attribute}="true"]${scope.combinator}${part}{opacity:1}`
+  );
+  const states = at(scope.scrollable, scope.position)
+    + at(scope.before, scope.edgeBefore)
+    + at(scope.after, scope.edgeAfter);
+  return { dress, states };
+}
+
+/** The gauge every phone scroller wears: classes, the viewport's attribute,
+ *  the state's names (`ScrollGauge.tsx` writes them) and the accent's
+ *  property. */
+export const SCROLL_GAUGE = {
+  viewport: 'data-scroll-gauge-viewport',
+  scroller: 'cknerv-scroll-gauge-scroller',
+  edge: 'cknerv-scroll-gauge-edge',
+  edgeBefore: 'cknerv-scroll-gauge-edge-before',
+  edgeAfter: 'cknerv-scroll-gauge-edge-after',
+  position: 'cknerv-scroll-gauge-position',
+  marker: 'cknerv-scroll-gauge-marker',
+  scrollable: 'data-scrollable',
+  before: 'data-scroll-before',
+  after: 'data-scroll-after',
+  progress: '--scroll-progress',
+  accent: '--scroll-accent',
+} as const;
+
+/** An ink of the viewport's accent at an alpha: `color-mix` with transparent
+ *  is `rgba(accent, alpha)` for a colour only the viewport knows. */
+function scrollAccentAt(alpha: number): string {
+  return `color-mix(in srgb,var(${SCROLL_GAUGE.accent},${HUD_COLORS.cyanWire}) ${Math.round(alpha * 100)}%,transparent)`;
+}
+
+const SCROLL_GAUGE_RULES = scrollGaugeRules({
+  viewport: `[${SCROLL_GAUGE.viewport}]`,
+  // A gauge's parts are its viewport's own children: a scroller inside a
+  // scroller never lights the outer one's gauge.
+  combinator: ' > ',
+  edge: `.${SCROLL_GAUGE.edge}`,
+  edgeBefore: `.${SCROLL_GAUGE.edgeBefore}`,
+  edgeAfter: `.${SCROLL_GAUGE.edgeAfter}`,
+  position: `.${SCROLL_GAUGE.position}`,
+  marker: `.${SCROLL_GAUGE.marker}`,
+  scrollable: SCROLL_GAUGE.scrollable,
+  before: SCROLL_GAUGE.before,
+  after: SCROLL_GAUGE.after,
+  progress: SCROLL_GAUGE.progress,
+  ink: { edgeLine: scrollAccentAt(0.14), line: scrollAccentAt(0.18), marker: scrollAccentAt(0.88), glow: scrollAccentAt(0.72) },
+});
+
+/** The route ledger's own gauge: its names and inks, the generator's shape. */
+const MEMORY_ROUTE_SCROLL_GAUGE_RULES = scrollGaugeRules({
+  viewport: '.cknerv-memory-route-ledger-viewport',
+  combinator: ' ',
+  edge: '.cknerv-memory-route-scroll-edge',
+  edgeBefore: '.cknerv-memory-route-scroll-edge-before',
+  edgeAfter: '.cknerv-memory-route-scroll-edge-after',
+  position: '.cknerv-memory-route-scroll-position',
+  marker: '.cknerv-memory-route-scroll-position-marker',
+  scrollable: 'data-memory-evidence-route-scrollable',
+  before: 'data-memory-evidence-route-scroll-before',
+  after: 'data-memory-evidence-route-scroll-after',
+  progress: '--route-ledger-scroll-progress',
+  ink: {
+    edgeLine: rgba(HUD_COLORS.cyanWire, 0.14),
+    line: rgba(HUD_COLORS.cyanWire, 0.18),
+    marker: rgba(HUD_COLORS.cyanInk, 0.88),
+    glow: rgba(HUD_COLORS.cyanWire, 0.72),
+  },
+});
+
 export const HUD_THEME_STYLE_ID = 'cknerv-hud-theme';
 
 export function injectHudTheme(doc: Document = document): void {
@@ -1160,11 +1283,7 @@ export function injectHudTheme(doc: Document = document): void {
     + `\n.cknerv-memory-route-ledger-lens{width:312px}`
     + `\n.cknerv-memory-route-ledger-viewport{position:relative;display:flex;flex:1 1 auto;min-height:0}`
     + `\n.cknerv-memory-route-ledger-scroll{position:relative;flex:1 1 auto;min-width:0;min-height:0;box-sizing:border-box}`
-    + `\n.cknerv-memory-route-scroll-edge{position:absolute;left:0;right:9px;z-index:2;height:14px;pointer-events:none;opacity:0}`
-    + `\n.cknerv-memory-route-scroll-edge-before{top:0;background:linear-gradient(180deg,${rgba(HUD_COLORS.stageGround, 0.98)},${rgba(HUD_COLORS.stageGround, 0)});box-shadow:inset 0 1px 0 ${rgba(HUD_COLORS.cyanWire, 0.14)}}`
-    + `\n.cknerv-memory-route-scroll-edge-after{bottom:0;background:linear-gradient(0deg,${rgba(HUD_COLORS.stageGround, 0.98)},${rgba(HUD_COLORS.stageGround, 0)});box-shadow:inset 0 -1px 0 ${rgba(HUD_COLORS.cyanWire, 0.14)}}`
-    + `\n.cknerv-memory-route-scroll-position{position:absolute;top:3px;right:4px;bottom:3px;z-index:3;width:4px;border-right:1px solid ${rgba(HUD_COLORS.cyanWire, 0.18)};pointer-events:none;opacity:0}`
-    + `\n.cknerv-memory-route-scroll-position-marker{position:absolute;left:100%;top:var(--route-ledger-scroll-progress,0%);width:4px;height:4px;border:1px solid ${rgba(HUD_COLORS.cyanInk, 0.88)};background:${HUD_COLORS.ground};box-shadow:0 0 6px ${rgba(HUD_COLORS.cyanWire, 0.72)};transform:translate(-50%,-50%) ${DIAMOND_ROTATION}}`
+    + MEMORY_ROUTE_SCROLL_GAUGE_RULES.dress
     + `\n.cknerv-memory-route-ledger-lens .cknerv-memory-route-scroll-position-marker{border-color:${rgba(HUD_COLORS.goldInk, 0.9)};box-shadow:0 0 7px ${rgba(HUD_COLORS.goldInk, 0.66)}}`
     + `\n.cknerv-memory-route-ledger-scroll::-webkit-scrollbar{width:3px}`
     + `\n.cknerv-memory-route-ledger-scroll::-webkit-scrollbar-thumb{background:${rgba(HUD_COLORS.cyanWire, 0.28)}}`
@@ -1172,6 +1291,16 @@ export function injectHudTheme(doc: Document = document): void {
     + `\n.cknerv-memory-route-cells::-webkit-scrollbar{width:3px}`
     + `\n.cknerv-memory-route-cells::-webkit-scrollbar-thumb{background:${rgba(HUD_COLORS.cyanWire, 0.28)}}`
     + `\n.cknerv-memory-route-cells::-webkit-scrollbar-track{background:transparent}`
+    // Every other gauge (R6, D-4): the same rule set in the viewport's own
+    // accent, and the native bar hidden under it, so a scroller wearing it has
+    // ONE affordance — two dialects, as for CKBYTES' dump above, because
+    // neither can be reached from an inline style.
+    + SCROLL_GAUGE_RULES.dress
+    + `\n${SCROLL_GAUGE_RULES.states}`
+    + `\n.${SCROLL_GAUGE.edge}{transition:opacity ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}}`
+    + `\n@media (prefers-reduced-motion:reduce){.${SCROLL_GAUGE.edge}{transition:none}}`
+    + `\n.${SCROLL_GAUGE.scroller}{scrollbar-width:none}`
+    + `\n.${SCROLL_GAUGE.scroller}::-webkit-scrollbar{display:none}`
     + `\n.cknerv-memory-route-connector-tail{display:none}`
     + `\n@media (min-width:1101px) and (max-width:1373px),(min-width:1374px) and (max-height:860px){.cknerv-memory-route-ledger{top:-106px}.cknerv-memory-route-connector-tail{display:block;height:106px}}`
     + `\n@media (max-width:1100px){.cknerv-top-bar-action-label{display:none}}`
@@ -1191,6 +1320,6 @@ export function injectHudTheme(doc: Document = document): void {
     + `\n@media (prefers-reduced-motion:reduce){[data-hud-occlusion="true"]{transition:none}}`
     + `\n@media (max-width:560px){.cknerv-build-label{display:none}}`
     + `\n@media (max-width:380px){.cknerv-cell-display-label,.cknerv-quality-label,.cknerv-panel-toggle-label{display:none}}`
-    + `\n@media (max-width:1100px){.cknerv-memory-route-ledger{position:static;width:auto;max-height:100px;margin:4px 4px 2px 0;overflow:hidden}.cknerv-memory-route-ledger-scroll{overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:${rgba(HUD_COLORS.cyanWire, 0.28)} transparent;padding-right:8px}.cknerv-memory-route-ledger-viewport[data-memory-evidence-route-scrollable="true"] .cknerv-memory-route-scroll-position{opacity:1}.cknerv-memory-route-ledger-viewport[data-memory-evidence-route-scroll-before="true"] .cknerv-memory-route-scroll-edge-before{opacity:1}.cknerv-memory-route-ledger-viewport[data-memory-evidence-route-scroll-after="true"] .cknerv-memory-route-scroll-edge-after{opacity:1}.cknerv-memory-route-connector,.cknerv-memory-route-connector-tail{display:none}}`;
+    + `\n@media (max-width:1100px){.cknerv-memory-route-ledger{position:static;width:auto;max-height:100px;margin:4px 4px 2px 0;overflow:hidden}.cknerv-memory-route-ledger-scroll{overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:${rgba(HUD_COLORS.cyanWire, 0.28)} transparent;padding-right:8px}${MEMORY_ROUTE_SCROLL_GAUGE_RULES.states}.cknerv-memory-route-connector,.cknerv-memory-route-connector-tail{display:none}}`;
   doc.head.appendChild(style);
 }
