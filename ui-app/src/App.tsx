@@ -2546,8 +2546,17 @@ export default function App({
             // own GL state, but this scene also carries timer-query pools and
             // a drawing-buffer sample count read once at creation, so the
             // honest offer is "it may come back, and here is the sure path".
+            //
+            // On a phone the loss also puts away whatever sheet is open (O-34):
+            // the notice is then the page's one message and its RELOAD stands
+            // whole, not half under a sheet. Only the sheet that was open at
+            // the loss closes — the reader may open one again afterwards, and
+            // the notice then stands in the band that sheet leaves.
             const canvas = gl.domElement;
-            const onLost = () => setGlContextLost(true);
+            const onLost = () => {
+              setGlContextLost(true);
+              setPhoneSheet(null);
+            };
             const onRestored = () => {
               // Read again: `antialias` is negotiated per context, and a
               // restored one may not have answered the same way.

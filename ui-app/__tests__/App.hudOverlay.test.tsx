@@ -72,6 +72,30 @@ describe('HudOverlay wiring', () => {
     expect(missed.indexOf('if (phoneSheetRef.current !== null) {')).toBeLessThan(missed.indexOf('clearCellSelection();'));
   });
 
+  it('closes a phone\'s open sheet when the GL context is lost, and only then (O-34)', () => {
+    const created = APP_SOURCE.slice(
+      APP_SOURCE.indexOf("onCreated={({ gl }) => {"),
+      APP_SOURCE.indexOf('onPointerMissed={() => {'),
+    );
+    const lost = created.slice(created.indexOf('const onLost = () => {'), created.indexOf('const onRestored = () => {'));
+    // The loss closes the slot in the same handler that raises the notice: the
+    // notice is the page's one message, its RELOAD whole.
+    expect(lost).toContain('setGlContextLost(true);');
+    expect(lost).toContain('setPhoneSheet(null);');
+    expect(created).toContain("canvas.addEventListener('webglcontextlost', onLost);");
+    // …and only the loss: the restore does not touch the slot, and nothing
+    // keeps a sheet shut while the stage is lost (the reader may open one
+    // again; the notice then stands in the band the sheet leaves).
+    const restored = created.slice(created.indexOf('const onRestored = () => {'), created.indexOf("canvas.addEventListener('webglcontextlost'"));
+    expect(restored).not.toContain('setPhoneSheet');
+    expect(APP_SOURCE.match(/setPhoneSheet\(null\)/g)).toHaveLength(3);
+    const change = APP_SOURCE.slice(
+      APP_SOURCE.indexOf('const changePhoneSheet = useCallback('),
+      APP_SOURCE.indexOf('const handleSelect = useCallback('),
+    );
+    expect(change).not.toContain('glContextLost');
+  });
+
   it('docks SND·06 in a phone\'s sheet: the HUD hands the slot, the Jukebox renders into it', () => {
     const hudWiring = APP_SOURCE.match(/<HudOverlay[\s\S]*?\/>/)?.[0] ?? '';
     expect(hudWiring).toContain('onSoundSheetSlot={setSoundSheetSlot}');
