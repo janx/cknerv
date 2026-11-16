@@ -317,6 +317,59 @@ describe('HUD camera frame', () => {
       expect(none).toHaveBeenCalledWith(asRoot);
     });
 
+    it('stands the hole\'s floor on a phone\'s module tabs, inside the safe area', () => {
+      function TabsHarness({ onFrame, tabs = true }: { onFrame: (frame: HudCameraFrame) => void; tabs?: boolean }) {
+        const stageRef = useRef<HTMLDivElement>(null);
+        const rootRef = useRef<HTMLDivElement>(null);
+        const leftRef = useRef<HTMLDivElement>(null);
+        const rightRef = useRef<HTMLDivElement>(null);
+        const barRef = useRef<HTMLDivElement>(null);
+        const tabsRef = useRef<HTMLDivElement>(null);
+        useHudCameraFrame(rootRef, leftRef, rightRef, 'phone', onFrame, barRef, stageRef, tabsRef);
+        return (
+          <div ref={stageRef} data-box="stage">
+            <div ref={rootRef} data-box="root">
+              <div ref={barRef} data-box="bar" />
+              {tabs ? <div ref={tabsRef} data-box="tabs" /> : null}
+            </div>
+          </div>
+        );
+      }
+      // 393×852, insets 59/34: the tabs' 60 px stand on the root's floor (818).
+      boxes = {
+        stage: { left: 0, top: 0, width: 393, height: 852 },
+        root: { left: 0, top: 59, width: 393, height: 759 },
+        bar: { left: 0, top: 59, width: 393, height: 44 },
+        tabs: { left: 0, top: 758, width: 393, height: 60 },
+      };
+      const onFrame = vi.fn();
+      render(<TabsHarness onFrame={onFrame} />);
+      expect(onFrame).toHaveBeenCalledWith({
+        width: 393, height: 852, hole: { left: 0, right: 393, top: 103, bottom: 758 },
+      });
+      cleanup();
+
+      // On its side: a 44 px ribbon over the 21 px home-indicator inset.
+      boxes = {
+        stage: { left: 0, top: 0, width: 852, height: 393 },
+        root: { left: 59, top: 0, width: 734, height: 372 },
+        bar: { left: 59, top: 0, width: 734, height: 44 },
+        tabs: { left: 59, top: 328, width: 734, height: 44 },
+      };
+      const side = vi.fn();
+      render(<TabsHarness onFrame={side} />);
+      expect(side).toHaveBeenCalledWith({
+        width: 852, height: 393, hole: { left: 59, right: 793, top: 44, bottom: 328 },
+      });
+      cleanup();
+
+      // A ribbon with no box yet claims nothing: the floor is the root's.
+      boxes.tabs = { left: 59, top: 0, width: 0, height: 0 };
+      const unlaid = vi.fn();
+      render(<TabsHarness onFrame={unlaid} />);
+      expect(unlaid.mock.calls[0][0].hole).toEqual({ left: 59, right: 793, top: 44, bottom: 372 });
+    });
+
     it('re-measures when only the stage changes, and not when nothing did', () => {
       boxes = {
         stage: { left: 0, top: 0, width: 393, height: 852 },

@@ -2142,6 +2142,80 @@ describe('HudOverlay — a phone wears the phone HUD, not the rails', () => {
     ]);
   });
 
+  it('stands the five module tabs under the stage, and a press marks a tab and does nothing else', () => {
+    page(393, 659);
+    const { container } = render(
+      <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} enrichmentSource={enrichmentSource} daoState={daoState} />,
+    );
+    const ribbon = container.querySelector('[data-module-tabs]') as HTMLElement;
+    expect(ribbon).not.toBeNull();
+    expect(ribbon.style.height).toBe('60px');
+    const tabs = Array.from(ribbon.querySelectorAll<HTMLElement>('[data-module-tab]'));
+    expect(tabs.map((tab) => tab.dataset.moduleTab)).toEqual(['chain', 'peers', 'cells', 'pulse', 'dao']);
+    // The fixture's readings: tip 16,204,887, one peer, 19,204 live, 8.37 G deposited.
+    expect(tabs.map((tab) => tab.querySelector('[data-module-tab-value]')?.textContent))
+      .toEqual(['16.20M', '1', '19.2K', expect.stringMatching(/S$|—/), '8.37G']);
+
+    const before = container.innerHTML.length;
+    fireEvent.click(tabs[0]);
+    expect(tabs[0].getAttribute('aria-pressed')).toBe('true');
+    expect(tabs[0].dataset.moduleTabOpen).toBe('true');
+    // …and nothing else: no panel stands anywhere on a phone yet.
+    expect(container.querySelector('[data-hud-panel]')).toBeNull();
+    expect(container.querySelector('[data-hud-occlusion="true"]')).toBeNull();
+    expect(container.querySelector('[role="menu"]')).toBeNull();
+    fireEvent.click(tabs[0]);
+    expect(tabs[0].getAttribute('aria-pressed')).toBe('false');
+    expect(container.innerHTML.length).toBe(before);
+  });
+
+  it('stands four tabs where DAO·05 has nothing to say', () => {
+    page(393, 659);
+    const { container } = render(
+      <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} />,
+    );
+    const tabs = Array.from(container.querySelectorAll<HTMLElement>('[data-module-tab]'));
+    expect(tabs.map((tab) => tab.dataset.moduleTab)).toEqual(['chain', 'peers', 'cells', 'pulse']);
+  });
+
+  it('lights the tabs in the boot count-off, in module order', () => {
+    page(393, 659);
+    vi.useFakeTimers();
+    resetBootSequenceForTest();
+    const { container } = render(
+      <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} />,
+    );
+    const opacity = (id: string) => (container.querySelector(`[data-module-tab="${id}"]`) as HTMLElement).style.opacity;
+    // Waiting for the galaxy: every tab a ghost.
+    expect(['chain', 'peers', 'cells', 'pulse'].map(opacity)).toEqual([BOOT_GHOST, BOOT_GHOST, BOOT_GHOST, BOOT_GHOST]);
+    act(() => { finishBootRecord(); });
+    tick(BOOT_BEAT_MS);
+    expect(opacity('chain')).toBe('1');
+    expect(opacity('peers')).toBe(BOOT_GHOST);
+    tick(BOOT_SETTLED_MS);
+    expect(['chain', 'peers', 'cells', 'pulse'].map(opacity)).toEqual(['1', '1', '1', '1']);
+    expect((container.firstElementChild as HTMLElement).dataset.hudBoot).toBe('done');
+  });
+
+  it('hands the camera the tabs\' top as the floor of the hole', () => {
+    page(393, 659);
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      const root = this.hasAttribute('data-hud-boot');
+      const bar = this.classList.contains('cknerv-status-strip');
+      const tabs = this.hasAttribute('data-module-tabs');
+      if (!root && !bar && !tabs) return RECT_ORIGINAL.call(this);
+      const top = tabs ? 599 : 0;
+      const height = root ? 659 : bar ? 44 : 60;
+      return { x: 0, y: top, left: 0, top, width: 393, height, right: 393, bottom: top + height, toJSON() {} } as DOMRect;
+    };
+    const onCameraFrame = vi.fn();
+    render(<HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} onCameraFrame={onCameraFrame} />);
+    expect(onCameraFrame).toHaveBeenCalledTimes(1);
+    expect(onCameraFrame).toHaveBeenCalledWith({
+      width: 393, height: 659, hole: { left: 0, right: 393, top: 44, bottom: 599 },
+    });
+  });
+
   it('hands the camera the whole root under the bar, with no rail to clear', () => {
     page(393, 659);
     HTMLElement.prototype.getBoundingClientRect = function () {

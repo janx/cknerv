@@ -79,8 +79,14 @@ import StreamHealthBanner from './StreamHealthBanner';
 import { subscribeHudClock, useHudClockMs, useHudClockSelector } from './hudClock';
 import { invalidateHudOcclusionRects } from '../hudOcclusion';
 import { useHudCameraFrame, type HudCameraFrame } from './useHudCameraFrame';
-import { useHudLayoutClass } from './hudLayoutClass';
+import { useHudLayoutClass, usePhoneDock } from './hudLayoutClass';
 import PhoneHud from './PhoneHud';
+import {
+  deriveModuleTabs,
+  MODULE_TAB_IDS,
+  type ModuleTab,
+  type ModuleTabId,
+} from '../../derives/moduleTabs.derive';
 
 // We're "syncing" (catching up, benign) if the node is in IBD, our tip trails the
 // network best-known by more than a couple of blocks, or most peers are ahead of us.
@@ -353,6 +359,9 @@ const DEFAULT_PANEL_VISIBILITY: HudPanelVisibility = {
   sound: true,
 };
 
+/** The rails' answer to "which tabs": none, as one identity. */
+const NO_MODULE_TABS: readonly ModuleTab[] = [];
+
 function isHudPanelId(id: string): id is HudPanelId {
   return (HUD_PANEL_IDS as readonly string[]).includes(id);
 }
@@ -583,6 +592,18 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
   // stand exactly as they did wherever the answer is `rails`.
   const layoutClass = useHudLayoutClass();
   const phone = layoutClass === 'phone';
+  const phoneDock = usePhoneDock();
+  // ——— Which module tab is open, on a phone ——————————————————————————————
+  //
+  // The overlay's, because what a tab stands for is a panel drawn from the
+  // readings this body holds. A press toggles it; nothing else reads it yet —
+  // the tab marks itself open and that is all a press does until a host for
+  // the open tab's panel exists.
+  const [openModuleTab, setOpenModuleTab] = useState<ModuleTabId | null>(null);
+  const pressModuleTab = useCallback((id: ModuleTabId) => {
+    setOpenModuleTab((current) => (current === id ? null : id));
+  }, []);
+  const moduleTabsRef = useRef<HTMLDivElement>(null);
   // ——— And the top bar folds for want of room, which is a measurement ———
   //
   // `useStatusStripFold` owns the rule and argues it in full; what happens
@@ -721,6 +742,14 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
     const { opacity, transition } = revealStageStyle(lit);
     return { ...base, opacity, transition, pointerEvents: lit ? base?.pointerEvents : 'none' };
   };
+  /** …and on a phone the modules the HUD brings up are its TABS, so the
+   *  count-off lights those, in the same order and on the same beat. Keyed on
+   *  the ritual's own state, so the ribbon's memo sees one object per beat. */
+  const tabBootStyles = useMemo(() => (phone
+    ? Object.fromEntries(MODULE_TAB_IDS.map((id) => [id, bootPanelStyle(id)])) as Partial<Record<ModuleTabId, CSSProperties>>
+    : undefined),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [phone, bootRitual, bootRoster, bootCounting, bootWaiting, bootLit]);
 
   // Menu order is module-number order — the codes ARE the registry, so the
   // list reads 01→08 regardless of which rail a panel docks on, and ·06 is in
@@ -818,8 +847,10 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
   // under it as well as between the rails — so the bar's height is part of
   // the layout the frame is keyed on, and a bar that folds re-measures.
   const stripRef = useRef<HTMLDivElement>(null);
-  const cameraLayoutKey = `${layoutClass}:${railsCollapsed}:${topBarHeight}:${HUD_PANEL_IDS.filter((id) => panelVisibility[id]).join(',')}`;
-  useHudCameraFrame(rootRef, leftRailRef, railRef, cameraLayoutKey, onCameraFrame, stripRef, stageRef);
+  // …and on a phone, the module tabs: their top is the hole's floor, and the
+  // ribbon's height is the dock's, so the dock is part of the layout too.
+  const cameraLayoutKey = `${layoutClass}${phone ? `:${phoneDock}` : ''}:${railsCollapsed}:${topBarHeight}:${HUD_PANEL_IDS.filter((id) => panelVisibility[id]).join(',')}`;
+  useHudCameraFrame(rootRef, leftRailRef, railRef, cameraLayoutKey, onCameraFrame, stripRef, stageRef, moduleTabsRef);
   const [railScrolls, setRailScrolls] = useState(false);
   const prevCond = useRef<EcgCondition>('FINE');
   const churn = useCellChurn(chain.tip, cellsStats.born, cellsStats.dead);
@@ -895,6 +926,18 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
     prev: prevCond.current,
   }));
   const avgMs = windowMeanMs(chain.recent_block_intervals_ms, ECG_WINDOW);
+  // The tabs' values, keyed on the readings they print and nothing else — a
+  // tick reaches ECG·04's own leaf, never this.
+  const daoDeposited = daoPanelAvailable ? daoState?.total_deposited_shannons ?? null : null;
+  const moduleTabs = useMemo<readonly ModuleTab[]>(() => (phone
+    ? deriveModuleTabs({
+      tip: chain.tip,
+      peerCount: summary.peerCount,
+      cellsLive: cellsStats.live,
+      pulseCondition: condition,
+      daoDepositedShannons: daoDeposited,
+    })
+    : NO_MODULE_TABS), [phone, chain.tip, summary.peerCount, cellsStats.live, condition, daoDeposited]);
   // …and the dwell, which is the other half: `useHeldAlert` keeps whatever this
   // computes on screen for `HUD_MOTION.hold` before it is allowed to fall, and
   // lets an escalation past immediately.
@@ -1055,7 +1098,17 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
           contract on the prop: whatever the app puts there must be safe to
           mount twice. */}
       {phone ? (
-        <PhoneHud {...stripProps} stripRef={stripRef} />
+        <PhoneHud
+          {...stripProps}
+          stripRef={stripRef}
+          tabs={moduleTabs}
+          openTab={openModuleTab}
+          onTabPress={pressModuleTab}
+          dock={phoneDock}
+          lastBlockTsMs={chain.last_block_ts_ms ?? null}
+          tabsRef={moduleTabsRef}
+          tabBootStyles={tabBootStyles}
+        />
       ) : (
         <StatusStrip
           {...stripProps}

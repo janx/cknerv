@@ -56,7 +56,13 @@ export const CAMERA_MIN_HOLE_PX = 2 * CAMERA_HOLE_MARGIN_PX + 1;
  *
  * Where the root IS the stage (every inset 0: a desktop, jsdom) each number is
  * the one it always was. A stage with no box — no ref, or a host that lays
- * nothing out — is measured as the root, which is the same statement. */
+ * nothing out — is measured as the root, which is the same statement.
+ *
+ * ⭐ AND A FLOOR, ON A PHONE. Given `bottomRef` — the phone's module tabs — the
+ * hole's `bottom` is the ribbon's top edge rather than the root's floor: the
+ * tabs stand across the whole width under the stage, and a galaxy fitted to
+ * the root's floor would sit with its near side behind them. Read under the
+ * same rule as the bar: a ribbon with no box yet claims nothing. */
 export function useHudCameraFrame(
   rootRef: RefObject<HTMLElement>,
   leftRef: RefObject<HTMLElement>,
@@ -65,6 +71,7 @@ export function useHudCameraFrame(
   onFrame: ((frame: HudCameraFrame) => void) | undefined,
   topRef?: RefObject<HTMLElement>,
   stageRef?: { readonly current: HTMLElement | null },
+  bottomRef?: RefObject<HTMLElement>,
 ): void {
   const lastInput = useRef<{
     width: number;
@@ -117,6 +124,12 @@ export function useHudCameraFrame(
         hole.top = Math.max(0, Math.min(height, barBox.bottom - stage.top));
         hole.bottom = Math.max(hole.top, rootBottom);
       }
+      const floorBox = bottomRef?.current?.getBoundingClientRect();
+      if (floorBox && floorBox.height > 0) {
+        const top = hole.top ?? (rootIsStage ? 0 : Math.max(0, Math.min(height, box.top - stage.top)));
+        hole.top = top;
+        hole.bottom = Math.max(top, Math.min(rootBottom, floorBox.top - stage.top));
+      }
       lastInput.current = {
         width, height, rootWidth: box.width, rootHeight: box.height, layoutKey,
       };
@@ -142,5 +155,5 @@ export function useHudCameraFrame(
     }
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
-  }, [rootRef, leftRef, rightRef, layoutKey, onFrame, topRef, stageRef]);
+  }, [rootRef, leftRef, rightRef, layoutKey, onFrame, topRef, stageRef, bottomRef]);
 }
