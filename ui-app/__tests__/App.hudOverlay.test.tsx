@@ -45,6 +45,33 @@ describe('HudOverlay wiring', () => {
     expect(APP_SOURCE).not.toContain('topBarActions={<Jukebox');
   });
 
+  it('owns a phone\'s sheet slot: a sheet opening clears a selection, a stage tap with one open closes it and selects nothing', () => {
+    const hudWiring = APP_SOURCE.match(/<HudOverlay[\s\S]*?\/>/)?.[0] ?? '';
+    expect(hudWiring).toContain('phoneSheet={phoneSheet}');
+    expect(hudWiring).toContain('onPhoneSheetChange={changePhoneSheet}');
+    const change = APP_SOURCE.slice(
+      APP_SOURCE.indexOf('const changePhoneSheet = useCallback('),
+      APP_SOURCE.indexOf('const handleSelect = useCallback('),
+    );
+    expect(change).toContain('if (selectionRef.current.cell !== null) clearCellSelection();');
+    expect(change).toContain('if (selectionRef.current.net !== null) setSelectedNetId(null);');
+    // A tap that would select a cell or a peer closes the sheet instead — after
+    // the orbit gate, so a drag that ends over a cell still orbits and nothing
+    // more — and so does a tap that lands on nothing.
+    const select = APP_SOURCE.slice(
+      APP_SOURCE.indexOf('const handleSelect = useCallback('),
+      APP_SOURCE.indexOf('const navigateCausalCell = useCallback('),
+    );
+    const gate = select.indexOf('orbitGestureSuppressesPointerAction(');
+    const close = select.indexOf('if (phoneSheetRef.current !== null) {\n      setPhoneSheet(null);\n      return;\n    }');
+    const chooses = select.indexOf('if (id.startsWith(CELL_SELECTION_PREFIX)) {');
+    expect(gate).toBeGreaterThan(-1);
+    expect(close).toBeGreaterThan(gate);
+    expect(chooses).toBeGreaterThan(close);
+    const missed = APP_SOURCE.slice(APP_SOURCE.indexOf('onPointerMissed={() => {'));
+    expect(missed.indexOf('if (phoneSheetRef.current !== null) {')).toBeLessThan(missed.indexOf('clearCellSelection();'));
+  });
+
   it('mounts the site link in the top bar independently of the sound module', () => {
     const hudWiring = APP_SOURCE.slice(APP_SOURCE.indexOf('<HudOverlay'), APP_SOURCE.indexOf('{soundVisible ?'));
     expect(hudWiring).toContain('topBarActions={TOP_BAR_ACTIONS}');

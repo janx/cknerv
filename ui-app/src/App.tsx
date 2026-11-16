@@ -34,6 +34,7 @@ import {
   CELLS_Y,
   CELL_SELECTION_PREFIX,
   type HudCameraFrame,
+  type PhoneSheetId,
   cellDetailViewFocus,
   chainNodeWorldPosition,
   canRecallConsensusMemory,
@@ -816,6 +817,24 @@ export default function App({
     // new Cell, so NeuralNetwork can stage two independent record layers.
     dispatchMemoryRecall({ type: 'inspect', targetCellId: nextCellId });
   }, []);
+  // ——— A phone's one sheet slot, owned here because the stage is ———————————
+  //
+  // The HUD draws the sheet (`PanelSheet`) and asks for every change; the app
+  // owns what the slot holds because two of its rules are about the scene:
+  // opening a sheet clears a selection, and with a sheet open a TAP on the
+  // stage closes it and selects nothing (O-10) — a drag still orbits and a
+  // pinch still zooms, because nothing is laid over the stage to eat them.
+  const [phoneSheet, setPhoneSheet] = useState<PhoneSheetId | null>(null);
+  const phoneSheetRef = useRef<PhoneSheetId | null>(null);
+  phoneSheetRef.current = phoneSheet;
+  const selectionRef = useRef({ cell: selectedCellId, net: selectedNetId });
+  selectionRef.current = { cell: selectedCellId, net: selectedNetId };
+  const changePhoneSheet = useCallback((next: PhoneSheetId | null) => {
+    setPhoneSheet(next);
+    if (next === null) return;
+    if (selectionRef.current.cell !== null) clearCellSelection();
+    if (selectionRef.current.net !== null) setSelectedNetId(null);
+  }, [clearCellSelection]);
   const handleSelect = useCallback((id: string | null) => {
     if (
       id == null
@@ -824,6 +843,10 @@ export default function App({
         performance.now(),
       )
     ) return;
+    if (phoneSheetRef.current !== null) {
+      setPhoneSheet(null);
+      return;
+    }
     if (id.startsWith(CELL_SELECTION_PREFIX)) {
       const nextCellId = Number(id.slice(CELL_SELECTION_PREFIX.length));
       if (!Number.isSafeInteger(nextCellId) || nextCellId < 0) return;
@@ -2379,6 +2402,8 @@ export default function App({
         producerView={producerView}
         onSoundVisibleChange={setSoundVisible}
         onCameraFrame={setCameraFrame}
+        phoneSheet={phoneSheet}
+        onPhoneSheetChange={changePhoneSheet}
       />
       {/* SND·06. The chip wears a module code, so the module registry's own
           menu lists it and this is what that switch reaches (D-14). It
@@ -2497,6 +2522,12 @@ export default function App({
               orbitGestureRef.current,
               performance.now(),
             )) return;
+            // With a phone's sheet open the tap closes the sheet (O-10); no
+            // selection can be standing, since opening the sheet cleared it.
+            if (phoneSheetRef.current !== null) {
+              setPhoneSheet(null);
+              return;
+            }
             clearCellSelection();
             setSelectedNetId(null);
           }}

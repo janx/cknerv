@@ -82,6 +82,7 @@ function ModuleTabs({
   lastBlockTsMs,
   tabsRef,
   bootStyles,
+  giveWay = 0,
 }: {
   tabs: readonly ModuleTab[];
   /** The open tab, or `null`. */
@@ -94,6 +95,10 @@ function ModuleTabs({
   /** The boot count-off's dress for each tab (opacity and pointer-events
    *  only): on a phone the tabs are the modules the HUD brings up. */
   bootStyles?: Partial<Record<ModuleTabId, CSSProperties>>;
+  /** How much of the ribbon's right end it gives up: a sheet docked on its
+   *  side stands from the bar to the floor, and the ribbon ends where the
+   *  sheet begins (the mock's narrowed ribbon) rather than running under it. */
+  giveWay?: number;
 }) {
   const height = MODULE_TABS_HEIGHT_PX[dock];
   return (
@@ -106,7 +111,7 @@ function ModuleTabs({
       style={{
         position: 'absolute',
         left: 0,
-        right: 0,
+        right: giveWay,
         bottom: 0,
         height,
         boxSizing: 'border-box',

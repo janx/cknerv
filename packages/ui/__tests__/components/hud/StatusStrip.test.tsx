@@ -22,7 +22,7 @@ vi.mock('leva', () => ({
   useControls: () => [{ quality: 'auto' }, levaMocks.setQuality],
 }));
 
-import StatusStrip from '../../../src/components/hud/StatusStrip';
+import StatusStrip, { PhoneMenuContent } from '../../../src/components/hud/StatusStrip';
 import {
   getStageCellsDisclosed,
   setStageCellsDisclosed,
@@ -813,10 +813,13 @@ describe('the phone bar', () => {
     actions: <a href="https://web5.info/">WEB5.INFO</a>,
     cellCount: 5_000,
   };
-  const openMenu = (container: HTMLElement) => {
-    fireEvent.click(container.querySelector('[data-phone-menu-toggle]') as HTMLElement);
-    return container.querySelector('[data-phone-menu]') as HTMLElement;
-  };
+  /** MENU's content as its host renders it: in the phone's sheet slot, as a
+   *  menu (`HudOverlay` → `PanelSheet`). */
+  const renderMenu = (extra: Partial<Parameters<typeof PhoneMenuContent>[0]> = {}) => render(
+    <div role="menu" aria-label="Menu" data-phone-menu>
+      <PhoneMenuContent {...phoneProps} {...extra} />
+    </div>,
+  ).container.querySelector('[data-phone-menu]') as HTMLElement;
 
   it('has no mobile layout left in its height table, and a 44 px phone row', async () => {
     const { STATUS_STRIP_HEIGHTS } = await import('../../../src/components/hud/StatusStrip');
@@ -855,15 +858,23 @@ describe('the phone bar', () => {
     expect(container.querySelector('[data-phone-menu-toggle]')).not.toBeNull();
   });
 
-  it('opens MENU onto QUALITY with 44 px tiers, the chip, the product link, BUILD and three switches', () => {
-    const onPanelVisibilityChange = vi.fn();
-    const { container } = render(
-      <StatusStrip {...phoneProps} onPanelVisibilityChange={onPanelVisibilityChange} phone />,
-    );
+  it('asks for MENU and says whether it is open; the sheet that holds it is the host\'s', () => {
+    const onMenuPress = vi.fn();
+    const { container, rerender } = render(<StatusStrip {...phoneProps} phone onMenuPress={onMenuPress} />);
     const toggle = container.querySelector('[data-phone-menu-toggle]') as HTMLElement;
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    const menu = openMenu(container);
+    fireEvent.click(toggle);
+    expect(onMenuPress).toHaveBeenCalledTimes(1);
+    // The strip renders no menu of its own: MENU opens in the sheet slot.
+    expect(container.querySelector('[role="menu"]')).toBeNull();
+    rerender(<StatusStrip {...phoneProps} phone onMenuPress={onMenuPress} menuOpen />);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('holds QUALITY with 44 px tiers, the chip, the product link, BUILD and the three modules', () => {
+    const onPanelVisibilityChange = vi.fn();
+    const onOpenInstrument = vi.fn();
+    const menu = renderMenu({ onPanelVisibilityChange, onOpenInstrument });
     expect(screen.getByRole('menu', { name: 'Menu' })).toBe(menu);
 
     const rows = Array.from(menu.querySelectorAll<HTMLElement>('[data-phone-menu-row]')).map(
@@ -885,23 +896,30 @@ describe('the phone bar', () => {
     expect(within(menu).getByRole('link', { name: '1.1.1@2f15937' }).getAttribute('href'))
       .toBe('https://example.invalid/commit/2f15937');
 
-    // The three switches, and only those three: the five modules are tabs.
+    // The three modules no tab stands for, and only those three. STAGE·07 and
+    // GL·08 OPEN in the slot (O-9) and never write the panel visibility…
+    const opens = within(menu).getAllByRole('menuitem');
+    expect(opens.map((row) => row.dataset.phoneMenuOpen)).toEqual(['stage', 'render']);
+    for (const row of opens) expect(row.style.height).toBe('44px');
+    fireEvent.click(opens[0]);
+    expect(onOpenInstrument).toHaveBeenCalledWith('stage');
+    fireEvent.click(opens[1]);
+    expect(onOpenInstrument).toHaveBeenCalledWith('render');
+    // …while SND·06 is still a switch until its player has a phone surface.
     const switches = within(menu).getAllByRole('menuitemcheckbox');
-    expect(switches.map((row) => row.dataset.phoneMenuSwitch)).toEqual(['stage', 'render', 'sound']);
-    expect(switches.map((row) => row.getAttribute('aria-checked'))).toEqual(['false', 'false', 'true']);
-    for (const row of switches) expect(row.style.height).toBe('44px');
+    expect(switches.map((row) => row.dataset.phoneMenuSwitch)).toEqual(['sound']);
+    expect(switches[0].getAttribute('aria-checked')).toBe('true');
+    expect(switches[0].style.height).toBe('44px');
     fireEvent.click(switches[0]);
-    expect(onPanelVisibilityChange).toHaveBeenCalledWith('stage', true);
-    fireEvent.click(switches[2]);
     expect(onPanelVisibilityChange).toHaveBeenCalledWith('sound', false);
+    expect(onPanelVisibilityChange).toHaveBeenCalledTimes(1);
   });
 
   it('names every row on every phone — no row wears a class a narrow bar hides', () => {
     // `hudTheme.ts` drops BUILD under 560 px and QUALITY / STAGE CELLS under
     // 380 for want of room in a BAR. MENU has the room, and on a 360 px phone
     // those rules used to leave a version with no name and tiers with no label.
-    const { container } = render(<StatusStrip {...phoneProps} phone />);
-    const menu = openMenu(container);
+    const menu = renderMenu();
     for (const hidden of ['cknerv-build-label', 'cknerv-quality-label', 'cknerv-cell-display-label']) {
       expect(menu.querySelector(`.${hidden}`), hidden).toBeNull();
     }
@@ -917,56 +935,10 @@ describe('the phone bar', () => {
 
   it('holds STAGE CELLS only while it stands, and the tiers are its door', () => {
     setStageCellsDisclosed(false);
-    const { container } = render(<StatusStrip {...phoneProps} phone />);
-    const menu = openMenu(container);
+    const menu = renderMenu();
     expect(menu.querySelector('[data-cell-display-control]')).toBeNull();
     fireEvent.click(menu.querySelector('[data-quality-option="med"]') as HTMLElement);
     expect(getQualityRuntimeSnapshot().mode).toBe('med');
     expect(menu.querySelector('[data-cell-display-control]')).not.toBeNull();
-  });
-
-  it('stands the menu where all of it is on the screen', () => {
-    // The 360 × 668 page: MENU at the bar's right end. A 320 px menu hung from
-    // its left edge would leave the screen, so it flips to the right edge and
-    // is clamped inside the 8 px room; it is capped at the room below the bar.
-    vi.stubGlobal('innerWidth', 360);
-    vi.stubGlobal('innerHeight', 668);
-    const original = HTMLElement.prototype.getBoundingClientRect;
-    HTMLElement.prototype.getBoundingClientRect = function measured(this: HTMLElement) {
-      if (!this.hasAttribute('data-phone-menu-control')) return original.call(this);
-      return {
-        x: 285, y: 0, left: 285, top: 0, right: 358, bottom: 44, width: 73, height: 44,
-        toJSON: () => ({}),
-      } as DOMRect;
-    };
-    try {
-      const { container } = render(<StatusStrip {...phoneProps} phone />);
-      const menu = openMenu(container);
-      expect(menu.style.top).toBe('44px');
-      expect(menu.style.left).toBe(`${360 - 8 - 320 - 285}px`);
-      expect(menu.style.maxHeight).toBe(`${668 - 8 - 44}px`);
-      expect(menu.style.overflowY).toBe('auto');
-      expect(menu.style.overflowX).toBe('hidden');
-    } finally {
-      HTMLElement.prototype.getBoundingClientRect = original;
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it('closes on Escape and on a press outside it', () => {
-    const { container } = render(
-      <div>
-        <StatusStrip {...phoneProps} phone />
-        <button type="button" data-outside>outside</button>
-      </div>,
-    );
-    openMenu(container);
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(container.querySelector('[data-phone-menu]')).toBeNull();
-    openMenu(container);
-    fireEvent.pointerDown(container.querySelector('[data-phone-menu]') as HTMLElement);
-    expect(container.querySelector('[data-phone-menu]')).not.toBeNull();
-    fireEvent.pointerDown(container.querySelector('[data-outside]') as HTMLElement);
-    expect(container.querySelector('[data-phone-menu]')).toBeNull();
   });
 });

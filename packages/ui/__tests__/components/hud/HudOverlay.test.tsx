@@ -79,6 +79,7 @@ vi.mock('../../../src/components/hud/CellNucleusPortrait', () => ({
   SCAN_PERIOD_S: 4.2,
 }));
 
+import { measureHudOcclusionRectsForTest } from '../../../src/components/hudOcclusion';
 import HudOverlay, {
   chainPanelHeadPx,
   RAILS_COLLAPSE_HOLE_PX,
@@ -2128,21 +2129,23 @@ describe('HudOverlay — a phone wears the phone HUD, not the rails', () => {
     expect(banner.style.top).toBe('44px');
   });
 
-  it('lists the phone\'s three switches in MENU, in module order', () => {
+  it('lists the phone\'s three modules in MENU, in module order', () => {
     page(393, 659);
     const { container } = render(
       <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} />,
     );
     fireEvent.click(container.querySelector('[data-phone-menu-toggle]') as HTMLElement);
-    const switches = Array.from(container.querySelectorAll<HTMLElement>('[data-phone-menu-switch]'));
-    expect(switches.map((row) => row.textContent)).toEqual([
+    // STAGE·07 and GL·08 OPEN in the sheet slot (O-9); SND·06 is still the
+    // switch it was until its player has a surface on a phone.
+    const rows = Array.from(container.querySelectorAll<HTMLElement>('[data-phone-menu-switch], [data-phone-menu-open]'));
+    expect(rows.map((row) => row.textContent)).toEqual([
       'SND·06JUKEBOXON',
-      'STAGE·07STAGE SAMPLEOFF',
-      'GL·08RENDER STATSOFF',
+      'STAGE·07STAGE SAMPLEOPEN',
+      'GL·08RENDER STATSOPEN',
     ]);
   });
 
-  it('stands the five module tabs under the stage, and a press marks a tab and does nothing else', () => {
+  it('stands the five module tabs under the stage, and a press opens the tab\'s panel and marks the tab', () => {
     page(393, 659);
     const { container } = render(
       <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} enrichmentSource={enrichmentSource} daoState={daoState} />,
@@ -2156,16 +2159,23 @@ describe('HudOverlay — a phone wears the phone HUD, not the rails', () => {
     expect(tabs.map((tab) => tab.querySelector('[data-module-tab-value]')?.textContent))
       .toEqual(['16.20M', '1', '19.2K', expect.stringMatching(/S$|—/), '8.37G']);
 
+    vi.useFakeTimers();
     const before = container.innerHTML.length;
+    // At rest no panel stands anywhere on a phone.
+    expect(container.querySelector('[data-hud-panel]')).toBeNull();
+    expect(container.querySelector('[data-hud-occlusion="true"]')).toBeNull();
     fireEvent.click(tabs[0]);
     expect(tabs[0].getAttribute('aria-pressed')).toBe('true');
     expect(tabs[0].dataset.moduleTabOpen).toBe('true');
-    // …and nothing else: no panel stands anywhere on a phone yet.
-    expect(container.querySelector('[data-hud-panel]')).toBeNull();
-    expect(container.querySelector('[data-hud-occlusion="true"]')).toBeNull();
+    // …and the press opens CKB·01 in the sheet, and nothing else.
+    const sheet = container.querySelector('[data-phone-sheet]') as HTMLElement;
+    expect(sheet.dataset.phoneSheet).toBe('chain');
+    expect(Array.from(container.querySelectorAll<HTMLElement>('[data-hud-panel]')).map((el) => el.dataset.hudPanel)).toEqual(['chain']);
     expect(container.querySelector('[role="menu"]')).toBeNull();
     fireEvent.click(tabs[0]);
     expect(tabs[0].getAttribute('aria-pressed')).toBe('false');
+    act(() => { vi.advanceTimersByTime(HUD_MOTION.enter); });
+    expect(container.querySelector('[data-phone-sheet]')).toBeNull();
     expect(container.innerHTML.length).toBe(before);
   });
 
@@ -2231,5 +2241,207 @@ describe('HudOverlay — a phone wears the phone HUD, not the rails', () => {
     expect(onCameraFrame).toHaveBeenCalledWith({
       width: 393, height: 659, hole: { left: 0, right: 393, top: 59, bottom: 659 },
     });
+  });
+});
+
+describe('HudOverlay — the phone\'s one sheet (T8)', () => {
+  /** A phone page that answers every query the phone HUD asks: both clauses
+   *  of the class, the dock's aspect, and — so the sheet simply stands and
+   *  simply goes — reduced motion. */
+  const phonePage = (width: number, height: number) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('prefers-reduced-motion')
+        ? true
+        : query.includes('min-aspect-ratio')
+          ? width >= height
+          : query.split(',').some((clause) => {
+            const m = /max-(width|height):\s*(\d+)px/.exec(clause);
+            return m ? (m[1] === 'width' ? width : height) <= Number(m[2]) : false;
+          }),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+  };
+  const hud = (extra: Partial<Parameters<typeof HudOverlay>[0]> = {}) => (
+    <HudOverlay
+      chain={chain}
+      peers={peers}
+      localNode={localNode}
+      cellsStats={cellsStats}
+      enrichmentSource={enrichmentSource}
+      daoState={daoState}
+      {...extra}
+    />
+  );
+  const tab = (container: HTMLElement, id: string) =>
+    container.querySelector(`[data-module-tab="${id}"]`) as HTMLElement;
+  const sheets = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll<HTMLElement>('[data-phone-sheet]')).map((el) => el.dataset.phoneSheet);
+  const panels = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll<HTMLElement>('[data-hud-panel]')).map((el) => el.dataset.hudPanel);
+
+  it('holds one instrument at a time: a tab, another tab, MENU, a MENU row', () => {
+    phonePage(393, 659);
+    const { container } = render(hud());
+    fireEvent.click(tab(container, 'chain'));
+    expect(sheets(container)).toEqual(['chain']);
+    expect(panels(container)).toEqual(['chain']);
+    fireEvent.click(tab(container, 'peers'));
+    expect(sheets(container)).toEqual(['peers']);
+    expect(panels(container)).toEqual(['peers']);
+    expect(tab(container, 'chain').getAttribute('aria-pressed')).toBe('false');
+    expect(tab(container, 'peers').getAttribute('aria-pressed')).toBe('true');
+
+    const menuToggle = container.querySelector('[data-phone-menu-toggle]') as HTMLElement;
+    fireEvent.click(menuToggle);
+    expect(sheets(container)).toEqual(['menu']);
+    expect(panels(container)).toEqual([]);
+    expect(menuToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(tab(container, 'peers').getAttribute('aria-pressed')).toBe('false');
+    // MENU is a menu in the slot, where the harness looks for one.
+    const menu = container.querySelector('[data-phone-sheet="menu"] [role="menu"]') as HTMLElement;
+    expect(menu.getAttribute('aria-label')).toBe('Menu');
+    expect(menu.querySelector('[data-phone-menu-row="quality"]')).not.toBeNull();
+
+    // A MENU row opens its instrument in the same slot, and MENU closes.
+    fireEvent.click(container.querySelector('[data-phone-menu-open="stage"]') as HTMLElement);
+    expect(sheets(container)).toEqual(['stage']);
+    expect(panels(container)).toEqual(['stage']);
+    expect(menuToggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(menuToggle);
+    fireEvent.click(container.querySelector('[data-phone-menu-open="render"]') as HTMLElement);
+    expect(sheets(container)).toEqual(['render']);
+    expect(panels(container)).toEqual(['render']);
+  });
+
+  it('opens STAGE·07 and GL·08 without writing the desktop\'s panel visibility', () => {
+    phonePage(393, 659);
+    const { container } = render(hud());
+    fireEvent.click(container.querySelector('[data-phone-menu-toggle]') as HTMLElement);
+    fireEvent.click(container.querySelector('[data-phone-menu-open="stage"]') as HTMLElement);
+    fireEvent.click(container.querySelector('[data-phone-menu-toggle]') as HTMLElement);
+    // The rows say OPEN, not ON: the visibility record was never written.
+    expect(container.querySelector('[data-phone-menu-open="stage"]')?.textContent).toBe('STAGE·07STAGE SAMPLEOPEN');
+    expect(container.querySelector('[data-phone-menu-switch="stage"]')).toBeNull();
+  });
+
+  it('closes on the tab pressed again, on its ×, and on Escape', () => {
+    phonePage(393, 659);
+    const { container } = render(hud());
+    fireEvent.click(tab(container, 'cells'));
+    fireEvent.click(tab(container, 'cells'));
+    expect(sheets(container)).toEqual([]);
+    fireEvent.click(tab(container, 'cells'));
+    fireEvent.click(container.querySelector('[data-phone-sheet-close] button') as HTMLElement);
+    expect(sheets(container)).toEqual([]);
+    fireEvent.click(tab(container, 'pulse'));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(sheets(container)).toEqual([]);
+    fireEvent.click(container.querySelector('[data-phone-menu-toggle]') as HTMLElement);
+    fireEvent.click(container.querySelector('[data-phone-menu-toggle]') as HTMLElement);
+    expect(sheets(container)).toEqual([]);
+  });
+
+  it('leaves Escape to anything further in that has claimed it', () => {
+    phonePage(393, 659);
+    const { container } = render(hud());
+    fireEvent.click(tab(container, 'pulse'));
+    const claim = (event: KeyboardEvent) => event.preventDefault();
+    window.addEventListener('keydown', claim, true);
+    try {
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(sheets(container)).toEqual(['pulse']);
+    } finally {
+      window.removeEventListener('keydown', claim, true);
+    }
+  });
+
+  it('hands each panel the measure a collapsed rail hands it', () => {
+    phonePage(393, 659);
+    const { container } = render(hud());
+    const measure = (id: string) => {
+      fireEvent.click(tab(container, id));
+      const frame = container.querySelector(`[data-phone-sheet] [data-hud-panel="${id}"] [data-hud-occlusion="true"]`) as HTMLElement;
+      return Number.parseFloat(frame.style.width.replace(/^min\(/, '').split('px')[0]);
+    };
+    // CKB·01 / ECG·04 / DAO·05 at the dense 268 measure, PEER·02 / CELL·03 at
+    // their dense 210 — the panels a collapsed rail draws, not new ones.
+    expect(measure('chain')).toBe(268);
+    expect(measure('peers')).toBe(210);
+    expect(measure('cells')).toBe(210);
+    expect(measure('pulse')).toBe(268);
+    expect(measure('dao')).toBe(268);
+  });
+
+  it('is an occluder the inspection reads, like a rail', () => {
+    phonePage(393, 659);
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      if (!this.hasAttribute('data-phone-sheet')) return RECT_ORIGINAL.call(this);
+      return { x: 0, y: 300, left: 0, top: 300, width: 393, height: 299, right: 393, bottom: 599, toJSON() {} } as DOMRect;
+    };
+    const { container } = render(hud());
+    fireEvent.click(tab(container, 'chain'));
+    const sheet = container.querySelector('[data-phone-sheet]') as HTMLElement;
+    expect(sheet.dataset.hudOcclusion).toBe('true');
+    expect(measureHudOcclusionRectsForTest()).toContainEqual({ left: 0, top: 300, right: 393, bottom: 599 });
+  });
+
+  it('docks under the stage on the tabs in portrait, and beside it on its side with the ribbon giving way', () => {
+    phonePage(393, 659);
+    const portrait = render(hud());
+    fireEvent.click(tab(portrait.container, 'chain'));
+    const under = portrait.container.querySelector('[data-phone-sheet]') as HTMLElement;
+    expect(under.dataset.phoneSheetDock).toBe('bottom');
+    expect(under.style.bottom).toBe('60px');
+    expect((portrait.container.querySelector('[data-module-tabs]') as HTMLElement).style.right).toBe('0px');
+    cleanup();
+
+    phonePage(852, 393);
+    const side = render(hud());
+    const ribbon = side.container.querySelector('[data-module-tabs]') as HTMLElement;
+    expect(ribbon.style.right).toBe('0px');
+    fireEvent.click(tab(side.container, 'chain'));
+    const beside = side.container.querySelector('[data-phone-sheet]') as HTMLElement;
+    expect(beside.dataset.phoneSheetDock).toBe('right');
+    expect(beside.style.top).toBe('44px');
+    expect(beside.style.width).toBe('360px');
+    expect(ribbon.style.right).toBe('360px');
+    fireEvent.click(tab(side.container, 'chain'));
+    expect(ribbon.style.right).toBe('0px');
+  });
+
+  it('can be owned by the host: it shows what it is told and asks for every change', () => {
+    phonePage(393, 659);
+    const onPhoneSheetChange = vi.fn();
+    const { container, rerender } = render(hud({ phoneSheet: 'peers', onPhoneSheetChange }));
+    expect(sheets(container)).toEqual(['peers']);
+    fireEvent.click(tab(container, 'chain'));
+    expect(onPhoneSheetChange).toHaveBeenLastCalledWith('chain');
+    // Nothing moves until the host says so.
+    expect(sheets(container)).toEqual(['peers']);
+    rerender(hud({ phoneSheet: 'chain', onPhoneSheetChange }));
+    expect(sheets(container)).toEqual(['chain']);
+    fireEvent.click(tab(container, 'chain'));
+    expect(onPhoneSheetChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it('announces every change even when it keeps the slot itself', () => {
+    phonePage(393, 659);
+    const onPhoneSheetChange = vi.fn();
+    const { container } = render(hud({ onPhoneSheetChange }));
+    fireEvent.click(tab(container, 'dao'));
+    fireEvent.click(container.querySelector('[data-phone-menu-toggle]') as HTMLElement);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onPhoneSheetChange.mock.calls).toEqual([['dao'], ['menu'], [null]]);
+  });
+
+  it('closes what the slot held when the page is not a phone, and stands no sheet there', () => {
+    phonePage(1280, 900);
+    const onPhoneSheetChange = vi.fn();
+    const { container } = render(hud({ phoneSheet: 'chain', onPhoneSheetChange }));
+    expect(onPhoneSheetChange).toHaveBeenCalledWith(null);
+    expect(container.querySelector('[data-phone-sheet]')).toBeNull();
+    // The rails stand as they always did.
+    expect(container.querySelector('[data-hud-left-rail]')).not.toBeNull();
   });
 });

@@ -419,20 +419,12 @@ function PanelVisibilityControl({ panels, onChange, compact = false, menuOffset 
 // word and one button (the plan's D-3). Everything else the wide row carries —
 // the quality rail, the STAGE CELLS cap once it stands, the ckbadger chip and
 // its link, the product's link, the build — stands behind MENU, with the three
-// module switches that no module tab stands for: SND·06, STAGE·07 and GL·08.
+// modules no module tab stands for: SND·06, STAGE·07 and GL·08.
 //
-// The CONTENT is its own component (`PhoneMenuContent`) so it can be hosted
-// by whatever opens it. Today that host is the simplest one that keeps all of
-// it reachable and on the screen: a dropdown hung from MENU and placed by the
-// rule the PANELS menu uses (`menuPlacement.ts`).
-
-/** The phone menu's measure: QUALITY and its four 44 px tiers, the widest row,
- *  with room on either side — and the room a 360 px page leaves (`MENU_EDGE_PX`
- *  each side) holds it. */
-const PHONE_MENU_WIDTH_PX = 320;
-
-/** The modules MENU switches: the ones no module tab stands for. */
-const PHONE_MENU_SWITCH_IDS: readonly string[] = ['sound', 'stage', 'render'];
+// MENU is not a dropdown: it opens in the phone's one sheet slot, the same
+// host the five tabs use (`PanelSheet`), so opening it closes whatever the slot
+// held. The bar's button only says MENU is open and asks for it; the CONTENT is
+// its own component (`PhoneMenuContent`), rendered by that host.
 
 /** What MENU holds, and what a host hands it — the same values the strip is
  *  handed, less the layout. */
@@ -446,7 +438,17 @@ export interface PhoneMenuContentProps {
   actions?: ReactNode;
   panelControls?: readonly HudPanelControl[];
   onPanelVisibilityChange?: (id: string, visible: boolean) => void;
+  /** Open one of the instruments MENU lists in the sheet slot (O-9): a row
+   *  that opens, not a switch — a phone never writes the desktop's panel
+   *  visibility. */
+  onOpenInstrument?: (id: string) => void;
 }
+
+/** The instruments MENU OPENS in the slot, in module order. */
+const PHONE_MENU_OPEN_IDS: readonly string[] = ['stage', 'render'];
+/** …and the one it still switches, until SND·06 has a surface of its own on
+ *  a phone. */
+const PHONE_MENU_SWITCH_IDS: readonly string[] = ['sound'];
 
 /** One row of the menu: a hand's height, and the section rule between rows —
  *  the menu stands on `stageGround` at 0.96, where the strip's 0.07 would be
@@ -461,11 +463,45 @@ const PHONE_MENU_ROW_STYLE: CSSProperties = {
 };
 const PHONE_MENU_FIRST_ROW_STYLE: CSSProperties = { ...PHONE_MENU_ROW_STYLE, borderTop: 0 };
 
+/** A module row: code, name, and the word that says what a press does. */
+function phoneMenuModuleRowStyle(lit: boolean): CSSProperties {
+  return {
+    appearance: 'none',
+    display: 'grid',
+    gridTemplateColumns: '72px minmax(0,1fr) auto',
+    alignItems: 'center',
+    width: '100%',
+    height: TOUCH_TARGET_MIN_PX,
+    padding: '0 12px',
+    border: 0,
+    borderTop: `1px solid ${rgba(HUD_COLORS.cyanWire, 0.16)}`,
+    background: lit ? rgba(HUD_COLORS.cyanWire, 0.035) : 'transparent',
+    color: lit ? HUD_COLORS.cyanWire : HUD_COLORS.dim,
+    fontFamily: HUD_FONTS.mono,
+    fontSize: HUD_TYPE.section,
+    lineHeight: 1,
+    textAlign: 'left',
+    cursor: 'pointer',
+  };
+}
+
+function PhoneMenuModuleRow({ panel, word }: { panel: HudPanelControl; word: string }) {
+  return (
+    <>
+      <span style={{ letterSpacing: 0.6 }}>{panel.code}</span>
+      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', letterSpacing: 0.9 }}>
+        {panel.label}
+      </span>
+      <span style={{ fontSize: HUD_TYPE.label, letterSpacing: 0.6 }}>{word}</span>
+    </>
+  );
+}
+
 /**
  * EVERYTHING THE PHONE'S BAR DOES NOT CARRY, in one column of rows a hand can
  * press: QUALITY with 44 px tiers, STAGE CELLS while it stands, the ckbadger
  * chip beside the product's link, BUILD, and the SND·06 / STAGE·07 / GL·08
- * switches. Every control in it is the strip's own — the same stores, the same
+ * rows. Every control in it is the strip's own — the same stores, the same
  * disclosure — so a tier chosen here is the tier the desktop bar shows.
  */
 export function PhoneMenuContent({
@@ -476,13 +512,14 @@ export function PhoneMenuContent({
   actions,
   panelControls,
   onPanelVisibilityChange,
+  onOpenInstrument,
 }: PhoneMenuContentProps) {
   const stageCellsStands = stageCellsControlStands(
     useStageCellsDisclosed(),
     useCellDisplayRuntime().mode,
   );
-  const switches = (panelControls ?? []).filter(
-    (panel) => PHONE_MENU_SWITCH_IDS.includes(panel.id),
+  const modules = (panelControls ?? []).filter(
+    (panel) => PHONE_MENU_OPEN_IDS.includes(panel.id) || PHONE_MENU_SWITCH_IDS.includes(panel.id),
   );
   return (
     <div data-phone-menu-content style={{ display: 'flex', flexDirection: 'column' }}>
@@ -520,7 +557,25 @@ export function PhoneMenuContent({
           <BuildChip build={build} named />
         </div>
       ) : null}
-      {onPanelVisibilityChange ? switches.map((panel) => (
+      {modules.map((panel) => (PHONE_MENU_OPEN_IDS.includes(panel.id) ? (
+        onOpenInstrument ? (
+          <button
+            key={panel.id}
+            type="button"
+            role="menuitem"
+            aria-label={`Open ${panel.label}`}
+            data-phone-menu-open={panel.id}
+            className="cknerv-hud-control-button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpenInstrument(panel.id);
+            }}
+            style={phoneMenuModuleRowStyle(false)}
+          >
+            <PhoneMenuModuleRow panel={panel} word="OPEN" />
+          </button>
+        ) : null
+      ) : onPanelVisibilityChange ? (
         <button
           key={panel.id}
           type="button"
@@ -533,95 +588,23 @@ export function PhoneMenuContent({
             event.stopPropagation();
             onPanelVisibilityChange(panel.id, !panel.visible);
           }}
-          style={{
-            appearance: 'none',
-            display: 'grid',
-            gridTemplateColumns: '72px minmax(0,1fr) auto',
-            alignItems: 'center',
-            width: '100%',
-            height: TOUCH_TARGET_MIN_PX,
-            padding: '0 12px',
-            border: 0,
-            borderTop: `1px solid ${rgba(HUD_COLORS.cyanWire, 0.16)}`,
-            background: panel.visible ? rgba(HUD_COLORS.cyanWire, 0.035) : 'transparent',
-            color: panel.visible ? HUD_COLORS.cyanWire : HUD_COLORS.dim,
-            fontFamily: HUD_FONTS.mono,
-            fontSize: HUD_TYPE.section,
-            lineHeight: 1,
-            textAlign: 'left',
-            cursor: 'pointer',
-          }}
+          style={phoneMenuModuleRowStyle(panel.visible)}
         >
-          <span style={{ letterSpacing: 0.6 }}>{panel.code}</span>
-          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', letterSpacing: 0.9 }}>
-            {panel.label}
-          </span>
-          <span style={{ fontSize: HUD_TYPE.label, letterSpacing: 0.6 }}>
-            {panel.visible ? 'ON' : 'OFF'}
-          </span>
+          <PhoneMenuModuleRow panel={panel} word={panel.visible ? 'ON' : 'OFF'} />
         </button>
-      )) : null}
+      ) : null))}
     </div>
   );
 }
 
-/** MENU and the dropdown that hosts `PhoneMenuContent` for now — placed the
- *  way the PANELS menu is (`menuPlacement.ts`), closed by Escape and by a
- *  press anywhere outside it. */
-function PhoneMenuControl({ menuOffset, ...content }: PhoneMenuContentProps & {
-  /** Where the menu's top hangs below the control's: the bar's height, so it
-   *  opens at the bar's floor. */
-  menuOffset: number;
+/** MENU: the bar's one control. It says whether MENU is the open sheet and
+ *  asks for it; the sheet is the host's (`PanelSheet`). */
+function PhoneMenuControl({ open, onPress }: {
+  open: boolean;
+  onPress?: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const closeOutside = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    // The innermost thing claims Escape, in CAPTURE, as the PANELS menu does.
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      setOpen(false);
-    };
-    document.addEventListener('pointerdown', closeOutside);
-    document.addEventListener('keydown', closeOnEscape, true);
-    return () => {
-      document.removeEventListener('pointerdown', closeOutside);
-      document.removeEventListener('keydown', closeOnEscape, true);
-    };
-  }, [open]);
-
-  const [placement, setPlacement] = useState<MenuPlacement | null>(null);
-  useLayoutEffect(() => {
-    if (!open) return undefined;
-    const place = () => {
-      const root = rootRef.current;
-      if (!root || typeof window === 'undefined') return;
-      const next = menuPlacement(
-        root.getBoundingClientRect(),
-        PHONE_MENU_WIDTH_PX,
-        { width: window.innerWidth, height: window.innerHeight },
-        readSafeAreaInsets(document),
-        menuOffset,
-      );
-      setPlacement((current) => (
-        current && current.left === next.left && current.maxHeight === next.maxHeight
-          ? current
-          : next
-      ));
-    };
-    place();
-    window.addEventListener('resize', place);
-    return () => window.removeEventListener('resize', place);
-  }, [open, menuOffset]);
-
   return (
     <div
-      ref={rootRef}
       data-phone-menu-control
       style={{
         position: 'relative',
@@ -642,7 +625,7 @@ function PhoneMenuControl({ menuOffset, ...content }: PhoneMenuContentProps & {
         onPointerDown={(event) => event.stopPropagation()}
         onClick={(event) => {
           event.stopPropagation();
-          setOpen((current) => !current);
+          onPress?.();
         }}
         style={{
           appearance: 'none',
@@ -667,35 +650,6 @@ function PhoneMenuControl({ menuOffset, ...content }: PhoneMenuContentProps & {
         <PanelGridMark size={HUD_TYPE.title} />
         <span>MENU</span>
       </button>
-      {open ? (
-        <div
-          role="menu"
-          aria-label="Menu"
-          data-phone-menu
-          onPointerDown={(event) => event.stopPropagation()}
-          style={{
-            position: 'absolute',
-            zIndex: 60,
-            top: menuOffset,
-            left: placement?.left ?? 0,
-            width: PHONE_MENU_WIDTH_PX,
-            maxWidth: viewportMinusSafeArea('width', 16),
-            boxSizing: 'border-box',
-            clipPath: PLATE_CUT_CLIP,
-            padding: '2px 4px 4px',
-            border: `1px solid ${rgba(HUD_COLORS.cyanWire, 0.34)}`,
-            background: rgba(HUD_COLORS.stageGround, 0.96),
-            boxShadow: `0 8px 28px ${rgba(HUD_COLORS.ground, 0.72)}, 0 0 18px ${rgba(HUD_COLORS.cyanWire, 0.08)}`,
-            fontFamily: HUD_FONTS.mono,
-            maxHeight: placement?.maxHeight,
-            overflowX: 'hidden',
-            overflowY: 'auto',
-            overscrollBehavior: 'contain',
-          }}
-        >
-          <PhoneMenuContent {...content} />
-        </div>
-      ) : null}
     </div>
   );
 }
@@ -1342,6 +1296,8 @@ function StatusStrip({
   onPanelVisibilityChange,
   compact = false,
   phone = false,
+  menuOpen = false,
+  onMenuPress,
   probe = false,
   probeRef,
   stripRef,
@@ -1381,6 +1337,10 @@ function StatusStrip({
    *  class (`hudLayoutClass.ts`), which is a design and not a fit — so it is
    *  told, like `compact`, and wins over it. */
   phone?: boolean;
+  /** The phone's MENU: whether it is the open sheet, and the press that asks
+   *  for it. The sheet that hosts it is the host's, not the strip's. */
+  menuOpen?: boolean;
+  onMenuPress?: () => void;
   /** Render as the PROBE: the wide row, laid out at its natural width, hidden,
    *  and there for no reason but to be measured.
    *
@@ -1563,16 +1523,7 @@ function StatusStrip({
         {enrichmentSource
           ? <PhoneSourceWord source={enrichmentSource} />
           : <span style={{ flex: '1 1 auto' }} />}
-        <PhoneMenuControl
-          build={build}
-          cellCount={cellCount}
-          cellCapacity={cellCapacity}
-          enrichmentSource={enrichmentSource}
-          actions={actions}
-          panelControls={panelControls}
-          onPanelVisibilityChange={onPanelVisibilityChange}
-          menuOffset={barHeight}
-        />
+        <PhoneMenuControl open={menuOpen} onPress={onMenuPress} />
         {accentRail}
       </div>
     );

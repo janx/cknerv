@@ -6,6 +6,7 @@ import {
   ECG_SPAN_BEATS,
   drawStripChart,
   ecgCanvasSize,
+  ecgPaperRatio,
   reconstructArrivals,
 } from './ecgTrace';
 import { HUD_COLORS, HUD_FONTS, HUD_TYPE, rgba } from './hudTheme';
@@ -119,10 +120,18 @@ function BlockCadenceEcg({
     if (!ctx || typeof ctx.fillRect !== 'function' || typeof ctx.clearRect !== 'function' || typeof ctx.setLineDash !== 'function') return;
     // The paper is as wide as the box the rail leaves it, at the display's own
     // ratio — see `ecgCanvasSize`. Re-taken on every resize, because a rail
-    // that collapses is a canvas that changed width without a remount.
-    let paper = ecgCanvasSize(cv.clientWidth, window.devicePixelRatio ?? 1);
+    // that collapses is a canvas that changed width without a remount — and
+    // when the zoom it stands under moves (a phone's sheet, `ecgPaperRatio`),
+    // which no resize announces: its `clientWidth` is the unzoomed one.
+    const ratio = () => ecgPaperRatio(
+      window.devicePixelRatio ?? 1,
+      (cv as HTMLCanvasElement & { currentCSSZoom?: number }).currentCSSZoom,
+    );
+    let paperRatio = ratio();
+    let paper = ecgCanvasSize(cv.clientWidth, paperRatio);
     const resize = () => {
-      paper = ecgCanvasSize(cv.clientWidth, window.devicePixelRatio ?? 1);
+      paperRatio = ratio();
+      paper = ecgCanvasSize(cv.clientWidth, paperRatio);
       if (cv.width !== paper.bitmapWidth) cv.width = paper.bitmapWidth;
       if (cv.height !== paper.bitmapHeight) cv.height = paper.bitmapHeight;
       // Setting either dimension resets the context, so the transform is
@@ -134,6 +143,7 @@ function BlockCadenceEcg({
     };
     resize();
     const draw = (nowMs: number) => {
+      if (ratio() !== paperRatio) resize();
       const s = live.current;
       // clamp >=0: last_block_ts_ms (fresh receive time) can sit just ahead of a
       // throttled clock, which would otherwise paint a negative gap.

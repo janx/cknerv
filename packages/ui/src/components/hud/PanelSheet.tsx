@@ -1,0 +1,257 @@
+import { useLayoutEffect, useRef, useState } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
+import type { PhoneDock } from './hudLayoutClass';
+import {
+  PHONE_SHEET_FOOT_PX,
+  PHONE_SHEET_GUTTER_PX,
+  PHONE_SHEET_HEAD_PX,
+  PHONE_SHEET_SIDE_WIDTH_PX,
+  panelSheetZoom,
+  phoneSheetContentWidth,
+  type PhoneSheetId,
+} from './phoneSheet';
+import { HUD_COLORS, HUD_MOTION, rgba } from './hudTheme';
+import { CloseButton } from './primitives';
+
+/**
+ * A PANEL, ENLARGED TO FILL ITS SHEET (the plan's D-6). The panel lays itself
+ * out exactly as a collapsed rail lays it out — the host measures it at its
+ * own width (`max-content`) — and CSS `zoom` carries it to the room the sheet
+ * has: one line per sheet, and the panel never learns it is on a phone.
+ *
+ * ⚠️ `offsetWidth`, never the client rect: under `zoom` the client rect is the
+ * ENLARGED box (Chromium 157, measured), and a measure taken off it would feed
+ * the zoom back into itself. `offsetWidth` is the box in the panel's own
+ * pixels, which is what the arithmetic divides by.
+ */
+export function SheetZoom({ available, children }: { available: number; children: ReactNode }) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const [natural, setNatural] = useState(0);
+  useLayoutEffect(() => {
+    const host = hostRef.current;
+    if (!host) return undefined;
+    const measure = () => setNatural(host.offsetWidth);
+    measure();
+    // A panel whose width is its content (GL·08 states none) can change it.
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(host);
+    return () => observer.disconnect();
+  }, []);
+  const zoom = panelSheetZoom(available, natural);
+  return (
+    <div data-phone-sheet-zoom={zoom} style={{ zoom }}>
+      <div ref={hostRef} style={{ width: 'max-content' }}>{children}</div>
+    </div>
+  );
+}
+
+/** What a slot is called, and the colour of its edge. */
+export interface PhoneSheetDescription {
+  label: string;
+  closeTitle: string;
+  accent: string;
+}
+
+/** How long the sheet takes to arrive and to leave: an object entering the
+ *  stage, the rung for exactly that. */
+const SHEET_MOTION_MS = HUD_MOTION.enter;
+
+/**
+ * THE PHONE'S ONE SHEET: one host, one instrument at a time (the user's R1).
+ *
+ * Under the stage in portrait it stands on the module tabs and hugs what it
+ * holds, up to the stage's height (`top` is where the stage begins); on its
+ * side it stands at the right, inside the safe area, from `top` to the floor
+ * (R2). It is a surface: it takes every press that lands on it, and it is a
+ * `data-hud-occlusion` box like any rail. The panel inside keeps its own
+ * `data-hud-panel`.
+ *
+ * It arrives and leaves on a slide: what it last held is kept for the length of
+ * the slide out, so a closing sheet does not empty before it moves. Under
+ * reduced motion it simply stands, and simply goes.
+ */
+export default function PanelSheet({
+  id,
+  dock,
+  top,
+  floor,
+  describe,
+  onClose,
+  reducedMotion,
+  children,
+}: {
+  /** What the slot holds, or `null`. */
+  id: PhoneSheetId | null;
+  dock: PhoneDock;
+  /** Where the stage begins under the bar (and under a standing alarm), in the
+   *  HUD root's pixels: the sheet never stands higher than this. */
+  top: number;
+  /** The module tabs' height: a sheet under the stage stands on them. */
+  floor: number;
+  /** What a slot is called and the edge its rule is drawn in: the sheet's
+   *  accessible name, the ×'s title, and the panels' orange or MENU's cyan. */
+  describe: (id: PhoneSheetId) => PhoneSheetDescription;
+  onClose: () => void;
+  reducedMotion: boolean;
+  /** What a slot holds, rendered by the host that knows the readings, given
+   *  the measure it has to fill. Asked for the slot that is leaving too, for
+   *  the length of its slide out. */
+  children: (id: PhoneSheetId, contentWidth: number) => ReactNode;
+}) {
+  const sheetRef = useRef<HTMLElement>(null);
+  const [sheetWidth, setSheetWidth] = useState(0);
+
+  // ——— What is shown: the open slot, or for the length of the slide out, the
+  // slot that was open. ———
+  const [leaving, setLeaving] = useState<PhoneSheetId | null>(null);
+  const previous = useRef<PhoneSheetId | null>(id);
+  useLayoutEffect(() => {
+    const was = previous.current;
+    previous.current = id;
+    if (id !== null || was === null || reducedMotion) {
+      setLeaving(null);
+      return undefined;
+    }
+    setLeaving(was);
+    const timer = setTimeout(() => setLeaving(null), SHEET_MOTION_MS);
+    return () => clearTimeout(timer);
+  }, [id, reducedMotion]);
+
+  // ——— Arrival: mounted where it slides in from, then moved home a frame
+  // later, so the transition has a first frame to start from. A sheet that
+  // changes what it holds does not slide again. ———
+  const open = id !== null;
+  const [arrived, setArrived] = useState(false);
+  useLayoutEffect(() => {
+    if (!open) { setArrived(false); return undefined; }
+    if (reducedMotion || typeof requestAnimationFrame !== 'function') {
+      setArrived(true);
+      return undefined;
+    }
+    let inner = 0;
+    const outer = requestAnimationFrame(() => {
+      inner = requestAnimationFrame(() => setArrived(true));
+    });
+    return () => { cancelAnimationFrame(outer); cancelAnimationFrame(inner); };
+  }, [open, reducedMotion]);
+
+  // The room the content has — measured off the sheet's own box, which is not
+  // zoomed, so the content's enlargement is never part of its own input.
+  const shownId = id ?? leaving;
+  useLayoutEffect(() => {
+    const sheet = sheetRef.current;
+    if (!sheet) return undefined;
+    const measure = () => setSheetWidth(sheet.clientWidth);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(sheet);
+    return () => observer.disconnect();
+  }, [shownId === null, dock]);
+
+  if (shownId === null) return null;
+  const shown = describe(shownId);
+  const home = open && arrived;
+  const side = dock === 'right';
+  const motion = reducedMotion
+    ? undefined
+    : `transform ${SHEET_MOTION_MS}ms ${HUD_MOTION.enterEase}`;
+  const style: CSSProperties = side
+    ? {
+      position: 'absolute',
+      top,
+      right: 0,
+      bottom: 0,
+      width: PHONE_SHEET_SIDE_WIDTH_PX,
+      maxWidth: '100%',
+      boxSizing: 'border-box',
+      display: 'flex',
+      flexDirection: 'column',
+      padding: `0 ${PHONE_SHEET_GUTTER_PX}px`,
+      background: rgba(HUD_COLORS.stageGround, 0.96),
+      borderLeft: `1px solid ${rgba(shown.accent, 0.55)}`,
+      boxShadow: `-14px 0 32px ${rgba(HUD_COLORS.ground, 0.65)}`,
+      transform: home ? 'none' : 'translateX(100%)',
+      transition: motion,
+      pointerEvents: 'auto',
+    }
+    : {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      bottom: floor,
+      maxHeight: `calc(100% - ${top + floor}px)`,
+      boxSizing: 'border-box',
+      display: 'flex',
+      flexDirection: 'column',
+      padding: `0 ${PHONE_SHEET_GUTTER_PX}px ${PHONE_SHEET_FOOT_PX.bottom}px`,
+      background: rgba(HUD_COLORS.stageGround, 0.96),
+      borderTop: `1px solid ${rgba(shown.accent, 0.6)}`,
+      boxShadow: `0 -14px 32px ${rgba(HUD_COLORS.ground, 0.65)}`,
+      transform: home ? 'none' : `translateY(calc(100% + ${floor}px))`,
+      transition: motion,
+      pointerEvents: 'auto',
+    };
+  return (
+    <section
+      ref={sheetRef}
+      aria-label={shown.label}
+      data-phone-sheet={shownId}
+      data-phone-sheet-dock={dock}
+      data-phone-sheet-state={open ? 'open' : 'leaving'}
+      data-hud-occlusion="true"
+      style={style}
+    >
+      <div
+        data-phone-sheet-head
+        style={{
+          position: 'relative',
+          flex: `0 0 ${PHONE_SHEET_HEAD_PX[dock]}px`,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        {/* The grabber is the mock's: a sheet under the stage says what it is
+            by the shape of its head. On its side there is nothing to pull. */}
+        {side ? null : (
+          <span
+            aria-hidden="true"
+            style={{ width: 36, height: 3, borderRadius: 2, background: rgba(HUD_COLORS.dim, 0.5) }}
+          />
+        )}
+        {/* The × hangs off the head's corner by the gutter, so its 44 px reach
+            ends at the sheet's own edge rather than inside it. */}
+        <span
+          data-phone-sheet-close
+          style={{
+            position: 'absolute',
+            right: -PHONE_SHEET_GUTTER_PX,
+            top: side ? (PHONE_SHEET_HEAD_PX.right - 44) / 2 : -PHONE_SHEET_GUTTER_PX,
+            width: 44,
+            height: 44,
+          }}
+        >
+          <CloseButton onClose={onClose} title={shown.closeTitle} />
+        </span>
+      </div>
+      {/* Plain `overflow: auto` for now: a sheet whose content outgrows the
+          stage scrolls natively until the one scroll gauge is dressed on it
+          (the plan's T16). */}
+      <div
+        data-phone-sheet-body
+        style={{
+          flex: '1 1 auto',
+          minHeight: 0,
+          overflowX: 'hidden',
+          overflowY: 'auto',
+          overscrollBehavior: 'contain',
+          paddingBottom: side ? PHONE_SHEET_FOOT_PX.right : 0,
+        }}
+      >
+        {children(shownId, phoneSheetContentWidth(sheetWidth))}
+      </div>
+    </section>
+  );
+}

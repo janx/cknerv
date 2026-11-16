@@ -1,0 +1,163 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import PanelSheet, { SheetZoom } from '../../../src/components/hud/PanelSheet';
+import { HUD_COLORS, HUD_MOTION, rgba } from '../../../src/components/hud/hudTheme';
+import type { PhoneSheetId } from '../../../src/components/hud/phoneSheet';
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+const describeSheet = (id: PhoneSheetId) => ({
+  label: `${id.toUpperCase()} SHEET`,
+  closeTitle: `Close ${id}`,
+  accent: HUD_COLORS.orange,
+});
+
+function sheet(
+  id: PhoneSheetId | null,
+  overrides: Partial<Parameters<typeof PanelSheet>[0]> = {},
+) {
+  return (
+    <PanelSheet
+      id={id}
+      dock="bottom"
+      top={44}
+      floor={60}
+      describe={describeSheet}
+      onClose={() => {}}
+      reducedMotion
+      {...overrides}
+    >
+      {(shown) => <div data-held={shown}>{shown}</div>}
+    </PanelSheet>
+  );
+}
+
+describe('PanelSheet — one host, one instrument at a time', () => {
+  it('stands nothing while the slot is empty', () => {
+    const { container } = render(sheet(null));
+    expect(container.querySelector('[data-phone-sheet]')).toBeNull();
+  });
+
+  it('holds exactly one thing, and changing what it holds replaces it', () => {
+    const { container, rerender } = render(sheet('chain'));
+    expect(container.querySelectorAll('[data-phone-sheet]')).toHaveLength(1);
+    expect(container.querySelector('[data-held]')?.textContent).toBe('chain');
+    rerender(sheet('peers'));
+    expect(container.querySelectorAll('[data-phone-sheet]')).toHaveLength(1);
+    expect(Array.from(container.querySelectorAll('[data-held]')).map((el) => el.textContent)).toEqual(['peers']);
+    const root = container.querySelector('[data-phone-sheet]') as HTMLElement;
+    expect(root.dataset.phoneSheet).toBe('peers');
+    expect(root.getAttribute('aria-label')).toBe('PEERS SHEET');
+  });
+
+  it('is an occluder of the scene and a surface that takes its presses', () => {
+    const { container } = render(sheet('chain'));
+    const root = container.querySelector('[data-phone-sheet]') as HTMLElement;
+    expect(root.dataset.hudOcclusion).toBe('true');
+    expect(root.style.pointerEvents).toBe('auto');
+  });
+
+  it('closes on its ×, and the × is a hand\'s reach', () => {
+    const onClose = vi.fn();
+    const { container } = render(sheet('chain', { onClose }));
+    const close = container.querySelector('[data-phone-sheet-close] button') as HTMLElement;
+    expect(close.getAttribute('title')).toBe('Close chain');
+    expect(close.style.width).toBe('44px');
+    expect(close.style.height).toBe('44px');
+    fireEvent.click(close);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('stands on the tabs under the stage, and never higher than the stage\'s top', () => {
+    const { container } = render(sheet('chain'));
+    const root = container.querySelector('[data-phone-sheet]') as HTMLElement;
+    expect(root.dataset.phoneSheetDock).toBe('bottom');
+    expect(root.style.position).toBe('absolute');
+    expect(root.style.left).toBe('0px');
+    expect(root.style.right).toBe('0px');
+    expect(root.style.bottom).toBe('60px');
+    expect(root.style.top).toBe('');
+    // jsdom drops `calc()` in a max-height: pinned at the source instead.
+    const source = readFileSync(resolve(process.cwd(), 'src/components/hud/PanelSheet.tsx'), 'utf8');
+    expect(source).toContain('maxHeight: `calc(100% - ${top + floor}px)`');
+    expect(root.style.borderTop).toContain('1px solid');
+    expect(container.querySelector('[data-phone-sheet-head]')).not.toBeNull();
+  });
+
+  it('stands at the right on its side, from the stage\'s top to the floor, 360 px wide', () => {
+    const { container } = render(sheet('chain', { dock: 'right', floor: 0 }));
+    const root = container.querySelector('[data-phone-sheet]') as HTMLElement;
+    expect(root.dataset.phoneSheetDock).toBe('right');
+    expect(root.style.top).toBe('44px');
+    expect(root.style.right).toBe('0px');
+    expect(root.style.bottom).toBe('0px');
+    expect(root.style.width).toBe('360px');
+    expect(root.style.borderLeft).toContain('1px solid');
+  });
+
+  it('draws its edge in what it holds\' accent: the panels\' orange, MENU\'s cyan', () => {
+    const { container, rerender } = render(sheet('chain'));
+    const root = () => container.querySelector('[data-phone-sheet]') as HTMLElement;
+    const rendered = (color: string) => {
+      const probe = document.createElement('div');
+      probe.style.borderTop = `1px solid ${color}`;
+      return probe.style.borderTop;
+    };
+    expect(root().style.borderTop).toBe(rendered(rgba(HUD_COLORS.orange, 0.6)));
+    rerender(sheet('menu', {
+      describe: (id) => ({ ...describeSheet(id), accent: HUD_COLORS.cyanWire }),
+    }));
+    expect(root().style.borderTop).toBe(rendered(rgba(HUD_COLORS.cyanWire, 0.6)));
+  });
+
+  it('keeps what it held for the length of its slide out, then stands nothing', () => {
+    vi.useFakeTimers();
+    const { container, rerender } = render(sheet('dao', { reducedMotion: false }));
+    rerender(sheet(null, { reducedMotion: false }));
+    const root = container.querySelector('[data-phone-sheet]') as HTMLElement;
+    expect(root).not.toBeNull();
+    expect(root.dataset.phoneSheetState).toBe('leaving');
+    expect(container.querySelector('[data-held]')?.textContent).toBe('dao');
+    expect(root.style.transform).not.toBe('none');
+    act(() => { vi.advanceTimersByTime(HUD_MOTION.enter); });
+    expect(container.querySelector('[data-phone-sheet]')).toBeNull();
+  });
+
+  it('simply goes, under reduced motion', () => {
+    const { container, rerender } = render(sheet('dao'));
+    rerender(sheet(null));
+    expect(container.querySelector('[data-phone-sheet]')).toBeNull();
+  });
+
+  it('stands home at once under reduced motion, with no slide to ride', () => {
+    const { container } = render(sheet('chain'));
+    const root = container.querySelector('[data-phone-sheet]') as HTMLElement;
+    expect(root.style.transform).toBe('none');
+    expect(root.style.transition).toBe('');
+  });
+});
+
+describe('SheetZoom — a collapsed panel enlarged to the sheet\'s width', () => {
+  it('divides the room the sheet has by the panel\'s own width', () => {
+    // `offsetWidth`: the panel's box in its own pixels, never the enlarged one.
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.style.width === 'max-content' ? 298 : 0;
+    });
+    const { container } = render(
+      <SheetZoom available={377}><div style={{ width: 268, padding: '13px 15px' }} /></SheetZoom>,
+    );
+    const zoomed = container.querySelector('[data-phone-sheet-zoom]') as HTMLElement;
+    expect(zoomed.dataset.phoneSheetZoom).toBe('1.265');
+  });
+
+  it('enlarges nothing it has not measured', () => {
+    const { container } = render(<SheetZoom available={377}><div /></SheetZoom>);
+    expect((container.querySelector('[data-phone-sheet-zoom]') as HTMLElement).dataset.phoneSheetZoom).toBe('1');
+  });
+});

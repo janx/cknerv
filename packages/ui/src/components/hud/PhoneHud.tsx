@@ -7,7 +7,7 @@ import StatusStrip from './StatusStrip';
 
 type StripProps = Omit<
   ComponentProps<typeof StatusStrip>,
-  'compact' | 'phone' | 'probe' | 'probeRef' | 'stripRef'
+  'compact' | 'phone' | 'probe' | 'probeRef' | 'stripRef' | 'menuOpen' | 'onMenuPress'
 >;
 
 /**
@@ -20,9 +20,11 @@ type StripProps = Omit<
  *
  * Rendered by `HudOverlay` inside its root, in place of the rails and the
  * strip; the bands, the alarm and the backfill readout stay the overlay's own
- * and stand under the bar this draws. Which tab is open is the overlay's state
- * (`openTab`), handed down: the panels a tab stands for are drawn from the
- * overlay's own readings, so whatever hosts an open tab's panel lives there.
+ * and stand under the bar this draws. What the one sheet slot holds is the
+ * overlay's state, handed down as which tab is open (`openTab`) and whether
+ * MENU is (`menuOpen`): the panels a tab stands for are drawn from the
+ * overlay's own readings, so the sheet that hosts them (`PanelSheet`) lives
+ * there too.
  */
 function PhoneHud({
   stripRef,
@@ -33,6 +35,9 @@ function PhoneHud({
   lastBlockTsMs,
   tabsRef,
   tabBootStyles,
+  menuOpen,
+  onMenuPress,
+  tabsGiveWay,
   ...stripProps
 }: StripProps & {
   stripRef: Ref<HTMLDivElement>;
@@ -43,11 +48,17 @@ function PhoneHud({
   lastBlockTsMs: number | null;
   tabsRef: Ref<HTMLDivElement>;
   tabBootStyles?: Partial<Record<ModuleTabId, CSSProperties>>;
+  /** MENU is the open sheet, and the press that asks for it. */
+  menuOpen: boolean;
+  onMenuPress: () => void;
+  /** How much of the ribbon's right end a sheet docked on its side stands
+   *  over: the ribbon ends where the sheet begins. */
+  tabsGiveWay: number;
 }) {
   return (
     <>
       {/* The bar: one 44 px row, and MENU holds the rest (`PhoneMenuContent`). */}
-      <StatusStrip {...stripProps} phone stripRef={stripRef} />
+      <StatusStrip {...stripProps} phone stripRef={stripRef} menuOpen={menuOpen} onMenuPress={onMenuPress} />
       <ModuleTabs
         tabs={tabs}
         open={openTab}
@@ -56,6 +67,7 @@ function PhoneHud({
         lastBlockTsMs={lastBlockTsMs}
         tabsRef={tabsRef}
         bootStyles={tabBootStyles}
+        giveWay={tabsGiveWay}
       />
     </>
   );

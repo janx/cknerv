@@ -37,6 +37,7 @@ import { revealStageStyle, STAT_ROW_LIFTED_HEIGHT_PX } from './primitives';
 import { stageCellsControlStands, useStageCellsDisclosed } from './stageCellsDisclosure';
 import { useCellDisplayRuntime } from '../../tweaks/cellDisplay';
 import StatusStrip, {
+  PhoneMenuContent,
   STATUS_STRIP_HEIGHTS,
   type BuildInfo,
   type HudPanelControl,
@@ -81,6 +82,13 @@ import { invalidateHudOcclusionRects } from '../hudOcclusion';
 import { useHudCameraFrame, type HudCameraFrame } from './useHudCameraFrame';
 import { useHudLayoutClass, usePhoneDock } from './hudLayoutClass';
 import PhoneHud from './PhoneHud';
+import PanelSheet, { SheetZoom, type PhoneSheetDescription } from './PanelSheet';
+import { MODULE_TABS_HEIGHT_PX } from './ModuleTabs';
+import {
+  isPhoneMenuInstrumentId,
+  PHONE_SHEET_SIDE_WIDTH_PX,
+  type PhoneSheetId,
+} from './phoneSheet';
 import {
   deriveModuleTabs,
   MODULE_TAB_IDS,
@@ -428,7 +436,19 @@ function prefersFullMotion(): boolean {
   return !window.matchMedia(REDUCED_MOTION_QUERY).matches;
 }
 
-function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScripts, cellPopulation, cellCount, cellCapacity, enrichmentSource, assetEcosystem, protocolEra, daoState, activityFeed, transactionHorizon, networkAtlas, scriptRegistry, scriptFamilyCensus, backfill, streamHealth, build, topBarActions, colonyCount, producerView, onSoundVisibleChange, onCameraFrame }: {
+function isModuleTabId(id: PhoneSheetId | null): id is ModuleTabId {
+  return id !== null && (MODULE_TAB_IDS as readonly string[]).includes(id);
+}
+
+/** MENU's sheet: its name, and the cyan edge the mock draws it with (MENU is
+ *  chrome, not an instrument). */
+const MENU_SHEET: PhoneSheetDescription = {
+  label: 'MENU',
+  closeTitle: 'Close MENU',
+  accent: HUD_COLORS.cyanWire,
+};
+
+function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScripts, cellPopulation, cellCount, cellCapacity, enrichmentSource, assetEcosystem, protocolEra, daoState, activityFeed, transactionHorizon, networkAtlas, scriptRegistry, scriptFamilyCensus, backfill, streamHealth, build, topBarActions, colonyCount, producerView, onSoundVisibleChange, onCameraFrame, phoneSheet, onPhoneSheetChange }: {
   chain: ChainEntry; peers: Peer[]; localNode: ChainNode | undefined; cellsStats: CellsStats;
   /** Public service name; the tab continues to report the observed tip. */
   hostedName?: string;
@@ -475,6 +495,13 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
    *  share is measured over. Chain-derived and local-first — it needs no
    *  crawler — so it reads in the peer mesh beside the other network facts. */
   producerView?: BlockProducerView | null;
+  /** What a phone's one sheet slot holds, when the host owns it — the app
+   *  does, because a tap on its stage closes the sheet and opening one clears
+   *  its selection. Omitted, the overlay keeps the slot itself. */
+  phoneSheet?: PhoneSheetId | null;
+  /** Every change of the slot — a tab, MENU, a MENU row, the ×, Escape, or the
+   *  page leaving the phone class — whether or not the host owns it. */
+  onPhoneSheetChange?: (id: PhoneSheetId | null) => void;
 }) {
   useEffect(() => { injectHudTheme(document); }, []);
 
@@ -593,16 +620,48 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
   const layoutClass = useHudLayoutClass();
   const phone = layoutClass === 'phone';
   const phoneDock = usePhoneDock();
-  // ——— Which module tab is open, on a phone ——————————————————————————————
+  // ——— What a phone's one sheet slot holds ———————————————————————————————
   //
-  // The overlay's, because what a tab stands for is a panel drawn from the
-  // readings this body holds. A press toggles it; nothing else reads it yet —
-  // the tab marks itself open and that is all a press does until a host for
-  // the open tab's panel exists.
-  const [openModuleTab, setOpenModuleTab] = useState<ModuleTabId | null>(null);
+  // One instrument at a time (R1): a module tab, MENU, or an instrument MENU
+  // opens (O-9) — one state, so opening any of them closes whatever was open.
+  // The app owns it when it passes `phoneSheet` (its stage closes the sheet,
+  // O-10, and a sheet opening clears its selection); otherwise the overlay
+  // keeps it. Either way every change is announced, and the rails have no
+  // slot at all.
+  const [ownPhoneSheet, setOwnPhoneSheet] = useState<PhoneSheetId | null>(null);
+  const sheetControlled = phoneSheet !== undefined;
+  const sheet = phone ? (sheetControlled ? phoneSheet : ownPhoneSheet) : null;
+  const setSheet = useCallback((next: PhoneSheetId | null) => {
+    if (!sheetControlled) setOwnPhoneSheet(next);
+    onPhoneSheetChange?.(next);
+  }, [sheetControlled, onPhoneSheetChange]);
   const pressModuleTab = useCallback((id: ModuleTabId) => {
-    setOpenModuleTab((current) => (current === id ? null : id));
-  }, []);
+    setSheet(sheet === id ? null : id);
+  }, [setSheet, sheet]);
+  const pressMenu = useCallback(() => {
+    setSheet(sheet === 'menu' ? null : 'menu');
+  }, [setSheet, sheet]);
+  const openInstrument = useCallback((id: string) => {
+    if (isPhoneMenuInstrumentId(id)) setSheet(id);
+  }, [setSheet]);
+  const closeSheet = useCallback(() => { setSheet(null); }, [setSheet]);
+  // A page that stops being a phone has no slot: what it held is closed, so
+  // the host that owns it is not left holding a sheet nothing draws.
+  const slotHeld = (sheetControlled ? phoneSheet : ownPhoneSheet) !== null;
+  useEffect(() => {
+    if (!phone && slotHeld) setSheet(null);
+  }, [phone, slotHeld, setSheet]);
+  // Escape closes the sheet — after anything further in has had it: a modal
+  // that claims Escape in capture (the Jukebox's player) prevents it.
+  useEffect(() => {
+    if (sheet === null) return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      setSheet(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [sheet, setSheet]);
   const moduleTabsRef = useRef<HTMLDivElement>(null);
   // ——— And the top bar folds for want of room, which is a measurement ———
   //
@@ -1047,6 +1106,7 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
     contentTop,
     railScrolls,
     bootLit,
+    sheet,
   ]);
 
   /** Everything the strip is told that is not which layout to wear — built
@@ -1069,6 +1129,121 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
     panelControls,
     onPanelVisibilityChange: setPanelVisible,
   };
+
+  // ——— The phone's sheet: what each slot holds, and what it is called ———
+  //
+  // The panels are the ones the collapsed rails draw, with the props a
+  // collapsed rail passes — said EXPLICITLY (`folded`, `dense`, the dense
+  // measures) and not through `railsCollapsed`, which is false on a phone-class
+  // window wider than the rails' threshold — enlarged to the sheet's width
+  // (`SheetZoom`). Each keeps its own `data-hud-panel`.
+  const describeSheet = (id: PhoneSheetId): PhoneSheetDescription => {
+    if (id === 'menu') return MENU_SHEET;
+    const panel = panelControls.find((control) => control.id === id);
+    const name = panel ? `${panel.code} ${panel.label}` : id.toUpperCase();
+    return { label: name, closeTitle: `Close ${panel?.code ?? name}`, accent: HUD_COLORS.orange };
+  };
+  const renderSheet = (id: PhoneSheetId, width: number): ReactNode => {
+    switch (id) {
+      case 'menu':
+        return (
+          <div role="menu" aria-label="Menu" data-phone-menu>
+            <PhoneMenuContent {...stripProps} onOpenInstrument={openInstrument} />
+          </div>
+        );
+      case 'chain':
+        return (
+          <SheetZoom available={width}>
+            <div data-hud-panel="chain">
+              <BlockchainReadout
+                chain={chainReadout}
+                cellPopulation={cellPopulation}
+                enrichmentSource={enrichmentSource}
+                assetEcosystem={assetEcosystem}
+                scriptFamilyCensus={scriptFamilyCensus}
+                protocolEra={protocolEra}
+                activityFeed={activityFeed}
+                transactionHorizon={transactionHorizon}
+                compactActivity={shortViewport}
+                folded
+                reorgLive={reorgAlertStanding(alert)}
+                style={CHAIN_PANEL_DENSE_STYLE}
+              />
+            </div>
+          </SheetZoom>
+        );
+      case 'peers':
+        return (
+          <SheetZoom available={width}>
+            <div data-hud-panel="peers">
+              <NetworkPanel summary={summary} consensus={consensus} syncRatio={syncRatio} enrichmentSource={enrichmentSource} networkAtlas={networkAtlas} producers={producerView} dense style={PANEL_FLOW} />
+            </div>
+          </SheetZoom>
+        );
+      case 'cells':
+        return (
+          <SheetZoom available={width}>
+            <div data-hud-panel="cells">
+              <CellsPanel stats={cellsStats} churn={churn} reducedMotion={reduced} dense style={PANEL_FLOW} />
+            </div>
+          </SheetZoom>
+        );
+      case 'pulse':
+        return (
+          <SheetZoom available={width}>
+            <div data-hud-panel="pulse">
+              <BlockCadenceEcg
+                intervalsMs={chain.recent_block_intervals_ms}
+                sizes={chain.recent_block_sizes}
+                txCounts={chain.recent_block_tx_counts}
+                lastBlockTsMs={chain.last_block_ts_ms ?? null}
+                targetMs={targetMs}
+                avgMs={avgMs}
+                condition={condition}
+                reducedMotion={reduced}
+                style={PULSE_PANEL_DENSE_STYLE}
+              />
+            </div>
+          </SheetZoom>
+        );
+      case 'dao':
+        return daoPanelAvailable ? (
+          <SheetZoom available={width}>
+            <div data-hud-panel="dao">
+              <DaoStatePanel source={enrichmentSource} record={daoState} style={PULSE_PANEL_DENSE_STYLE} />
+            </div>
+          </SheetZoom>
+        ) : null;
+      case 'stage':
+        return (
+          <SheetZoom available={width}>
+            <div data-hud-panel="stage">
+              <StageCapacityPanel
+                stats={cellsStats}
+                stageScripts={stageScripts}
+                scriptRegistry={scriptRegistry}
+                model={cellPopulation}
+                colonyCount={colonyCount}
+                style={PANEL_FLOW}
+              />
+            </div>
+          </SheetZoom>
+        );
+      case 'render':
+        return (
+          <SheetZoom available={width}>
+            <div data-hud-panel="render">
+              <RenderStatsPanel style={PANEL_FLOW} />
+            </div>
+          </SheetZoom>
+        );
+      default:
+        return null;
+    }
+  };
+  /** The highest a sheet stands: under the bar, and under the alarm when one
+   *  is raised — the alarm is the news, and a sheet does not cover it. */
+  const sheetTop = alarmStanding ? alarmTop + WARNING_BAR_HEIGHT : topBarHeight;
 
   return (
     <div
@@ -1097,17 +1272,36 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
           of the things that can push the row past its room), and it is a
           contract on the prop: whatever the app puts there must be safe to
           mount twice. */}
+      {/* The phone's one sheet, ahead of the bar and the tabs in the tree so
+          a sheet sliding in from under the stage passes BEHIND the tabs, as
+          the mock draws it. */}
+      {phone ? (
+        <PanelSheet
+          id={sheet}
+          dock={phoneDock}
+          top={sheetTop}
+          floor={phoneDock === 'bottom' ? MODULE_TABS_HEIGHT_PX.bottom : 0}
+          describe={describeSheet}
+          onClose={closeSheet}
+          reducedMotion={reduced}
+        >
+          {renderSheet}
+        </PanelSheet>
+      ) : null}
       {phone ? (
         <PhoneHud
           {...stripProps}
           stripRef={stripRef}
           tabs={moduleTabs}
-          openTab={openModuleTab}
+          openTab={isModuleTabId(sheet) ? sheet : null}
           onTabPress={pressModuleTab}
           dock={phoneDock}
           lastBlockTsMs={chain.last_block_ts_ms ?? null}
           tabsRef={moduleTabsRef}
           tabBootStyles={tabBootStyles}
+          menuOpen={sheet === 'menu'}
+          onMenuPress={pressMenu}
+          tabsGiveWay={phoneDock === 'right' && sheet !== null ? PHONE_SHEET_SIDE_WIDTH_PX : 0}
         />
       ) : (
         <StatusStrip

@@ -28,6 +28,21 @@ export const ECG_PAPER_HEIGHT_PX = 46;
  * Every number in this file is then a CSS pixel again, which is what its
  * comments have always claimed they were.
  */
+/**
+ * The ratio the paper's bitmap is drawn at: the display's, times the CSS `zoom`
+ * the canvas stands under. Off a phone's sheet that zoom is 1 and this is the
+ * device pixel ratio it always was; inside a sheet (`SheetZoom`, ×1.265 for
+ * ECG·04 on a 393 px phone) the canvas's `clientWidth` is still its UNZOOMED
+ * width, so a bitmap sized from the display ratio alone is stretched by the
+ * zoom on its way to the screen — measured live, 340 bitmap pixels standing in
+ * 434 device pixels, a soft trace. An engine without `currentCSSZoom` (or a
+ * value that is not a size) counts as unzoomed.
+ */
+export function ecgPaperRatio(devicePixelRatio: number, cssZoom: number | undefined): number {
+  const zoom = typeof cssZoom === 'number' && Number.isFinite(cssZoom) && cssZoom > 0 ? cssZoom : 1;
+  return devicePixelRatio * zoom;
+}
+
 export function ecgCanvasSize(
   clientWidthPx: number,
   devicePixelRatio: number,

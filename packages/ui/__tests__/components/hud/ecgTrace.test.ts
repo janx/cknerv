@@ -7,6 +7,7 @@ import {
   beatProfile,
   drawStripChart,
   ecgCanvasSize,
+  ecgPaperRatio,
   reconstructArrivals,
   windowMax,
 } from '../../../src/components/hud/ecgTrace';
@@ -62,6 +63,28 @@ describe('alignedFracs', () => {
     expect(r[0]).toEqual({ sizeFrac: 1, txFrac: 1 });
     expect(r[1]).toEqual({ sizeFrac: 0.5, txFrac: 0.5 });
     expect(r[2]).toEqual({ sizeFrac: 0.5, txFrac: 0.5 });
+  });
+});
+
+describe('ecgPaperRatio — the paper under a phone sheet\'s zoom', () => {
+  it('is the display\'s ratio wherever nothing is zoomed', () => {
+    expect(ecgPaperRatio(2, 1)).toBe(2);
+    expect(ecgPaperRatio(1.5, undefined)).toBe(1.5);
+  });
+
+  it('draws the bitmap as many pixels as the zoomed box stands in', () => {
+    // ECG·04 in a 393 px phone's sheet: ×1.265 at dpr 2. Its canvas reports
+    // 170 unzoomed CSS px and stands in 217 — 434 device pixels.
+    const paper = ecgCanvasSize(170, ecgPaperRatio(2, 1.265));
+    expect(paper.bitmapWidth).toBe(430);
+    expect(paper.cssWidth).toBe(170);
+    expect(paper.scale).toBeCloseTo(2.53, 9);
+  });
+
+  it('counts a zoom that is not a size as none', () => {
+    expect(ecgPaperRatio(2, 0)).toBe(2);
+    expect(ecgPaperRatio(2, Number.NaN)).toBe(2);
+    expect(ecgPaperRatio(2, -1)).toBe(2);
   });
 });
 

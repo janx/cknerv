@@ -25,6 +25,9 @@ export * from './layout';
 // camera uses the rails' horizontal reservation, independent of loaded data.
 export type { HudHole } from './components/hudOcclusion';
 export type { HudCameraFrame } from './components/hud/useHudCameraFrame';
+// …and a phone's one sheet slot, which the app owns: its stage closes the
+// sheet, and a sheet opening clears its selection.
+export type { PhoneSheetId, PhoneSheetBox } from './components/hud/phoneSheet';
 export {
   snapshotConstellationWorkStats,
   resetConstellationWorkStats,
