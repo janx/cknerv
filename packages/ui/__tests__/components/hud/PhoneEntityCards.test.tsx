@@ -151,7 +151,7 @@ describe('the link probe on a phone (T15)', () => {
     expect(card.style.overflowY).toBe('');
     const link = container.querySelector<HTMLElement>('[data-plate-page="link"]')!;
     expect(link.getAttribute('data-plate-page-scroll')).toBe('auto');
-    expect(link.getAttribute('data-entity-card-overflow')).toBe(String(176 - (200 - 91)));
+    expect(link.getAttribute('data-entity-card-overflow')).toBe(String(132 - (200 - 91)));
     fireEvent.click(tags(container)[1]);
     const signal = container.querySelector<HTMLElement>('[data-plate-page="signal"]')!;
     expect(signal.getAttribute('data-plate-page-scroll')).toBe('auto');

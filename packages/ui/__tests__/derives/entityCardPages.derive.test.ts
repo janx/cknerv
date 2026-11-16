@@ -83,27 +83,29 @@ describe('a phone\'s entity cards are pages (T15)', () => {
     expect(page(pages, 'signal')).toMatchObject({ kind: 'signal', facts: [], heightPx: ENTITY_CARD_SIGNAL_PX });
   });
 
-  it('prints the link once on LINK: sync with both tips, ping, uptime, direction, version, address', () => {
+  it('prints the link once on LINK: sync with the peer\'s tip, ping, uptime, direction, version, address', () => {
     const link = page(peerPages(), 'link');
     expect(keys(link)).toEqual(['sync', 'ping', 'uptime', 'direction', 'version', 'addr']);
     const text = (key: string) => link.facts.find((fact) => fact.key === key)!;
-    expect(text('sync')).toMatchObject({ value: '1 BEHIND', note: `PEER #${(F.TIP - 1).toLocaleString('en-US')} · LOCAL #${F.TIP.toLocaleString('en-US')}`, span: 2 });
+    // O-27 (T15b): the state is the value, the peer's tip the note; the local
+    // tip is not printed again (it is the delta's other end).
+    expect(text('sync')).toMatchObject({ value: '1 BEHIND', note: `#${(F.TIP - 1).toLocaleString('en-US')}`, span: 1 });
     expect(text('ping')).toMatchObject({ value: '397 MS', span: 1 });
     expect(entityCardTextAt(text('uptime').value, F.NOW_MS)).toBe('46H 57M');
     expect(text('direction')).toMatchObject({ value: 'OUTBOUND', span: 1 });
     expect(text('version')).toMatchObject({ value: F.LOCAL_VERSION, span: 1 });
-    expect(text('addr')).toMatchObject({ value: '20.52.236.172:54308', span: 2 });
+    expect(text('addr')).toMatchObject({ value: '20.52.236.172:54308', span: 1 });
     // The five LINE FACTS stay pressable (they tint the tether); the ping was
     // never a facet and is not one here.
     expect(link.facts.filter((fact) => fact.facet).map((fact) => fact.facet))
       .toEqual(['sync', 'uptime', 'direction', 'version', 'addr']);
     expect(link.rowPx).toBe(ENTITY_CARD_ROW_PX);
-    expect(link.heightPx).toBe(4 * ENTITY_CARD_ROW_PX);
+    expect(link.heightPx).toBe(3 * ENTITY_CARD_ROW_PX);
   });
 
   it('names the local tip NODE under a hosted node, and holds the uptime still on a lost link', () => {
     const hosted = page(peerPages({}, { hostedNodeLabel: 'web5' }), 'link');
-    expect(hosted.facts[0].note).toContain(' · NODE #');
+    expect(hosted.facts[0].title).toContain(' · NODE #');
     const lost = page(peerPages({}, { linkLost: true }), 'link');
     const uptime = lost.facts.find((fact) => fact.key === 'uptime')!;
     expect(entityCardTextAt(uptime.value, F.NOW_MS)).toBe(entityCardTextAt(uptime.value, F.NOW_MS + 600_000));
@@ -249,9 +251,11 @@ describe('a phone\'s card is as tall as its tallest page, or its seat (T15)', ()
 
   it('gives a value too long for half a row the whole row, and pulls the next half up beside its partner', () => {
     const long = '0.210.0 (860c9bb 2026-09-17)';
-    const link = page(peerPages({ version: long }), 'link');
+    // On LINK the long reading is a true IPv6 address now (O-27 prints the
+    // version as its release, the build as its note).
+    const link = page(peerPages({ addr: '2a01:4f8:c17:2b4d::1:8115' }), 'link');
     expect(link.facts.map((fact) => `${fact.key}:${fact.span}`))
-      .toEqual(['sync:2', 'ping:1', 'uptime:1', 'direction:1', 'addr:1', 'version:2']);
+      .toEqual(['sync:1', 'ping:1', 'uptime:1', 'direction:1', 'version:2', 'addr:2']);
     expect(link.heightPx).toBe(4 * ENTITY_CARD_ROW_PX);
     const record = page(sightedCardPages({ node: F.rosterNode({ version: long }) }), 'record');
     expect(record.facts.map((fact) => `${fact.key}:${fact.span}`))
@@ -268,7 +272,7 @@ describe('a phone\'s card is as tall as its tallest page, or its seat (T15)', ()
     expect(entityCardNaturalHeightPx(pages, 1)).toBe(91 + 5 * ENTITY_CARD_READING_ROW_PX);
     expect(entityCardHeightPx(pages, 1, 250)).toBe(250);
     expect(entityCardPageOverflowPx(page(pages, 'dossier'), 250, 1)).toBe(200 - (250 - 91));
-    expect(entityCardPageOverflowPx(page(pages, 'link'), 250, 1)).toBe(176 - 159);
+    expect(entityCardPageOverflowPx(page(pages, 'link'), 250, 1)).toBe(0);
   });
 
   /** The four phones' stages (T11), and the seats a card meets there: a peer

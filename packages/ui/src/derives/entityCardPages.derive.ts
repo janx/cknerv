@@ -72,6 +72,28 @@ export const ENTITY_CARD_EDGE_PX = 2;
  *  with 6 px of air over and under it, its legend and the ping strip in the
  *  column beside it. */
 export const ENTITY_CARD_SIGNAL_PX = 6 + 128 + 6;
+/** SIGNAL's air over and under what it stands, and its compass's full size. */
+export const ENTITY_CARD_SIGNAL_PAD_PX = 6;
+export const ENTITY_CARD_SIGNAL_COMPASS_PX = 128;
+/** The column beside the compass — its legend, PING STRIP, the strip's head
+ *  and the strip — restated from its styles: five `section` lines at line
+ *  height 1 (10.5 each), the 26 px strip, five 6 px gaps and the 6 px lift
+ *  over PING STRIP: 114.5, as measured live (headless Chromium, 393×659). */
+export const ENTITY_CARD_SIGNAL_LEGEND_PX = Math.ceil(5 * 10.5 + 26 + 5 * 6 + 6);
+/** The least SIGNAL stands in: the column beside the compass, with its air. */
+export const ENTITY_CARD_SIGNAL_MIN_PX = ENTITY_CARD_SIGNAL_LEGEND_PX + 2 * ENTITY_CARD_SIGNAL_PAD_PX;
+
+/**
+ * ⭐ A GRAPHIC FITS ITS PAGE (O-28). SIGNAL asks for 140 px — the 128 px
+ * compass and its air — but a page that misses its room by less than a row
+ * because of a picture does not scroll: the compass takes the page's height,
+ * down to the column beside it (it never stands shorter than its own
+ * legend). Above 140 it keeps its 128 and the page its 140.
+ */
+export function entityCardSignalLayout(roomPx: number): { heightPx: number; compassPx: number } {
+  const heightPx = Math.max(ENTITY_CARD_SIGNAL_MIN_PX, Math.min(ENTITY_CARD_SIGNAL_PX, Math.floor(roomPx)));
+  return { heightPx, compassPx: heightPx - 2 * ENTITY_CARD_SIGNAL_PAD_PX };
+}
 
 /** A reading that ages, said by the card's clock leaf. */
 export type EntityCardClock =
@@ -198,7 +220,10 @@ export function entityCardPageOverflowPx(
   cardHeightPx: number,
   headLines: 1 | 2,
 ): number {
-  return Math.max(0, page.heightPx - (cardHeightPx - entityCardChromePx(headLines)));
+  const room = cardHeightPx - entityCardChromePx(headLines);
+  // A picture yields to its page down to the column beside it (O-28).
+  if (page.kind === 'signal') return Math.max(0, ENTITY_CARD_SIGNAL_MIN_PX - room);
+  return Math.max(0, page.heightPx - room);
 }
 
 function count(n: number): string {
@@ -389,6 +414,28 @@ function dossierPage(code: string, facts: EntityCardFact[]): EntityCardPage[] {
 
 // ——— The link probe ————————————————————————————————————————————————————
 
+/**
+ * A peer's version as LINK prints it (O-27): the release number is the value,
+ * the build's commit the note. The date the node also reports is not printed
+ * on LINK (the whole string stays the fact's title). A version that names no
+ * build is all value.
+ */
+export function linkVersionReading(version: string): { release: string; build: string | null } {
+  const named = /^\s*(\S+)\s*\(\s*([0-9a-f]{7,40})(?:\s[^)]*)?\)\s*$/i.exec(version);
+  return named ? { release: named[1], build: named[2] } : { release: version.trim(), build: null };
+}
+
+/**
+ * A peer's address as LINK prints it (O-27): an IPv4-mapped IPv6 address
+ * (`::ffff:a.b.c.d`) is the IPv4 address it is, port and all. Any other
+ * address prints as the node gave it — a true IPv6 address is then usually
+ * too long for half a row and takes the whole one (`pairFacts`).
+ */
+export function linkAddrReading(addr: string): string {
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})(:\d+)?$/i.exec(addr.trim());
+  return mapped ? `${mapped[1]}${mapped[2] ?? ''}` : addr;
+}
+
 export interface PeerCardPagesInput {
   instrument: PeerLinkInstrument;
   /** The RPC's version string for this peer (the identify cross-check). */
@@ -401,11 +448,16 @@ export interface PeerCardPagesInput {
 }
 
 /**
- * LINK · SIGNAL · DOSSIER. LINK is the link's register, each reading once:
- * SYNC with both tips, PING, UPTIME, DIRECTION, VERSION, ADDR (the five LINE
- * FACTS stay pressable and tint the tether). SIGNAL is the compass and the
- * strip. DOSSIER is the crawler's account. The masthead's uptime, the sync
- * ladder's tips and the compass's ping are not printed a second time.
+ * LINK · SIGNAL · DOSSIER. LINK is the link's register, each reading once, and
+ * six facts in three rows of two that do not scroll (O-27): SYNC (the state,
+ * the peer's tip its note — our tip is the delta's other end and stands in
+ * CKB·01's tab), PING, UPTIME, DIRECTION, VERSION (the release, the build's
+ * commit its note), ADDR (an IPv4-mapped address as its IPv4). Only an
+ * address too long for half a row — a true IPv6 — takes a row of its own, and
+ * only such a peer's LINK scrolls. The five LINE FACTS stay pressable and tint
+ * the tether. SIGNAL is the compass and the strip. DOSSIER is the crawler's
+ * account. The masthead's uptime and the compass's ping are not printed a
+ * second time.
  */
 export function peerCardPages(input: PeerCardPagesInput): EntityCardPage[] {
   const { instrument, hostedNodeLabel, linkLost, uptimeSinceMs, sighting } = input;
@@ -416,15 +468,18 @@ export function peerCardPages(input: PeerCardPagesInput): EntityCardPage[] {
   const direction = fact('direction');
   const version = fact('version');
   const addr = fact('addr');
+  const versionReading = linkVersionReading(version?.value ?? '—');
+  const addrReading = linkAddrReading(addr?.value ?? '—');
   const link: EntityCardFact[] = [
     {
       key: 'sync',
       label: 'SYNC',
       value: sync.label,
       valueColor: sync.color,
-      note: `PEER ${instrument.peerBest == null ? '—' : `#${count(instrument.peerBest)}`} · ${local} #${count(instrument.localTip)}`,
+      ...(instrument.peerBest == null ? {} : { note: `#${count(instrument.peerBest)}` }),
+      title: `PEER ${instrument.peerBest == null ? '—' : `#${count(instrument.peerBest)}`} · ${local} #${count(instrument.localTip)}`,
       accent: sync.color,
-      span: 2,
+      span: 1,
       facet: 'sync',
     },
     {
@@ -460,7 +515,9 @@ export function peerCardPages(input: PeerCardPagesInput): EntityCardPage[] {
     {
       key: 'version',
       label: version?.label ?? 'VERSION',
-      value: version?.value ?? '—',
+      value: versionReading.release,
+      ...(versionReading.build === null ? {} : { note: versionReading.build }),
+      ...(version?.value ? { title: version.value } : {}),
       ...(version?.color ? { valueColor: version.color, accent: version.color } : { accent: wire }),
       span: 1,
       facet: 'version',
@@ -468,7 +525,8 @@ export function peerCardPages(input: PeerCardPagesInput): EntityCardPage[] {
     {
       key: 'addr',
       label: addr?.label ?? 'ADDR',
-      value: addr?.value ?? '—',
+      value: addrReading,
+      ...(addr?.value && addr.value !== addrReading ? { title: addr.value } : {}),
       accent: wire,
       span: 1,
       facet: 'addr',

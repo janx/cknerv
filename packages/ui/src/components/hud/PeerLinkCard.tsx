@@ -58,7 +58,8 @@ import {
   type PeerLinkFactRow,
 } from '../../derives/peerLinkInstrument.derive';
 import {
-  ENTITY_CARD_SIGNAL_PX,
+  ENTITY_CARD_SIGNAL_PAD_PX,
+  entityCardSignalLayout,
   peerCardPages,
   type EntityCardPage,
 } from '../../derives/entityCardPages.derive';
@@ -212,6 +213,7 @@ function ColonyCompass({
   accent,
   dimmed,
   legend = true,
+  size = COMPASS_VIEW_PX,
 }: {
   ring01: number;
   bearingRad: number;
@@ -222,6 +224,9 @@ function ColonyCompass({
   /** The compass's own words, set in it at micro. A phone prints its legend
    *  beside the compass at the phone's floor instead. */
   legend?: boolean;
+  /** The size it is drawn at: its own 128 everywhere but a phone's SIGNAL
+   *  page, which fits it to the page (O-28). The drawing is its viewBox's. */
+  size?: number;
 }) {
   const radius = COMPASS_RIM * ring01;
   const blipX = COMPASS_CENTER + Math.cos(bearingRad) * radius;
@@ -235,8 +240,8 @@ function ColonyCompass({
       data-peer-probe-compass
       data-peer-probe-compass-state={measured ? 'measured' : 'unmeasured'}
       viewBox={`0 0 ${COMPASS_VIEW_PX} ${COMPASS_VIEW_PX}`}
-      width={COMPASS_VIEW_PX}
-      height={COMPASS_VIEW_PX}
+      width={size}
+      height={size}
       role="img"
       aria-label={measured ? 'Peer position on the latency compass' : 'Peer latency unmeasured'}
       style={{ display: 'block', margin: '0 auto', opacity: dimmed ? STALE_OPACITY : 1, transition: `opacity ${HUD_MOTION.reveal}ms ${HUD_MOTION.fadeEase}` }}
@@ -897,32 +902,38 @@ function phoneStripHead(samples: readonly number[]): string {
 }
 
 /** SIGNAL on a phone: the compass, and beside it its legend and the strip.
- *  Laid out to `ENTITY_CARD_SIGNAL_PX`. */
+ *  Laid out to the page's room (`entityCardSignalLayout`, O-28): the compass
+ *  takes the page's height rather than the page scrolling by a few pixels. */
 function PeerSignalPage({
   instrument,
   accent,
   linkLost,
   pingSamples,
+  roomPx,
 }: {
   instrument: ReturnType<typeof derivePeerLinkInstrument>;
   accent: string;
   linkLost: boolean;
   pingSamples: readonly number[];
+  roomPx: number;
 }) {
+  const { heightPx, compassPx } = entityCardSignalLayout(roomPx);
   return (
     <div
       data-peer-probe-signal-page="true"
+      data-peer-probe-compass-size={compassPx}
       style={{
         boxSizing: 'border-box',
-        height: ENTITY_CARD_SIGNAL_PX,
-        padding: '6px 12px',
+        height: heightPx,
+        padding: `${ENTITY_CARD_SIGNAL_PAD_PX}px 12px`,
         display: 'flex',
         alignItems: 'center',
         gap: 14,
       }}
     >
-      <div style={{ flex: `0 0 ${COMPASS_VIEW_PX}px` }}>
+      <div style={{ flex: `0 0 ${compassPx}px` }}>
         <ColonyCompass
+          size={compassPx}
           ring01={instrument.ring01}
           bearingRad={instrument.bearingRad}
           inbound={instrument.direction === 'inbound'}
@@ -1003,12 +1014,13 @@ function PeerLinkPhone({
     sighting,
   }), [instrument, peer.version, hostedNodeLabel, linkLost, uptimeSinceMs, sighting]);
   const stamp = candidacy ? peerCandidacyText(candidacy) : null;
-  const renderPage = (_page: EntityCardPage) => (
+  const renderPage = (_page: EntityCardPage, roomPx: number) => (
     <PeerSignalPage
       instrument={instrument}
       accent={accent}
       linkLost={linkLost}
       pingSamples={pingSamples}
+      roomPx={roomPx}
     />
   );
   return (

@@ -29,6 +29,7 @@ import { formatNetworkSpan } from './PeerSightingPlate';
 import {
   ENTITY_CARD_HEAD_LINE_PX,
   ENTITY_CARD_HEAD_PX,
+  entityCardChromePx,
   entityCardHeightPx,
   entityCardPageOverflowPx,
   type EntityCardClock,
@@ -120,8 +121,9 @@ export interface PhoneEntityCardProps {
   subjectKey: string;
   /** What the tag row is, for assistive technology. */
   tagsLabel: string;
-  /** A page that is not facts (the link probe's SIGNAL). */
-  renderPage?: (page: EntityCardPage) => ReactNode;
+  /** A page that is not facts (the link probe's SIGNAL), handed the room
+   *  its page has in this card, so a picture can fit it (O-28). */
+  renderPage?: (page: EntityCardPage, roomPx: number) => ReactNode;
   selectedFacet?: PeerLinkFacet | null;
   onFacet?: (facet: PeerLinkFacet) => void;
   onClose: () => void;
@@ -251,7 +253,7 @@ export default function PhoneEntityCard({
             scroll={overflow > 0 ? 'auto' : 'none'}
             attributes={{ 'data-entity-card-overflow': Math.ceil(overflow) }}
           >
-            {page.kind === 'signal' && renderPage ? renderPage(page) : (
+            {page.kind === 'signal' && renderPage ? renderPage(page, height - entityCardChromePx(headLines)) : (
               <PlateFactGrid rowHeight={`${page.rowPx}px`}>
                 {page.facts.map((fact) => (
                   <EntityFactView
