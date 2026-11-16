@@ -590,6 +590,14 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
   // for a touch screen, not an answer to a fit question — so it stays a media
   // query and wins over the measurement.
   const rootRef = useRef<HTMLDivElement>(null);
+  // The box the camera's frame is stated in: the full-bleed host the canvas
+  // fills. This root stands inside the safe area and the canvas does not, and
+  // the overlay is mounted BESIDE the Canvas, in the Canvas's own host
+  // (`#root` in `ui-app`, 100vw × 100dvh) — so that host is this root's
+  // parent. Read through the ref at measuring time, never cached.
+  const stageRef = useMemo(() => ({
+    get current(): HTMLElement | null { return rootRef.current?.parentElement ?? null; },
+  }), []);
   const leftRailRef = useRef<HTMLDivElement>(null);
   // WHAT CKB·01 PRINTS OFF THE CHAIN, and nothing else that rides along with
   // it. `chain` is shallow-cloned by every batch that touches the entity — a
@@ -807,7 +815,7 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
   // the layout the frame is keyed on, and a bar that folds re-measures.
   const stripRef = useRef<HTMLDivElement>(null);
   const cameraLayoutKey = `${railsCollapsed}:${topBarHeight}:${HUD_PANEL_IDS.filter((id) => panelVisibility[id]).join(',')}`;
-  useHudCameraFrame(rootRef, leftRailRef, railRef, cameraLayoutKey, onCameraFrame, stripRef);
+  useHudCameraFrame(rootRef, leftRailRef, railRef, cameraLayoutKey, onCameraFrame, stripRef, stageRef);
   const [railScrolls, setRailScrolls] = useState(false);
   const prevCond = useRef<EcgCondition>('FINE');
   const churn = useCellChurn(chain.tip, cellsStats.born, cellsStats.dead);

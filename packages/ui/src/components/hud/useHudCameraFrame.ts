@@ -2,6 +2,9 @@ import { useLayoutEffect, useRef } from 'react';
 import type { RefObject } from 'react';
 import type { HudHole } from '../hudOcclusion';
 
+/** The camera's frame, in the CANVAS's coordinates: `width`/`height` are the
+ *  stage's box (the full-bleed host the canvas fills) and the hole's edges are
+ *  offsets inside it. The fit projects against exactly this viewport. */
 export interface HudCameraFrame {
   width: number;
   height: number;
@@ -38,7 +41,22 @@ export const CAMERA_MIN_HOLE_PX = 2 * CAMERA_HOLE_MARGIN_PX + 1;
  * the bar's height is a layout, and the host puts it in `layoutKey`, so a bar
  * that folds re-measures and nothing else does. A bar with no box yet reserves
  * no rows: the hole then says nothing vertical and the fit takes the whole
- * height, which is what an absent `top` means to it. */
+ * height, which is what an absent `top` means to it.
+ *
+ * ⭐ IN THE CANVAS'S COORDINATES, NOT THE HUD ROOT'S. Given `stageRef` — the
+ * full-bleed box the canvas fills — the frame's `width`/`height` are THAT box
+ * and every edge of the hole is an offset inside it. The HUD root stands inside
+ * the safe area (`HudOverlay`'s `ROOT_STYLE`) and the canvas does not, and the
+ * fit projects against the frame as if it were the canvas's viewport: on a
+ * notched phone (393×852, insets 59/34) the root is 393×759, so the fit used to
+ * solve against a viewport 11 % too short, centred 12.5 px too high. The root
+ * still bounds the hole — the camera owes nothing to the strips a system
+ * surface covers — so an edge no rail or bar claims is the root's edge, and
+ * `hole.bottom` is the root's bottom: the home indicator stays clear.
+ *
+ * Where the root IS the stage (every inset 0: a desktop, jsdom) each number is
+ * the one it always was. A stage with no box — no ref, or a host that lays
+ * nothing out — is measured as the root, which is the same statement. */
 export function useHudCameraFrame(
   rootRef: RefObject<HTMLElement>,
   leftRef: RefObject<HTMLElement>,
@@ -46,38 +64,62 @@ export function useHudCameraFrame(
   layoutKey: string,
   onFrame: ((frame: HudCameraFrame) => void) | undefined,
   topRef?: RefObject<HTMLElement>,
+  stageRef?: { readonly current: HTMLElement | null },
 ): void {
-  const lastInput = useRef<{ width: number; height: number; layoutKey: string } | null>(null);
+  const lastInput = useRef<{
+    width: number;
+    height: number;
+    rootWidth: number;
+    rootHeight: number;
+    layoutKey: string;
+  } | null>(null);
   const lastFrame = useRef<HudCameraFrame | null>(null);
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root || !onFrame) return;
     const measure = () => {
       const box = root.getBoundingClientRect();
-      const { width, height } = box;
-      if (width <= 0 || height <= 0) return;
+      if (box.width <= 0 || box.height <= 0) return;
+      const stageBox = stageRef?.current?.getBoundingClientRect();
+      const stage = stageBox && stageBox.width > 0 && stageBox.height > 0 ? stageBox : box;
+      const { width, height } = stage;
       const previous = lastInput.current;
       if (previous?.width === width && previous.height === height
+        && previous.rootWidth === box.width && previous.rootHeight === box.height
         && previous.layoutKey === layoutKey) return;
 
+      // The root's own edges, as offsets inside the stage: what the hole is
+      // bounded by where nothing narrower claims it. A root that is its own
+      // stage spans it exactly — said as the numbers it always published, not
+      // re-derived by subtracting two of its edges.
+      const rootIsStage = stage === box;
+      const rootLeft = rootIsStage ? 0 : Math.max(0, Math.min(width, box.left - stage.left));
+      const rootRight = rootIsStage
+        ? width
+        : Math.max(rootLeft, Math.min(width, box.right - stage.left));
+      const rootBottom = rootIsStage
+        ? height
+        : Math.max(0, Math.min(height, box.bottom - stage.top));
       const leftBox = leftRef.current?.getBoundingClientRect();
       const rightBox = rightRef.current?.getBoundingClientRect();
       // A mounted rail with no layout is not a disabled rail. Wait for the
       // host's first nonzero layout instead of fitting to an empty stage.
       if ((leftBox && leftBox.width <= 0) || (rightBox && rightBox.width <= 0)) return;
-      let left = leftBox ? Math.max(0, Math.min(width, leftBox.right - box.left)) : 0;
-      let right = rightBox ? Math.max(left, Math.min(width, rightBox.left - box.left)) : width;
+      let left = leftBox ? Math.max(0, Math.min(width, leftBox.right - stage.left)) : rootLeft;
+      let right = rightBox ? Math.max(left, Math.min(width, rightBox.left - stage.left)) : rootRight;
       if (right - left < CAMERA_MIN_HOLE_PX) {
-        left = 0;
-        right = width;
+        left = rootLeft;
+        right = rootRight;
       }
       const hole: HudHole = { left, right };
       const barBox = topRef?.current?.getBoundingClientRect();
       if (barBox && barBox.height > 0) {
-        hole.top = Math.max(0, Math.min(height, barBox.bottom - box.top));
-        hole.bottom = height;
+        hole.top = Math.max(0, Math.min(height, barBox.bottom - stage.top));
+        hole.bottom = Math.max(hole.top, rootBottom);
       }
-      lastInput.current = { width, height, layoutKey };
+      lastInput.current = {
+        width, height, rootWidth: box.width, rootHeight: box.height, layoutKey,
+      };
       const frame = lastFrame.current;
       if (frame?.width === width && frame.height === height
         && frame.hole.left === hole.left && frame.hole.right === hole.right
@@ -87,15 +129,18 @@ export function useHudCameraFrame(
       onFrame(next);
     };
     measure();
-    // Observe only the host: watching the panels would make data arrival a
-    // camera input again. Ignore an observer's initial delivery at the same
-    // size; it can arrive after a banner or a font has already changed.
+    // Observe only the host (and the stage it stands in): watching the panels
+    // would make data arrival a camera input again. Ignore an observer's
+    // initial delivery at the same size; it can arrive after a banner or a font
+    // has already changed.
     if (typeof ResizeObserver !== 'undefined') {
       const observer = new ResizeObserver(measure);
       observer.observe(root);
+      const stage = stageRef?.current;
+      if (stage) observer.observe(stage);
       return () => observer.disconnect();
     }
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
-  }, [rootRef, leftRef, rightRef, layoutKey, onFrame, topRef]);
+  }, [rootRef, leftRef, rightRef, layoutKey, onFrame, topRef, stageRef]);
 }

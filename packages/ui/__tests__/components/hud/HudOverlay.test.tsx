@@ -283,6 +283,38 @@ describe('HudOverlay', () => {
     });
   });
 
+  it('states the camera\'s frame in the box of the host the canvas fills, not the inset root\'s', () => {
+    // The overlay is mounted beside the Canvas, in the Canvas's own host, so
+    // that host — this root's parent — is the stage. A wide page with 24 px
+    // insets top and bottom: the root stands between them, the canvas does not.
+    viewport(1920);
+    const host = document.createElement('div');
+    host.setAttribute('data-stage-host', '');
+    document.body.appendChild(host);
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      const stage = this.hasAttribute('data-stage-host');
+      const root = this.hasAttribute('data-hud-boot');
+      const leftRail = this.hasAttribute('data-hud-left-rail');
+      const rightRail = this.classList.contains('cknerv-mesh-rail');
+      const bar = this.classList.contains('cknerv-status-strip');
+      if (!stage && !root && !leftRail && !rightRail && !bar) return RECT_ORIGINAL.call(this);
+      const left = stage || root || bar ? 0 : leftRail ? 14 : 1574;
+      const top = stage ? 0 : root || bar ? 24 : 72;
+      const width = stage || root || bar ? 1920 : leftRail ? 370 : 332;
+      const height = stage ? 1080 : root ? 1036 : bar ? 36 : 500;
+      return { x: left, y: top, left, top, width, height, right: left + width, bottom: top + height, toJSON() {} } as DOMRect;
+    };
+    const onCameraFrame = vi.fn();
+    render(
+      <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} onCameraFrame={onCameraFrame} />,
+      { container: host },
+    );
+    expect(onCameraFrame).toHaveBeenCalledWith({
+      width: 1920, height: 1080, hole: { left: 384, right: 1574, top: 60, bottom: 1060 },
+    });
+    host.remove();
+  });
+
   it('mounts a non-interactive overlay containing every panel', () => {
     // Past the boot count-off: this test is about the HUD the user settles
     // into, not the half-second in which it lights itself up.

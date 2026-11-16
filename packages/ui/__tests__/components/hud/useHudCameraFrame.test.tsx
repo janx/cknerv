@@ -207,6 +207,138 @@ describe('HUD camera frame', () => {
     });
   });
 
+  describe('in the canvas\'s coordinates, where the root is inset inside the stage', () => {
+    /** Boxes by name, in viewport px: the stage (the full-bleed canvas host)
+     *  and the HUD root standing inside its safe area, with a bar and rails in
+     *  the root. */
+    let boxes: Record<string, { left: number; top: number; width: number; height: number }>;
+    beforeEach(() => {
+      vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+        const b = boxes[this.dataset.box ?? ''] ?? { left: 0, top: 0, width: 0, height: 0 };
+        return {
+          x: b.left, y: b.top, left: b.left, top: b.top, width: b.width, height: b.height,
+          right: b.left + b.width, bottom: b.top + b.height, toJSON() {},
+        } as DOMRect;
+      });
+    });
+    function StageHarness({ onFrame, layout = 'phone', left = false, right = false, stage = true }: {
+      onFrame: (frame: HudCameraFrame) => void;
+      layout?: string;
+      left?: boolean;
+      right?: boolean;
+      stage?: boolean;
+    }) {
+      const stageRef = useRef<HTMLDivElement>(null);
+      const rootRef = useRef<HTMLDivElement>(null);
+      const leftRef = useRef<HTMLDivElement>(null);
+      const rightRef = useRef<HTMLDivElement>(null);
+      const barRef = useRef<HTMLDivElement>(null);
+      useHudCameraFrame(rootRef, leftRef, rightRef, layout, onFrame, barRef, stage ? stageRef : undefined);
+      return (
+        <div ref={stageRef} data-box="stage">
+          <div ref={rootRef} data-box="root">
+            <div ref={barRef} data-box="bar" />
+            {left ? <div ref={leftRef} data-box="left" /> : null}
+            {right ? <div ref={rightRef} data-box="right" /> : null}
+          </div>
+        </div>
+      );
+    }
+
+    it('publishes the canvas\'s box on a notched phone in portrait — 393×852, insets 59/34', () => {
+      // The root is 393×759 from y 59; the canvas is the whole 393×852. The
+      // fit used to be handed 759 as the viewport's height and solve 11 % short.
+      boxes = {
+        stage: { left: 0, top: 0, width: 393, height: 852 },
+        root: { left: 0, top: 59, width: 393, height: 759 },
+        bar: { left: 0, top: 59, width: 393, height: 44 },
+      };
+      const onFrame = vi.fn();
+      render(<StageHarness onFrame={onFrame} />);
+      expect(onFrame).toHaveBeenCalledWith({
+        width: 393, height: 852, hole: { left: 0, right: 393, top: 103, bottom: 818 },
+      });
+    });
+
+    it('keeps the hole inside the safe area on a phone on its side — 852×393, insets 0,59,21,59', () => {
+      boxes = {
+        stage: { left: 0, top: 0, width: 852, height: 393 },
+        root: { left: 59, top: 0, width: 734, height: 372 },
+        bar: { left: 59, top: 0, width: 734, height: 44 },
+      };
+      const onFrame = vi.fn();
+      render(<StageHarness onFrame={onFrame} />);
+      expect(onFrame).toHaveBeenCalledWith({
+        width: 852, height: 393, hole: { left: 59, right: 793, top: 44, bottom: 372 },
+      });
+    });
+
+    it('states the rails\' edges as offsets inside the stage', () => {
+      // An iPad-like page with a 24 px top inset and rails on both sides.
+      boxes = {
+        stage: { left: 0, top: 0, width: 1194, height: 834 },
+        root: { left: 0, top: 24, width: 1194, height: 790 },
+        bar: { left: 0, top: 24, width: 1194, height: 36 },
+        left: { left: 14, top: 84, width: 298, height: 500 },
+        right: { left: 1194 - 14 - 240, top: 84, width: 240, height: 400 },
+      };
+      const onFrame = vi.fn();
+      render(<StageHarness onFrame={onFrame} left right />);
+      expect(onFrame).toHaveBeenCalledWith({
+        width: 1194, height: 834, hole: { left: 312, right: 940, top: 60, bottom: 814 },
+      });
+    });
+
+    it('falls back to the root\'s edges, not the stage\'s, when the rails leave no hole', () => {
+      boxes = {
+        stage: { left: 0, top: 0, width: 852, height: 393 },
+        root: { left: 59, top: 0, width: 734, height: 372 },
+        bar: { left: 59, top: 0, width: 734, height: 44 },
+        left: { left: 73, top: 76, width: 298, height: 280 },
+        right: { left: 793 - 14 - 420, top: 76, width: 420, height: 280 },
+      };
+      const onFrame = vi.fn();
+      render(<StageHarness onFrame={onFrame} left right />);
+      expect(onFrame.mock.calls[0][0].hole).toEqual({ left: 59, right: 793, top: 44, bottom: 372 });
+    });
+
+    it('measures a stage with no box, or no stage at all, as the root', () => {
+      boxes = {
+        stage: { left: 0, top: 0, width: 0, height: 0 },
+        root: { left: 59, top: 0, width: 734, height: 372 },
+        bar: { left: 59, top: 0, width: 734, height: 44 },
+      };
+      const unlaid = vi.fn();
+      render(<StageHarness onFrame={unlaid} />);
+      const none = vi.fn();
+      render(<StageHarness onFrame={none} stage={false} />);
+      const asRoot = { width: 734, height: 372, hole: { left: 0, right: 734, top: 44, bottom: 372 } };
+      expect(unlaid).toHaveBeenCalledWith(asRoot);
+      expect(none).toHaveBeenCalledWith(asRoot);
+    });
+
+    it('re-measures when only the stage changes, and not when nothing did', () => {
+      boxes = {
+        stage: { left: 0, top: 0, width: 393, height: 852 },
+        root: { left: 0, top: 59, width: 393, height: 759 },
+        bar: { left: 0, top: 59, width: 393, height: 44 },
+      };
+      const onFrame = vi.fn();
+      render(<StageHarness onFrame={onFrame} />);
+      act(() => notifyResize());
+      expect(onFrame).toHaveBeenCalledTimes(1);
+      // A browser toolbar retracting: the canvas host grows, the root's box is
+      // pinned by the same insets and grows with it — but a host that grows
+      // alone must be read too.
+      boxes.stage = { left: 0, top: 0, width: 393, height: 900 };
+      act(() => notifyResize());
+      expect(onFrame).toHaveBeenCalledTimes(2);
+      expect(onFrame).toHaveBeenLastCalledWith({
+        width: 393, height: 900, hole: { left: 0, right: 393, top: 103, bottom: 818 },
+      });
+    });
+  });
+
   it('keeps a hole exactly as wide as the fit\'s margins need, and not one a pixel narrower', () => {
     // The hole is `width − 2·14 − leftWidth − rightWidth` in this harness.
     width = 1000;
