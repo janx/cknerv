@@ -25,6 +25,9 @@ use cknerv_core::Mutation;
 ///   * `Err` returned from `run` is logged by `cknerv-server` but does
 ///     not crash the server; other adapters keep running.
 #[async_trait]
+// async-trait 0.1.89 marks each async method `#[must_use]` on top of the boxed
+// future it already returns; clippy 0.1.99 reads that as `double_must_use`.
+#[allow(clippy::double_must_use)]
 pub trait Adapter: Send + Sync + 'static {
     /// Human-readable identifier, e.g. "ckb-direct", "ckbadger", "simulator".
     /// Used in log lines; not user-facing on the wire.

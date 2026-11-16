@@ -50,6 +50,9 @@ pub struct CellOutputData {
 /// this trait feeds therefore exists in CKB-only mode, where the whole
 /// enrichment surface is absent.
 #[async_trait]
+// async-trait 0.1.89 marks each async method `#[must_use]` on top of the boxed
+// future it already returns; clippy 0.1.99 reads that as `double_must_use`.
+#[allow(clippy::double_must_use)]
 pub trait CellDataReader: Send + Sync + 'static {
     /// Read the complete output data at `out_point`.
     ///

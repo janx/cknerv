@@ -38,6 +38,9 @@ pub struct CanonicalContext {
 /// turn them into displayable Cells. The resulting record remains outside the
 /// canonical mutation/projection stream.
 #[async_trait]
+// async-trait 0.1.89 marks each async method `#[must_use]` on top of the boxed
+// future it already returns; clippy 0.1.99 reads that as `double_must_use`.
+#[allow(clippy::double_must_use)]
 pub trait GalaxyCompositionHydrator: Send + Sync + 'static {
     async fn hydrate_galaxy_composition(
         &self,
@@ -61,6 +64,9 @@ pub trait GalaxyCompositionHydrator: Send + Sync + 'static {
 /// They must validate an indexed block hash against `CanonicalContext` before
 /// returning enrichment records.
 #[async_trait]
+// async-trait 0.1.89 marks each async method `#[must_use]` on top of the boxed
+// future it already returns; clippy 0.1.99 reads that as `double_must_use`.
+#[allow(clippy::double_must_use)]
 pub trait EnrichmentSource: Send + Sync + 'static {
     fn name(&self) -> &'static str;
 

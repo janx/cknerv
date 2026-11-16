@@ -960,10 +960,7 @@ impl DisplayPlane {
                 break;
             }
         }
-        loop {
-            let Some((candidate_key, candidate)) = self.stage.youngest_tip_candidate() else {
-                break;
-            };
+        while let Some((candidate_key, candidate)) = self.stage.youngest_tip_candidate() {
             if self.stage.tip_count() >= self.stage.tip_quota() {
                 // Full window: only a strictly younger cell may come in, and
                 // only by taking the oldest member's slot.
