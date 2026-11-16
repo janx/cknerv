@@ -2445,3 +2445,36 @@ describe('HudOverlay — the phone\'s one sheet (T8)', () => {
     expect(container.querySelector('[data-hud-left-rail]')).not.toBeNull();
   });
 });
+
+describe('HudOverlay — the stage follows the sheet (T9)', () => {
+  it('hands the host where the open sheet stands, in the camera frame\'s coordinates, and null when it closes', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('prefers-reduced-motion') || query.includes('max-width'),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    vi.spyOn(HTMLElement.prototype, 'offsetParent', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute('data-phone-sheet') ? this.parentElement : null;
+    });
+    const sheetOnly = (value: number) => function (this: HTMLElement) {
+      return this.hasAttribute('data-phone-sheet') ? value : 0;
+    };
+    vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(sheetOnly(266));
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(sheetOnly(393));
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(sheetOnly(333));
+    const onPhoneSheetBox = vi.fn();
+    try {
+      const { container } = render(
+        <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} onPhoneSheetBox={onPhoneSheetBox} />,
+      );
+      expect(onPhoneSheetBox).not.toHaveBeenCalled();
+      const chainTab = container.querySelector('[data-module-tab="chain"]') as HTMLElement;
+      fireEvent.click(chainTab);
+      expect(onPhoneSheetBox).toHaveBeenLastCalledWith({ dock: 'bottom', left: 0, top: 266, right: 393, bottom: 599 });
+      fireEvent.click(chainTab);
+      expect(onPhoneSheetBox).toHaveBeenLastCalledWith(null);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+});

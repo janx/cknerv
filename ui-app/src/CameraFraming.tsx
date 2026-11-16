@@ -6,6 +6,14 @@ import { PerspectiveCamera } from 'three';
 import { CELLS_Y, type HudCameraFrame } from '@cknerv/ui';
 import { fitCameraToHole } from './camera-hole-fit';
 import type { OrbitGestureState } from './orbit-gesture-state';
+import {
+  applyStageViewOffset,
+  easeStageViewOffset,
+  NO_STAGE_VIEW_OFFSET,
+  type AppliedStageViewOffset,
+  type StageViewOffset,
+  type ViewOffsetCamera,
+} from './stage-view-offset';
 
 const CAMERA_FOV = 50;
 
@@ -43,12 +51,18 @@ export function useInitialStageCamera(frame: HudCameraFrame | null) {
 
 export default function CameraFraming({
   frame, controlsRef, gestureRef, automationActiveRef, manualRevision,
+  viewOffset = NO_STAGE_VIEW_OFFSET, reducedMotion = false,
 }: {
   frame: HudCameraFrame;
   controlsRef: { readonly current: ElementRef<typeof OrbitControls> | null };
   gestureRef: { readonly current: OrbitGestureState };
   automationActiveRef: { readonly current: boolean };
   manualRevision: number;
+  /** Where the stage's picture should stand (`stage-view-offset.ts`): the
+   *  target the projection's view offset is eased toward. The app decides it;
+   *  this owns the eased value and the camera it is written to. */
+  viewOffset?: StageViewOffset;
+  reducedMotion?: boolean;
 }) {
   const camera = useThree((state) => state.camera);
   const owned = useRef(false);
@@ -58,9 +72,39 @@ export default function CameraFraming({
     }
     return owned.current;
   };
+  // ——— The stage follows a phone's sheet (T9): a view offset, not a pose ———
+  //
+  // Eased here, once a frame, toward whatever the app asks for, and written to
+  // the projection as a pure shift (O-11). The pose, the orbit target and the
+  // ownership latch above are not touched by it, and nothing below reads it:
+  // a fit, a refit for a turned frame and a reader's own orbit all go on in
+  // the picture's coordinates exactly as before, and the picture is then slid.
+  const offsetTarget = useRef(viewOffset);
+  offsetTarget.current = viewOffset;
+  const offsetReduced = useRef(reducedMotion);
+  offsetReduced.current = reducedMotion;
+  const offsetNow = useRef<StageViewOffset>(NO_STAGE_VIEW_OFFSET);
+  const offsetApplied = useRef<AppliedStageViewOffset | null>(null);
   // Route flights live in the frame loop. Latch their ownership even if a
   // whole flight finishes before the next window or panel-layout change.
-  useFrame(() => { takeOwnership(); });
+  useFrame((state, delta) => {
+    takeOwnership();
+    const size = state?.size;
+    if (!size) return;
+    offsetNow.current = easeStageViewOffset(
+      offsetNow.current,
+      offsetTarget.current,
+      (delta ?? 0) * 1000,
+      offsetReduced.current,
+    );
+    offsetApplied.current = applyStageViewOffset(
+      state.camera as unknown as ViewOffsetCamera,
+      offsetNow.current,
+      size.width,
+      size.height,
+      offsetApplied.current,
+    );
+  });
   const framedAspect = useRef<number | null>(null);
   useLayoutEffect(() => {
     const aspect = frame.height > 0 ? frame.width / frame.height : Number.NaN;

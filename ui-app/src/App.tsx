@@ -34,6 +34,7 @@ import {
   CELLS_Y,
   CELL_SELECTION_PREFIX,
   type HudCameraFrame,
+  type PhoneSheetBox,
   type PhoneSheetId,
   cellDetailViewFocus,
   chainNodeWorldPosition,
@@ -213,6 +214,7 @@ import {
 } from './runtime-config';
 import { restoreCellGalaxyFocus } from './cell-galaxy-focus';
 import CameraFraming, { useInitialStageCamera } from './CameraFraming';
+import { NO_STAGE_VIEW_OFFSET, stageViewOffset } from './stage-view-offset';
 import { useInspectionExit } from './inspection-exit';
 import { useTweaksPanel } from './tweaks-panel';
 
@@ -825,6 +827,21 @@ export default function App({
   // stage closes it and selects nothing (O-10) — a drag still orbits and a
   // pinch still zooms, because nothing is laid over the stage to eat them.
   const [phoneSheet, setPhoneSheet] = useState<PhoneSheetId | null>(null);
+  // …and where it stands, which the stage follows (T9): the camera slides the
+  // picture by a view offset that centres the fitted hole in the band the
+  // sheet leaves visible. A pose is never changed for it (D-7).
+  const [phoneSheetBox, setPhoneSheetBox] = useState<PhoneSheetBox | null>(null);
+  // ⭐ ONE TARGET, decided here: a sheet's offset now. A selection's slide
+  // (the plan's D-8 / T12) is the other client of the same lever, and the two
+  // cannot both stand — opening a sheet clears a selection, and a selection
+  // is only made with no sheet open — so it joins this expression as the
+  // branch taken when no sheet is open.
+  const stageOffset = useMemo(
+    () => (cameraFrame
+      ? stageViewOffset(phoneSheetBox, cameraFrame, cameraFrame.hole)
+      : NO_STAGE_VIEW_OFFSET),
+    [phoneSheetBox, cameraFrame],
+  );
   const phoneSheetRef = useRef<PhoneSheetId | null>(null);
   phoneSheetRef.current = phoneSheet;
   const selectionRef = useRef({ cell: selectedCellId, net: selectedNetId });
@@ -2404,6 +2421,7 @@ export default function App({
         onCameraFrame={setCameraFrame}
         phoneSheet={phoneSheet}
         onPhoneSheetChange={changePhoneSheet}
+        onPhoneSheetBox={setPhoneSheetBox}
       />
       {/* SND·06. The chip wears a module code, so the module registry's own
           menu lists it and this is what that switch reaches (D-14). It
@@ -2717,6 +2735,8 @@ export default function App({
             gestureRef={orbitGestureRef}
             automationActiveRef={cameraAutomationActiveRef}
             manualRevision={orbitInteractionRevision}
+            viewOffset={stageOffset}
+            reducedMotion={reducedMotion}
           />
           {/* Last in the Canvas on purpose: its frame verdict has to follow
               the route camera's step and the controls' update above. */}

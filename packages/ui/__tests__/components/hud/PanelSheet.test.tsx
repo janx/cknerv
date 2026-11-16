@@ -161,3 +161,57 @@ describe('SheetZoom — a collapsed panel enlarged to the sheet\'s width', () =>
     expect((container.querySelector('[data-phone-sheet-zoom]') as HTMLElement).dataset.phoneSheetZoom).toBe('1');
   });
 });
+
+describe('PanelSheet — where it stands, for the stage that follows it (T9)', () => {
+  /** A 393×852 page with insets 59/34: the HUD root (the sheet's offset
+   *  parent) at y 59 inside the full-bleed stage, the sheet standing 300 px
+   *  tall on the 60 px tabs. Offsets, not the client rect: the slide is not
+   *  where the sheet stands. */
+  const layOut = (height = 300) => {
+    vi.spyOn(HTMLElement.prototype, 'offsetParent', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute('data-phone-sheet') ? this.parentElement : null;
+    });
+    const sheetOnly = (value: (el: HTMLElement) => number) => function (this: HTMLElement) {
+      return this.hasAttribute('data-phone-sheet') ? value(this) : 0;
+    };
+    vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(sheetOnly(() => 0));
+    vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(sheetOnly(() => 759 - 60 - height));
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(sheetOnly(() => 393));
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(sheetOnly(() => height));
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const root = this.hasAttribute('data-test-root');
+      const top = root ? 59 : 0;
+      const h = root ? 759 : 852;
+      return { x: 0, y: top, left: 0, top, width: 393, height: h, right: 393, bottom: top + h, toJSON() {} } as DOMRect;
+    });
+  };
+  const hosted = (id: PhoneSheetId | null, onBox: (box: unknown) => void) => (
+    <div data-test-stage>
+      <div data-test-root>{sheet(id, { onBox })}</div>
+    </div>
+  );
+
+  it('says where it stands in the canvas\'s coordinates, and nothing while the slot is empty', () => {
+    layOut();
+    const onBox = vi.fn();
+    const { rerender } = render(hosted(null, onBox));
+    expect(onBox).not.toHaveBeenCalled();
+    rerender(hosted('chain', onBox));
+    expect(onBox).toHaveBeenLastCalledWith({ dock: 'bottom', left: 0, top: 458, right: 393, bottom: 758 });
+    // A different panel in the same box says nothing new.
+    rerender(hosted('pulse', onBox));
+    expect(onBox).toHaveBeenCalledTimes(1);
+    // The slot empties: the stage starts back at once, not when the slide ends.
+    rerender(hosted(null, onBox));
+    expect(onBox).toHaveBeenLastCalledWith(null);
+    expect(onBox).toHaveBeenCalledTimes(2);
+  });
+
+  it('says so when the sheet goes away with the page', () => {
+    layOut();
+    const onBox = vi.fn();
+    const { unmount } = render(hosted('dao', onBox));
+    unmount();
+    expect(onBox).toHaveBeenLastCalledWith(null);
+  });
+});

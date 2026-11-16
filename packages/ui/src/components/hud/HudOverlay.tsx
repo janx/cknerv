@@ -87,6 +87,7 @@ import { MODULE_TABS_HEIGHT_PX } from './ModuleTabs';
 import {
   isPhoneMenuInstrumentId,
   PHONE_SHEET_SIDE_WIDTH_PX,
+  type PhoneSheetBox,
   type PhoneSheetId,
 } from './phoneSheet';
 import {
@@ -448,7 +449,7 @@ const MENU_SHEET: PhoneSheetDescription = {
   accent: HUD_COLORS.cyanWire,
 };
 
-function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScripts, cellPopulation, cellCount, cellCapacity, enrichmentSource, assetEcosystem, protocolEra, daoState, activityFeed, transactionHorizon, networkAtlas, scriptRegistry, scriptFamilyCensus, backfill, streamHealth, build, topBarActions, colonyCount, producerView, onSoundVisibleChange, onCameraFrame, phoneSheet, onPhoneSheetChange }: {
+function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScripts, cellPopulation, cellCount, cellCapacity, enrichmentSource, assetEcosystem, protocolEra, daoState, activityFeed, transactionHorizon, networkAtlas, scriptRegistry, scriptFamilyCensus, backfill, streamHealth, build, topBarActions, colonyCount, producerView, onSoundVisibleChange, onCameraFrame, phoneSheet, onPhoneSheetChange, onPhoneSheetBox }: {
   chain: ChainEntry; peers: Peer[]; localNode: ChainNode | undefined; cellsStats: CellsStats;
   /** Public service name; the tab continues to report the observed tip. */
   hostedName?: string;
@@ -502,6 +503,10 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
   /** Every change of the slot — a tab, MENU, a MENU row, the ×, Escape, or the
    *  page leaving the phone class — whether or not the host owns it. */
   onPhoneSheetChange?: (id: PhoneSheetId | null) => void;
+  /** Where the open sheet stands, in the camera frame's coordinates (the
+   *  canvas's), or `null` with no sheet open — what the app's camera slides
+   *  the stage by (`stageViewOffset`). */
+  onPhoneSheetBox?: (box: PhoneSheetBox | null) => void;
 }) {
   useEffect(() => { injectHudTheme(document); }, []);
 
@@ -1283,6 +1288,7 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
           floor={phoneDock === 'bottom' ? MODULE_TABS_HEIGHT_PX.bottom : 0}
           describe={describeSheet}
           onClose={closeSheet}
+          onBox={onPhoneSheetBox}
           reducedMotion={reduced}
         >
           {renderSheet}

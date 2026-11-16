@@ -7,7 +7,9 @@ import {
   PHONE_SHEET_HEAD_PX,
   PHONE_SHEET_SIDE_WIDTH_PX,
   panelSheetZoom,
+  phoneSheetBoxInStage,
   phoneSheetContentWidth,
+  type PhoneSheetBox,
   type PhoneSheetId,
 } from './phoneSheet';
 import { HUD_COLORS, HUD_MOTION, rgba } from './hudTheme';
@@ -78,6 +80,7 @@ export default function PanelSheet({
   floor,
   describe,
   onClose,
+  onBox,
   reducedMotion,
   children,
 }: {
@@ -93,6 +96,10 @@ export default function PanelSheet({
    *  accessible name, the ×'s title, and the panels' orange or MENU's cyan. */
   describe: (id: PhoneSheetId) => PhoneSheetDescription;
   onClose: () => void;
+  /** Where the open sheet stands, in the canvas's coordinates, whenever that
+   *  changes — and `null` the moment the slot empties (not when the slide out
+   *  ends): the stage starts back as the sheet starts away. */
+  onBox?: (box: PhoneSheetBox | null) => void;
   reducedMotion: boolean;
   /** What a slot holds, rendered by the host that knows the readings, given
    *  the measure it has to fill. Asked for the slot that is leaving too, for
@@ -149,6 +156,52 @@ export default function PanelSheet({
     observer.observe(sheet);
     return () => observer.disconnect();
   }, [shownId === null, dock]);
+
+  // ——— The box, for the stage that follows the sheet (T9) ———
+  //
+  // The sheet's LAYOUT box — its offsets inside the HUD root, which the slide
+  // does not move — restated in the canvas's coordinates (the root stands
+  // inside the safe area; the canvas is full bleed). Re-taken whenever the
+  // sheet's size changes (a panel's sections arriving, a rotation) and on a
+  // resize of the page.
+  const published = useRef<PhoneSheetBox | null>(null);
+  const publish = useRef(onBox);
+  publish.current = onBox;
+  useLayoutEffect(() => {
+    const say = (box: PhoneSheetBox | null) => {
+      const last = published.current;
+      if (box === null ? last === null : last !== null && last.dock === box.dock
+        && last.left === box.left && last.top === box.top
+        && last.right === box.right && last.bottom === box.bottom) return;
+      published.current = box;
+      publish.current?.(box);
+    };
+    const sheet = sheetRef.current;
+    if (!open || !sheet) {
+      say(null);
+      return undefined;
+    }
+    const measure = () => {
+      const root = sheet.offsetParent;
+      if (!(root instanceof HTMLElement)) return;
+      const rootBox = root.getBoundingClientRect();
+      const stageBox = root.parentElement?.getBoundingClientRect() ?? rootBox;
+      say(phoneSheetBoxInStage(dock, rootBox, stageBox, sheet));
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(sheet);
+    return () => {
+      window.removeEventListener('resize', measure);
+      observer?.disconnect();
+    };
+  }, [open, dock, shownId]);
+  // …and a sheet that goes away with the page says so on its way out.
+  useLayoutEffect(() => () => {
+    if (published.current !== null) publish.current?.(null);
+    published.current = null;
+  }, []);
 
   if (shownId === null) return null;
   const shown = describe(shownId);
