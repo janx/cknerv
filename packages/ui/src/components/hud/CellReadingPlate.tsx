@@ -81,6 +81,11 @@ export interface CellReadingHandlers {
    *  drawn by the dossier, which owns the proofs and their mark — or null for
    *  a fact that bears none. */
   proofMark: (field: ConsensusBraidField) => ReactNode | null;
+  /** The same pressable mark, worn by a COPY fact (O-23): the six cells of
+   *  SCRIPTS — and every fact a tap copies — say that a tap does something
+   *  the way FACTS' proofs do, with no standing word. Drawn by the dossier,
+   *  which owns the mark's ink. */
+  copyMark: () => ReactNode;
   onTrace?: () => void;
   onEvidence?: (sourceId: number | null) => void;
 }
@@ -117,7 +122,7 @@ function RegisterFact({ fact, handlers }: { fact: CellReadingFact; handlers: Cel
   );
 }
 
-function CopyFact({ fact }: { fact: CellReadingFact }) {
+function CopyFact({ fact, handlers }: { fact: CellReadingFact; handlers: CellReadingHandlers }) {
   const [said, setSaid] = useState<'COPIED' | 'BLOCKED' | null>(null);
   const timer = useRef<number | null>(null);
   useEffect(() => () => {
@@ -144,6 +149,7 @@ function CopyFact({ fact }: { fact: CellReadingFact }) {
       valueColor={fact.valueColor}
       note={said ?? fact.note}
       noteColor={said === 'COPIED' ? HUD_COLORS.cyanInk : said === 'BLOCKED' ? HUD_COLORS.dim : fact.noteColor}
+      mark={handlers.copyMark()}
       span={fact.span}
       title={fact.title}
       onActivate={() => void copy()}
@@ -204,7 +210,7 @@ function ReadingFact({ fact, handlers }: { fact: CellReadingFact; handlers: Cell
   if (fact.field) return <RegisterFact fact={fact} handlers={handlers} />;
   if (fact.action === 'trace') return <TraceFact fact={fact} handlers={handlers} />;
   if (fact.action === 'evidence') return <EvidenceFact fact={fact} handlers={handlers} />;
-  if (fact.copy) return <CopyFact fact={fact} />;
+  if (fact.copy) return <CopyFact fact={fact} handlers={handlers} />;
   return (
     <PlateFact
       accent={fact.accent}

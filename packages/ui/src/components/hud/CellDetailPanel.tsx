@@ -2344,6 +2344,17 @@ function CellDetailPanel({
         </span>
       );
     },
+    // …and a COPY fact wears the unread ◇ itself: the page's one sign that a
+    // tap does something (O-23). Its `COPIED` stands on its own label line.
+    copyMark: () => (
+      <span
+        data-cell-reading-copy-mark="true"
+        title="tap to copy"
+        style={{ flex: '0 0 auto', fontFamily: HUD_FONTS.mono, fontSize: HUD_TYPE.section, color: HUD_COLORS.dim, opacity: STALE_OPACITY }}
+      >
+        ◇
+      </span>
+    ),
     onTrace: onTraceWrite && observed ? () => onTraceWrite(observed.seq) : undefined,
     onEvidence: onTraceEvidenceFocusChange,
   };

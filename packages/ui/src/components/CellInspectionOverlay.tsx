@@ -714,7 +714,7 @@ function CellInspectionOverlay(props: CellInspectionOverlayProps) {
           ['--cell-accent-chip' as string]: rgba(accent, 0.4),
         }}
       >
-        <CellConstellationLeaders handles={handles} slots={openSlots} />
+        <CellConstellationLeaders handles={handles} slots={openSlots} phone={phone !== null} />
         <CellDetailPanel
           {...panelProps}
           handles={handles}

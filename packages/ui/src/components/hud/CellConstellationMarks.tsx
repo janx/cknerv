@@ -31,6 +31,24 @@ export const CONSTELLATION_TAG: { [slot: string]: string } = {
   trace: 'SCAN·03',
 };
 
+/**
+ * The leaders that carry their module tag. On a phone the reading plate prints
+ * its code once, in its own tag row, where it follows the open page (`SCAN·01`
+ * on the register's pages, `SCAN·02` on BYTES — O-22): the leader to it carries
+ * none, or the code would stand twice and disagree on BYTES. Everywhere else
+ * every leader carries its tag, as it always has.
+ *
+ * Only the tag goes: the leader keeps its line, and the solver is handed the
+ * label room it was always handed, so where a phone's plates stand does not
+ * move by a pixel.
+ */
+export function taggedLeaderSlots(
+  present: readonly ConstellationSlot[],
+  phone: boolean,
+): readonly ConstellationSlot[] {
+  return phone ? present.filter((slot) => slot !== 'analysis') : present;
+}
+
 function LeaderLabel({ handles, slot }: {
   handles: CellConstellationHandles;
   slot: ConstellationSlot;
@@ -290,9 +308,12 @@ export function CellNameChip({
 export function CellConstellationLeaders({
   handles,
   slots,
+  phone = false,
 }: {
   handles: CellConstellationHandles;
   slots: readonly ConstellationSlot[];
+  /** The phone class: the reading plate's leader rides untagged (O-22). */
+  phone?: boolean;
 }) {
   const present = CONSTELLATION_SLOTS.filter((slot) => slots.includes(slot));
   const rawMaskId = useId();
@@ -322,7 +343,7 @@ export function CellConstellationLeaders({
           <ConstellationLeader key={slot} handles={handles} slot={slot} maskId={maskId} />
         ))}
       </svg>
-      {present.map((slot) => <LeaderLabel key={slot} handles={handles} slot={slot} />)}
+      {taggedLeaderSlots(present, phone).map((slot) => <LeaderLabel key={slot} handles={handles} slot={slot} />)}
     </>
   );
 }

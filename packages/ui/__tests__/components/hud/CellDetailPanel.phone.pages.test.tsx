@@ -310,6 +310,34 @@ describe('CellDetailPanel on a phone — the reading plate is paged (T13)', () =
     expect(fact(container, 'lock-code').querySelector('[data-plate-fact-note]')?.textContent).toBe('COPIED');
   });
 
+  it('marks every cell a tap copies with the pressable ◇ FACTS\' proofs wear, and no standing COPY word (O-23)', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    const { container } = phone(spore, sporeRecord);
+    turn(container, 'scripts');
+    const copyable = Array.from(openPage(container).querySelectorAll<HTMLElement>('[data-cell-reading-copy]'));
+    expect(copyable.length).toBeGreaterThanOrEqual(4);
+    for (const cell of copyable) {
+      const mark = cell.querySelector<HTMLElement>('[data-cell-reading-copy-mark]');
+      expect(mark?.textContent, cell.dataset.cellReadingFact).toBe('◇');
+      // FACTS' unread proof mark, glyph for glyph and rung for rung.
+      expect(mark?.style.fontSize).toBe(`${HUD_TYPE.section}px`);
+      expect(cell.textContent).not.toMatch(/\bCOPY\b/);
+    }
+    // A cell nothing copies wears no mark (an empty ARGS reads EMPTY).
+    for (const cell of Array.from(openPage(container).querySelectorAll<HTMLElement>('[data-plate-fact]:not([data-cell-reading-copy])'))) {
+      expect(cell.querySelector('[data-cell-reading-copy-mark]')).toBeNull();
+    }
+    // The tap still says what it did where it stands, beside the mark.
+    await act(async () => { fireEvent.click(copyable[0]); });
+    expect(copyable[0].querySelector('[data-plate-fact-note]')?.textContent).toBe('COPIED');
+    expect(copyable[0].querySelector('[data-cell-reading-copy-mark]')?.textContent).toBe('◇');
+    // FACTS keeps its own marks: the proofs, and no copy mark.
+    turn(container, 'facts');
+    expect(openPage(container).querySelector('[data-cell-reading-copy-mark]')).toBeNull();
+    expect(openPage(container).querySelectorAll('[data-cell-detail-proof-mark]').length).toBe(3);
+  });
+
   it('arms MEMORY TRACE from ORIGIN once the proofs are read, and the recall opens its own page', () => {
     const onTraceWrite = vi.fn();
     const origin: CellLink = {
