@@ -32,7 +32,7 @@ const cell: Cell = {
   lock_script: { code_hash: `0x${'7c'.repeat(32)}`, hash_type: 'type' },
 };
 
-const PHONE = { specimenWidth: 197, readingWidth: 377 };
+const PHONE = { specimenWidth: 158, readingWidth: 377, chipMaxWidth: 377 };
 
 const slotsOf = (container: HTMLElement) => Array.from(
   container.querySelectorAll<HTMLElement>('[data-cell-constellation-panel]'),
@@ -56,7 +56,7 @@ describe('CellDetailPanel on a phone (T12)', () => {
     const { container } = render(
       <CellDetailPanel cell={cell} handles={handles} phone={PHONE} onClose={() => {}} />,
     );
-    expect(handles.panels.specimen.width).toBe(197);
+    expect(handles.panels.specimen.width).toBe(158);
     expect(handles.panels.analysis.width).toBe(377);
     // The stage writes it (`phoneReadingPlateHeight`); the content measures
     // nothing into it — a content-sized plate would read head + body + 2.

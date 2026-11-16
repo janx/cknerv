@@ -129,7 +129,8 @@ const sameMeasures = (
   a: PhoneConstellationMeasures | null,
   b: PhoneConstellationMeasures | null,
 ): boolean => a === b || (a !== null && b !== null
-  && a.specimenWidth === b.specimenWidth && a.readingWidth === b.readingWidth);
+  && a.specimenWidth === b.specimenWidth && a.readingWidth === b.readingWidth
+  && a.chipMaxWidth === b.chipMaxWidth);
 
 /** What the seat bands were last built from, so a frame whose stage, plates
  *  and chip are unchanged builds nothing (the frame loop may not allocate). */
@@ -730,6 +731,7 @@ function CellInspectionOverlay(props: CellInspectionOverlayProps) {
           live={live}
           lifetime={lifetime}
           onClose={onClose}
+          maxWidth={phone?.chipMaxWidth}
         />
       </div>
     </div>

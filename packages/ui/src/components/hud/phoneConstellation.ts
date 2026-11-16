@@ -70,6 +70,10 @@ export const PHONE_READING_PLATE_PX = { width: 377, height: 171 } as const;
  *  stated on the short side so a phone on its side reads its height). */
 export const PHONE_SPECIMEN_MAX_PX = 280;
 
+/** The least a phone's braid gives way to in portrait (O-17): the square at
+ *  which a 393 × 659 stage holds the mock's 171 px reading plate. */
+export const PHONE_SPECIMEN_MIN_PX = 158;
+
 /**
  * Two measures that are the DOM's, assumed where the measures must be decided
  * before the DOM has them: the braid plate's head with its two borders (a
@@ -94,6 +98,9 @@ export interface PhoneConstellationMeasures {
   /** The reading plate's width. Its height is the stage's to decide
    *  (`phoneReadingPlateHeight`), in the frame loop. */
   readingWidth: number;
+  /** The widest the name chip may stand: the stage's width (O-21). Its
+   *  outpoint gives way first, so the Cell's id, state and close stay whole. */
+  chipMaxWidth: number;
 }
 
 /** A measured plate, as the seat band needs it. */
@@ -137,10 +144,15 @@ function coreGapPx(stageWidth: number, stageHeight: number): number {
  * phone size from its first frame.
  *
  *  - The braid: half the short side, under the desktop's 280 — 197 at 393,
- *    180 at 360. On its side the phone's short side is its height, and there
- *    the braid is also held to what its seat band allows: a column standing
- *    beside the Cell has to clear the name chip under the reticle, and on a
- *    268 px band that is the binding measure (186 at 852 × 393).
+ *    180 at 360. Under the stage (portrait) it then YIELDS TO THE READING
+ *    PLATE (O-17): it is no larger than what the band leaves once the reading
+ *    plate stands at the mock's 171 px with the solver's clearances and the
+ *    seat band's slack, and no smaller than 158 — 158 at 393 × 659, 167 at
+ *    360 × 668, 197 (unchanged) at 393 × 852. On its side the phone's short
+ *    side is its height, and there the braid is held to what its seat band
+ *    allows: a column standing beside the Cell has to clear the name chip
+ *    under the reticle, and on a 268 px band that is the binding measure
+ *    (186 at 852 × 393).
  *  - The reading plate: the whole stage's width under the stage in portrait,
  *    under the desktop register's 440; beside the braid on its side, the
  *    mock's 377 or what leaves the seat band its slack.
@@ -153,9 +165,19 @@ export function phoneConstellationMeasures(
   const braid = Math.min(PHONE_SPECIMEN_MAX_PX, Math.round(short * 0.5));
   const room = layer.width - 16;
   if (dock === 'bottom') {
+    // The column through the band: braid, the reticle's clearance above the
+    // Cell, the chip's below it, the reading plate at the mock's height, and
+    // the slack the seat band keeps open. What is left is the braid's.
+    const core = coreGapPx(layer.width, layer.height);
+    const below = Math.max(
+      core, RETICLE_HALF_PX + CHIP_RETICLE_GAP_PX + PHONE_CHIP_HEIGHT_PX + CONSTELLATION_MIN_GAP_PX,
+    );
+    const left = Math.floor(phoneBandHeight(layer, dock) - core - below - PHONE_SEAT_SLACK_PX
+      - PHONE_READING_PLATE_PX.height - PHONE_SPECIMEN_HEAD_PX);
     return {
-      specimenWidth: braid,
+      specimenWidth: Math.min(braid, Math.max(PHONE_SPECIMEN_MIN_PX, left)),
       readingWidth: Math.min(CONSTELLATION_WIDTH.analysis, room),
+      chipMaxWidth: room,
     };
   }
   // On its side both plates are columns above the chip line: the band is
@@ -170,6 +192,7 @@ export function phoneConstellationMeasures(
       PHONE_READING_PLATE_PX.width,
       room - 2 * gap - specimenWidth - PHONE_SEAT_SLACK_PX,
     )),
+    chipMaxWidth: room,
   };
 }
 

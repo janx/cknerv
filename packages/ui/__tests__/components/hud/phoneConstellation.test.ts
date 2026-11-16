@@ -17,6 +17,7 @@ import {
 import {
   PHONE_CHIP_HEIGHT_PX,
   PHONE_READING_PLATE_PX,
+  PHONE_SPECIMEN_MIN_PX,
   PHONE_SEAT_MARGIN_PX,
   PHONE_SEAT_SLACK_PX,
   PHONE_SPECIMEN_HEAD_PX,
@@ -36,8 +37,9 @@ import {
 import type { PhoneDock } from '../../../src/components/hud/hudLayoutClass';
 
 /** The chip as measured live on 2026-11-16 (`CELL // #… 细胞 0x…#0 ● AGE …
- *  ×`, one line): 368 wide, 25 tall. */
-const CHIP = { width: 368, height: PHONE_CHIP_HEIGHT_PX };
+ *  ×`, one line): 368 wide, 25 tall — and on a phone no wider than the stage
+ *  (O-21), so 344 at 360. */
+const CHIP_NATURAL_PX = 368;
 
 const PHONES = [
   { name: 'tall portrait 393×852', width: 393, height: 852,
@@ -62,6 +64,11 @@ function stageOf(phone: Phone): InspectionStage {
   });
 }
 
+function chipOf(phone: Phone) {
+  const measures = phoneConstellationMeasures(rulerOf(phone), phone.dock);
+  return { width: Math.min(CHIP_NATURAL_PX, measures.chipMaxWidth), height: PHONE_CHIP_HEIGHT_PX };
+}
+
 /** The two plates as the walk is handed them on this phone: the measures,
  *  the braid's height as its head makes it, the reading plate's height as
  *  the frame loop writes it. */
@@ -71,7 +78,7 @@ function platesOf(phone: Phone) {
   const specimen = { width: measures.specimenWidth, height: measures.specimenWidth + PHONE_SPECIMEN_HEAD_PX };
   const reading = {
     width: measures.readingWidth,
-    height: phoneReadingPlateHeight(stage, phone.dock, specimen.height, CHIP.height),
+    height: phoneReadingPlateHeight(stage, phone.dock, specimen.height, PHONE_CHIP_HEIGHT_PX),
   };
   return { stage, measures, specimen, reading };
 }
@@ -83,6 +90,7 @@ function solveAt(phone: Phone, x: number, y: number): {
   chip: { left: number; top: number; right: number; bottom: number };
 } {
   const { stage, specimen, reading } = platesOf(phone);
+  const CHIP = chipOf(phone);
   const panels: ConstellationPanel[] = [
     { slot: 'analysis', width: reading.width, height: reading.height, labelWidth: 62, labelHeight: 20 },
     { slot: 'specimen', width: specimen.width, height: specimen.height, labelWidth: 78, labelHeight: 20 },
@@ -119,30 +127,45 @@ function seatsBoth(phone: Phone, x: number, y: number): boolean {
 
 function bandsOf(phone: Phone): PhoneSeatBand[] {
   const { stage, specimen, reading } = platesOf(phone);
-  return phoneSeatBands(stage, phone.dock, specimen, reading, CHIP);
+  return phoneSeatBands(stage, phone.dock, specimen, reading, chipOf(phone));
 }
 
 describe('a phone\'s two instruments — the measures (T12)', () => {
   it.each([
-    [PHONES[0], { specimenWidth: 197, readingWidth: 377 }],
-    [PHONES[1], { specimenWidth: 197, readingWidth: 377 }],
-    [PHONES[2], { specimenWidth: 180, readingWidth: 344 }],
+    // Under the stage the braid yields to a 171 px reading plate (O-17): not
+    // at all on the tall phone, to its 158 floor at the mock's 393 × 659, by
+    // 13 px at 360 × 668. The chip may be as wide as the stage (O-21).
+    [PHONES[0], { specimenWidth: 197, readingWidth: 377, chipMaxWidth: 377 }],
+    [PHONES[1], { specimenWidth: 158, readingWidth: 377, chipMaxWidth: 377 }],
+    [PHONES[2], { specimenWidth: 167, readingWidth: 344, chipMaxWidth: 344 }],
     // On its side the braid is held to what its band allows (186 under the
     // 0.5 × 372 rule it equals), the reading plate is the mock's 377.
-    [PHONES[3], { specimenWidth: 186, readingWidth: 377 }],
+    [PHONES[3], { specimenWidth: 186, readingWidth: 377, chipMaxWidth: 718 }],
   ])('measures the braid and the reading plate for the stage — %#', (phone, expected) => {
     expect(phoneConstellationMeasures(rulerOf(phone), phone.dock)).toEqual(expected);
   });
 
   it.each([
-    // Under the stage: the room the column leaves, capped at the mock's 171.
+    // Under the stage: the mock's 171 at every portrait phone (O-17).
     [PHONES[0], 171],
-    [PHONES[1], 132],
-    [PHONES[2], 158],
+    [PHONES[1], 171],
+    [PHONES[2], 171],
     // Beside it: as tall as the braid it stands opposite.
     [PHONES[3], 186 + PHONE_SPECIMEN_HEAD_PX],
   ])('gives the reading plate the room its seat leaves — %#', (phone, expected) => {
     expect(platesOf(phone).reading.height).toBe(expected);
+  });
+
+  it('lets the braid give no more than its 158 px floor, and never grow past the plan\'s half-width', () => {
+    // A stage shorter than the mock's: the braid stops at 158, and the
+    // reading plate takes what is then left.
+    const short = { ...PHONES[1], height: 620 };
+    expect(phoneConstellationMeasures(rulerOf(short), 'bottom').specimenWidth).toBe(PHONE_SPECIMEN_MIN_PX);
+    expect(platesOf(short).reading.height).toBeLessThan(PHONE_READING_PLATE_PX.height);
+    // A tall one: the half-width rule is the ceiling, the room is not.
+    expect(phoneConstellationMeasures(rulerOf({ ...PHONES[1], height: 1000 }), 'bottom').specimenWidth).toBe(197);
+    // On its side O-17 does not apply.
+    expect(phoneConstellationMeasures(rulerOf(PHONES[3]), 'right').specimenWidth).toBe(186);
   });
 
   it('never hands the reading plate more than the mock drew', () => {
@@ -238,10 +261,11 @@ function gridCensus(phone: Phone, step = 12) {
 }
 
 describe('without the slide (the argument for D-8, in numbers)', () => {
-  // The census on a 12 px grid over each stage, measured 2026-11-16 with the
-  // phone measures above. `seated` is how many taps get both instruments
-  // where the Cell already stands — 80 % of the tall phone, 59 % of the mock's
-  // 393 × 659, 56 % at 360 and NONE on a phone on its side — and every anchor
+  // The census on a 12 px grid over each stage, measured 2026-11-17 with the
+  // phone measures above (O-17's yielding braid). `seated` is how many taps get
+  // both instruments where the Cell already stands — 80 % of the tall phone,
+  // 68 % of the mock's 393 × 659, 60 % at 360 and NONE on a phone on its side
+  // (before O-17: 59 % and 56 %) — and every anchor
   // a band names seats (`inBandSeated === inBand`; on its side the bands are
   // narrower than the grid, and the seat test above solves them directly).
   // The rest is what the slide is for. (The plan's arithmetic said one line
@@ -249,8 +273,8 @@ describe('without the slide (the argument for D-8, in numbers)', () => {
   // Cell and stands a braid column beside it, which is most of the 59 %.)
   it.each([
     [PHONES[0], { total: 1643, seated: 1311, inBand: 483, inBandSeated: 483 }],
-    [PHONES[1], { total: 1395, seated: 817, inBand: 23, inBandSeated: 23 }],
-    [PHONES[2], { total: 1334, seated: 745, inBand: 21, inBandSeated: 21 }],
+    [PHONES[1], { total: 1395, seated: 948, inBand: 23, inBandSeated: 23 }],
+    [PHONES[2], { total: 1334, seated: 802, inBand: 21, inBandSeated: 21 }],
     [PHONES[3], { total: 1320, seated: 0, inBand: 0, inBandSeated: 0 }],
   ])('counts the anchors that seat both instruments where they stand — %#', (phone, expected) => {
     expect(gridCensus(phone)).toEqual(expected);
@@ -260,7 +284,7 @@ describe('without the slide (the argument for D-8, in numbers)', () => {
     // Between the portrait bands, in the middle of the stage's width: no
     // arrangement the solver has stands here, and the nearest band does.
     [PHONES[1], 196, 180],
-    [PHONES[2], 180, 300],
+    [PHONES[2], 180, 200],
     // On its side nothing stands anywhere a Cell usually is.
     [PHONES[3], 426, 186],
   ])('seats nothing for a Cell the stage has no room around until it is slid — %#', (phone, x, y) => {

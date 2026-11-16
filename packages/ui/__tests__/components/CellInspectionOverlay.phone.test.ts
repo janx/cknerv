@@ -27,13 +27,14 @@ const STAGE: InspectionStage = writeInspectionStage(
 );
 
 /** The channel as the two plates and the chip leave it once they have
- *  registered and measured: the braid at 197 + its 33 px head, the reading
- *  plate at 377 with no height of its own yet, the chip 368 × 25. */
+ *  registered and measured at 393 × 659: the braid at its O-17 measure, 158 +
+ *  its 33 px head, the reading plate at 377 with no height of its own yet, the
+ *  chip 368 × 25. */
 function measuredHandles(): CellInspectionHandles {
   const handles = createCellInspectionHandles();
   handles.panels.specimen.present = true;
-  handles.panels.specimen.width = 197;
-  handles.panels.specimen.height = 230;
+  handles.panels.specimen.width = 158;
+  handles.panels.specimen.height = 191;
   handles.panels.analysis.present = true;
   handles.panels.analysis.width = 377;
   handles.chipWidth = 368;
@@ -56,14 +57,14 @@ describe('a phone\'s half of the Cell anchor\'s frame (T12)', () => {
     const handles = measuredHandles();
     const memo = createPhoneSeatMemo();
     seatPhoneConstellation(handles, STAGE, 'bottom', 196, 320, camera(), memo);
-    expect(handles.panels.analysis.height).toBe(phoneReadingPlateHeight(STAGE, 'bottom', 230, 25));
-    expect(handles.panels.analysis.height).toBe(132);
+    expect(handles.panels.analysis.height).toBe(phoneReadingPlateHeight(STAGE, 'bottom', 191, 25));
+    expect(handles.panels.analysis.height).toBe(171);
   });
 
   it('does not slide a Cell the solver already seats, at full height, where it stands', () => {
-    // (196, 356) is inside the braid-above band; (196, 110) inside the band
+    // (196, 317) is inside the braid-above band; (196, 110) inside the band
     // where both plates stack under the Cell.
-    for (const [x, y] of [[196, 356], [196, 110]]) {
+    for (const [x, y] of [[196, 317], [196, 110]]) {
       const handles = measuredHandles();
       const memo = createPhoneSeatMemo();
       expect(seatPhoneConstellation(handles, STAGE, 'bottom', x, y, camera(), memo)).toBe(false);
@@ -82,7 +83,7 @@ describe('a phone\'s half of the Cell anchor\'s frame (T12)', () => {
     expect(seatPhoneConstellation(handles, STAGE, 'bottom', 196, 180, view, memo)).toBe(true);
     expect(memo.mode).toBe('sliding');
     expect(handles.slide.active).toBe(true);
-    const bands = phoneSeatBands(STAGE, 'bottom', { width: 197, height: 230 }, { width: 377, height: 132 }, { width: 368, height: 25 });
+    const bands = phoneSeatBands(STAGE, 'bottom', { width: 158, height: 191 }, { width: 377, height: 171 }, { width: 368, height: 25 });
     const expected = phoneSeatOffset(196, 180, choosePhoneSeatBand(196, 180, bands, null)!, { x: 0, y: 0 });
     expect({ x: handles.slide.x, y: handles.slide.y }).toEqual(expected);
     expect(Math.hypot(expected.x, expected.y)).toBeGreaterThan(PHONE_SLIDE_ARRIVED_PX);
@@ -101,11 +102,11 @@ describe('a phone\'s half of the Cell anchor\'s frame (T12)', () => {
   it('slides a standing Cell once the walk finds no full-height room for it any more', () => {
     const handles = measuredHandles();
     const memo = createPhoneSeatMemo();
-    seatPhoneConstellation(handles, STAGE, 'bottom', 196, 356, camera(), memo);
+    seatPhoneConstellation(handles, STAGE, 'bottom', 196, 317, camera(), memo);
     expect(memo.mode).toBe('standing');
     // The colony has carried it 40 px and the walk re-composed it squeezed.
-    walkAnswered(handles, 'compressed', 196, 316);
-    expect(seatPhoneConstellation(handles, STAGE, 'bottom', 196, 316, camera(), memo)).toBe(true);
+    walkAnswered(handles, 'compressed', 196, 277);
+    expect(seatPhoneConstellation(handles, STAGE, 'bottom', 196, 277, camera(), memo)).toBe(true);
     expect(memo.mode).toBe('sliding');
   });
 
@@ -138,7 +139,7 @@ describe('a phone\'s half of the Cell anchor\'s frame (T12)', () => {
 
   it('measures a phone\'s plates from the ruler and the dock, and nothing on a page that wears rails', () => {
     expect(phoneMeasuresOf({ layer: { width: 393, height: 659 }, insets: { top: 0, right: 0, bottom: 0, left: 0 }, layoutClass: 'phone', dock: 'bottom' }))
-      .toEqual({ specimenWidth: 197, readingWidth: 377 });
+      .toEqual({ specimenWidth: 158, readingWidth: 377, chipMaxWidth: 377 });
     expect(phoneMeasuresOf({ layer: { width: 1280, height: 800 }, insets: { top: 0, right: 0, bottom: 0, left: 0 }, layoutClass: 'rails', dock: 'right' }))
       .toBeNull();
     expect(phoneMeasuresOf({ layer: null, insets: { top: 0, right: 0, bottom: 0, left: 0 }, layoutClass: 'phone', dock: 'bottom' }))

@@ -150,6 +150,7 @@ export function CellNameChip({
   live,
   lifetime,
   onClose,
+  maxWidth,
 }: {
   handles: CellConstellationHandles;
   id: number | string;
@@ -157,7 +158,13 @@ export function CellNameChip({
   live: boolean;
   lifetime: string;
   onClose: () => void;
+  /** A phone's stage width (O-21): the chip stands no wider, its outpoint —
+   *  the long middle, and the one fact the reading plate also carries — gives
+   *  way first, and its close stands inside its own box. Absent everywhere
+   *  that wears rails, where the chip is exactly what it was. */
+  maxWidth?: number;
 }) {
+  const fitted = typeof maxWidth === 'number';
   const chipRef = useRef<HTMLDivElement>(null);
   // The chip is an obstacle to the walk, so its measure has to reach the walk.
   // It is one line of text whose width is the Cell's own id and outpoint, which
@@ -198,6 +205,7 @@ export function CellNameChip({
         background: rgba(HUD_COLORS.stageGround, 0.92),
         border: `1px solid ${rgba(CELL_CARD_ACCENT, 0.34)}`,
         zIndex: 4,
+        ...(fitted ? { boxSizing: 'border-box' as const, maxWidth } : null),
       }}
     >
       <span
@@ -230,6 +238,8 @@ export function CellNameChip({
           fontSize: HUD_TYPE.label,
           letterSpacing: 0.9,
           color: HUD_COLORS.dim,
+          // The only item that may shrink: everything else keeps its text.
+          ...(fitted ? { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } : null),
         }}
       >
         {outpoint}
@@ -250,7 +260,16 @@ export function CellNameChip({
       {/* The chip's own close is the whole constellation's — the instruments
         * each carry theirs, and this one dismisses the selection they are all
         * readings of. */}
-      <span style={{ position: 'relative', width: 14, height: 0 }}>
+      <span
+        style={{
+          position: 'relative',
+          width: 14,
+          height: 0,
+          // Hung from the line's top, not its baseline, so the glyph stands
+          // inside the chip rather than under its right end.
+          ...(fitted ? { alignSelf: 'flex-start', flex: '0 0 auto' } : null),
+        }}
+      >
         <CloseButton onClose={onClose} title="Close · ESC or click outside" />
       </span>
     </div>
