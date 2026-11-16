@@ -1082,9 +1082,16 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
   // call, because publishing during a render is a write to somebody else's
   // state mid-render; the chip appearing one frame late is invisible and
   // correct.
+  //
+  // ⭐ A phone has no switch for SND·06 (O-9): MENU's row OPENS it in the one
+  // sheet, and the phone never writes the desktop's visibility record. So on a
+  // phone the module is always mounted — docked in the sheet's kept slot, its
+  // chip first (O-14), the music outliving the sheet — whatever a desktop
+  // window once switched off. Off a phone the switch decides, as it always did.
+  const soundModuleMounted = phone || panelVisibility.sound;
   useEffect(() => {
-    onSoundVisibleChange?.(panelVisibility.sound);
-  }, [onSoundVisibleChange, panelVisibility.sound]);
+    onSoundVisibleChange?.(soundModuleMounted);
+  }, [onSoundVisibleChange, soundModuleMounted]);
 
   // ——— THE TAB IS A READOUT TOO ————————————————————————————————————————————
   //

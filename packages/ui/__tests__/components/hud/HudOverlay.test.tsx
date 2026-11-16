@@ -2619,4 +2619,53 @@ describe('HudOverlay — the rest of a phone\'s frame (T10)', () => {
     expect(container.querySelector('[data-phone-sheet="chain"]')).not.toBeNull();
     expect((container.querySelector('[data-replay-phase="catchup"]') as HTMLElement).style.left).toBe('50%');
   });
+
+  it('opens SND·06 from MENU on a phone even where a desktop window had switched it off, and the music outlives the sheet', () => {
+    // One page that turns from a desktop window into a phone and back.
+    let size = { width: 1280, height: 800 };
+    const listeners = new Set<() => void>();
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      get matches() {
+        if (query.includes('prefers-reduced-motion')) return true;
+        if (query.includes('min-aspect-ratio')) return size.width >= size.height;
+        return query.split(',').some((clause) => {
+          const m = /max-(width|height):\s*(\d+)px/.exec(clause);
+          return m ? (m[1] === 'width' ? size.width : size.height) <= Number(m[2]) : false;
+        });
+      },
+      addEventListener: (_type: string, on: () => void) => { listeners.add(on); },
+      removeEventListener: (_type: string, on: () => void) => { listeners.delete(on); },
+    }));
+    const turn = (width: number, height: number) => act(() => {
+      size = { width, height };
+      for (const on of Array.from(listeners)) on();
+    });
+    const mounted = vi.fn();
+    const { container, getByRole } = render(
+      <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} onSoundSheetSlot={() => {}} onSoundVisibleChange={mounted} />,
+    );
+    expect(mounted).toHaveBeenLastCalledWith(true);
+    // On the desktop the reader switches SND·06 off: the app unmounts it.
+    fireEvent.click(container.querySelector('[data-panel-visibility-toggle]') as HTMLElement);
+    fireEvent.click(getByRole('menuitemcheckbox', { name: /JUKEBOX/ }));
+    expect(mounted).toHaveBeenLastCalledWith(false);
+    // The window becomes a phone: SND·06 has no switch there (O-9), so the
+    // module is mounted again, docked in the kept slot, its chip first.
+    turn(393, 659);
+    expect(container.querySelector('[data-phone-menu-toggle]')).not.toBeNull();
+    expect(mounted).toHaveBeenLastCalledWith(true);
+    fireEvent.click(container.querySelector('[data-phone-menu-toggle]') as HTMLElement);
+    fireEvent.click(container.querySelector('[data-phone-menu-open="sound"]') as HTMLElement);
+    expect(container.querySelector('[data-phone-sheet="sound"] [data-phone-sheet-slot="sound"]')).not.toBeNull();
+    // Closing the surface never stops the music: nothing unmounts it.
+    const calls = mounted.mock.calls.length;
+    fireEvent.click(container.querySelector('[data-phone-sheet-close] button') as HTMLElement);
+    expect(mounted.mock.calls.length).toBe(calls);
+    expect(mounted).toHaveBeenLastCalledWith(true);
+    // Back on the desktop, the desktop's switch decides again — and it was
+    // never written by the phone: still off.
+    turn(1280, 800);
+    expect(container.querySelector('[data-phone-menu-toggle]')).toBeNull();
+    expect(mounted).toHaveBeenLastCalledWith(false);
+  });
 });
