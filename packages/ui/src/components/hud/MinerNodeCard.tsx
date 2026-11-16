@@ -78,7 +78,7 @@
 // Everything on it is known the moment it opens, so nothing reveals, nothing
 // animates in and nothing is selectable. DOM only: nothing here may touch
 // three.js.
-import type { CSSProperties, ReactNode } from 'react';
+import { type CSSProperties, type ReactNode, useMemo } from 'react';
 import type {
   PeerMiningCandidacy,
   ProducerLedgerWindow,
@@ -86,6 +86,8 @@ import type {
 } from '../../derives/blockProducers.derive';
 import { midTruncate } from './cellFormat';
 import { HudAge } from './hudClock';
+import PhoneEntityCard from './PhoneEntityCard';
+import { cohortCardPages } from '../../derives/entityCardPages.derive';
 import {
   HUD_COLORS,
   HUD_FONTS,
@@ -98,6 +100,7 @@ import {
   moduleTag,
   PlateReadoutCaption,
   PlateReadoutRow,
+  phoneStateChip,
   plateStateChip,
   SpatialPlateHeader,
   spatialPlate,
@@ -119,7 +122,7 @@ import {
   producerWeekText,
 } from './producerReadout';
 import { PEER_NETWORK_HEX } from '../../visualPalette';
-import type { SceneInspectorPlacementSide } from '../sceneInspection';
+import type { PhoneCardMeasure, SceneInspectorPlacementSide } from '../sceneInspection';
 
 /** Card width — the one narrow readout column all four floating dialects
  *  share, so a card swap never resizes the constellation. */
@@ -197,6 +200,10 @@ export interface MinerNodeCardProps {
   nowMs?: number;
   onClose: () => void;
   style?: CSSProperties;
+  /** A phone: the card is paged and laid out by its seat's measure
+   *  (`phoneMeasure`, null until seated). */
+  phone?: boolean;
+  phoneMeasure?: PhoneCardMeasure | null;
 }
 
 /** The head of the payout key, in the register the other dialects print an id
@@ -316,6 +323,8 @@ export default function MinerNodeCard({
   nowMs,
   onClose,
   style,
+  phone = false,
+  phoneMeasure = null,
 }: MinerNodeCardProps) {
   const accent = MINER_NODE_ACCENT;
   const {
@@ -351,6 +360,18 @@ export default function MinerNodeCard({
     : PRODUCER_FAN_WITHHELD_TEXT[producer.fan.reason];
 
   const verticalLayout = layoutSide === 'above' || layoutSide === 'below';
+
+  if (phone) {
+    return (
+      <MinerNodePhone
+        subject={subject}
+        nowMs={nowMs}
+        layout={verticalLayout ? 'vertical' : layoutSide}
+        measure={phoneMeasure}
+        onClose={onClose}
+      />
+    );
+  }
 
   return (
     <div
@@ -721,5 +742,51 @@ export default function MinerNodeCard({
         MAY ALSO STAND AS PEERS ABOVE
       </div>
     </div>
+  );
+}
+
+/** The cohort on a phone: RECORD · BUILD · WEEK, one fact once
+ *  (`cohortCardPages`). The masthead's chip and the last block's clock stand
+ *  on the head's second line: `POW COHORT // 1a2b3c4d` and `CHAIN ATTESTED`
+ *  do not share 284 px. */
+function MinerNodePhone({
+  subject,
+  nowMs,
+  layout,
+  measure,
+  onClose,
+}: {
+  subject: MinerNodeSubject;
+  nowMs?: number;
+  layout: string;
+  measure: PhoneCardMeasure | null;
+  onClose: () => void;
+}) {
+  const pages = useMemo(() => cohortCardPages(subject), [subject]);
+  const { producer } = subject;
+  const keyHead = minerKeyHead(producer.key);
+  return (
+    <PhoneEntityCard
+      measure={measure}
+      accent={MINER_NODE_ACCENT}
+      title={`POW COHORT // ${keyHead}`}
+      titleHint={producer.key}
+      headLine={(
+        <>
+          <span data-miner-probe-evidence="chain" style={phoneStateChip(MINER_NODE_ACCENT)}>
+            CHAIN ATTESTED
+          </span>
+          <span data-miner-probe-last-block style={{ marginLeft: 'auto' }}>
+            LAST BLOCK <HudAge atMs={producer.lastSeenMs} nowMs={nowMs} />
+          </span>
+        </>
+      )}
+      pages={pages}
+      subjectKey={producer.key}
+      tagsLabel={`${MINER_NODE_SPOKEN_WORD} ${keyHead} probe pages`}
+      onClose={onClose}
+      attributes={{ 'data-miner-probe-card': true, 'data-miner-probe-layout': layout }}
+      ariaLabel={`${MINER_NODE_SPOKEN_WORD} ${keyHead} probe`}
+    />
   );
 }

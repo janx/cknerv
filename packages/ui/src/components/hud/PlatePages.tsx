@@ -209,15 +209,20 @@ export function PlatePage({ id, scroll, attributes, children }: {
   );
 }
 
-/** Two facts to a row, each row a third of the page. */
-export function PlateFactGrid({ children }: { children: ReactNode }) {
+/** Two facts to a row, each row a third of the page — or, for a page that
+ *  stands as many rows as it holds (an entity card's), each row the height it
+ *  is given. */
+export function PlateFactGrid({ children, rowHeight = PLATE_FACT_ROW_HEIGHT }: {
+  children: ReactNode;
+  rowHeight?: string;
+}) {
   return (
     <div
       data-plate-fact-grid="true"
       style={{
         display: 'grid',
         gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-        gridAutoRows: PLATE_FACT_ROW_HEIGHT,
+        gridAutoRows: rowHeight,
         minWidth: 0,
       }}
     >

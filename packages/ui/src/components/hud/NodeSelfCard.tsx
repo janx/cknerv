@@ -32,16 +32,19 @@ import {
   moduleTag,
   PlateReadoutCaption,
   PlateReadoutRow,
+  phoneStateChip,
   plateStateChip,
   SpatialPlateHeader,
   spatialPlate,
   stackedSatelliteBase,
 } from './primitives';
 import PeerSightingPlate, { type PeerSightingState } from './PeerSightingPlate';
+import PhoneEntityCard from './PhoneEntityCard';
+import { nodeCardPages } from '../../derives/entityCardPages.derive';
 import { fleetConsensus } from '../../derives/fleetTelemetry';
 import { localRoundTrip } from '../../derives/peers.derive';
 import { CHAIN_ANCHOR_HEX } from '../../visualPalette';
-import type { SceneInspectorPlacementSide } from '../sceneInspection';
+import type { PhoneCardMeasure, SceneInspectorPlacementSide } from '../sceneInspection';
 
 /** Card width — the same narrow readout column the link probe uses, so the
  *  two dialects sit at one width beside their nodes. */
@@ -85,6 +88,10 @@ export interface NodeSelfCardProps {
   sighting?: PeerSightingState;
   onClose: () => void;
   style?: CSSProperties;
+  /** A phone: the card is paged and laid out by its seat's measure
+   *  (`phoneMeasure`, null until seated). */
+  phone?: boolean;
+  phoneMeasure?: PhoneCardMeasure | null;
 }
 
 function blocks(n: number): string {
@@ -135,6 +142,8 @@ export default function NodeSelfCard({
   sighting,
   onClose,
   style,
+  phone = false,
+  phoneMeasure = null,
 }: NodeSelfCardProps) {
   const accent = NODE_SELF_ACCENT;
   // The colony's heads, read through the same derive PEER·02 reads, so the
@@ -173,6 +182,21 @@ export default function NodeSelfCard({
   }
 
   const verticalLayout = layoutSide === 'above' || layoutSide === 'below';
+
+  if (phone) {
+    return (
+      <NodeSelfPhone
+        node={node}
+        hostedNodeLabel={hostedNodeLabel}
+        chain={chain}
+        peers={peers}
+        sighting={sighting}
+        layout={verticalLayout ? 'vertical' : layoutSide}
+        measure={phoneMeasure}
+        onClose={onClose}
+      />
+    );
+  }
 
   return (
     <div
@@ -411,5 +435,77 @@ export default function NodeSelfCard({
         />
       ) : null}
     </div>
+  );
+}
+
+/** The self probe on a phone: SELF · DOSSIER, one fact once
+ *  (`nodeCardPages`). */
+function NodeSelfPhone({
+  node,
+  hostedNodeLabel,
+  chain,
+  peers,
+  sighting,
+  layout,
+  measure,
+  onClose,
+}: {
+  node: ChainNode;
+  hostedNodeLabel?: string;
+  chain: ChainEntry;
+  peers: Peer[];
+  sighting?: PeerSightingState;
+  layout: string;
+  measure: PhoneCardMeasure | null;
+  onClose: () => void;
+}) {
+  const pages = useMemo(
+    () => nodeCardPages({ node, chain, peers, hostedNodeLabel, sighting }),
+    [node, chain, peers, hostedNodeLabel, sighting],
+  );
+  return (
+    <PhoneEntityCard
+      measure={measure}
+      accent={NODE_SELF_ACCENT}
+      title={`NODE // ${node.label}`}
+      titleHint={hostedNodeLabel === undefined ? node.id : `${node.label} · Service observation node · ${node.id}`}
+      chip={(
+        <>
+          <span data-node-probe-evidence="self" style={phoneStateChip(NODE_SELF_ACCENT)}>
+            SELF
+          </span>
+          {/* The chain it stands on and its role, beside the evidence, as
+              the desktop masthead carries them. */}
+          {/* They take only the room the identity and its chip leave (a zero
+              basis: they never ask the title to shrink, and a title shrunk by
+              a fraction of a pixel draws its ellipsis): on a card beside the
+              centre line (311 px on a phone on its side) the identity keeps
+              its whole name and these words take the ellipsis. */}
+          <span
+            data-node-probe-role={node.is_miner ? 'miner' : 'observer'}
+            title={`${chain.chain_name.toUpperCase()} · ${node.is_miner ? 'MINER' : 'OBSERVER'}`}
+            style={{
+              flex: '1 1 0',
+              minWidth: 0,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              fontFamily: HUD_FONTS.mono,
+              fontSize: HUD_TYPE.section,
+              letterSpacing: 0.6,
+              color: HUD_COLORS.dim,
+            }}
+          >
+            {chain.chain_name.toUpperCase()} · {node.is_miner ? 'MINER' : 'OBSERVER'}
+          </span>
+        </>
+      )}
+      pages={pages}
+      subjectKey={node.id}
+      tagsLabel={`Node ${node.label} self probe pages`}
+      onClose={onClose}
+      attributes={{ 'data-node-probe-card': true, 'data-node-probe-layout': layout }}
+      ariaLabel={`Node ${node.label} self probe`}
+    />
   );
 }

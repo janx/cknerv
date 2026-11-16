@@ -698,6 +698,20 @@ export function plateStateChip(color: string): CSSProperties {
   };
 }
 
+/** The same chip at a phone's floor (`HUD_TYPE.section`): a phone's entity
+ *  card wears its evidence class (LINKED · SELF · NAMED · CHAIN ATTESTED) at
+ *  the size its reading plates set every label in. */
+export function phoneStateChip(color: string): CSSProperties {
+  return {
+    ...plateStateChip(color),
+    flex: '0 0 auto',
+    padding: '3px 6px',
+    fontSize: HUD_TYPE.section,
+    lineHeight: 1,
+    whiteSpace: 'nowrap',
+  };
+}
+
 // ——— Rail-hung readout rows ——————————————————————————————————————————
 // Every floating card states a fact the same way: a hairline rail in the
 // plate's accent, a micro label at the left, the value pushed all the way to

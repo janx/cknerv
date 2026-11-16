@@ -24,7 +24,7 @@
 // Everything on it is known the moment it opens — the roster row arrived with
 // the round that staged the node — so nothing reveals, nothing animates in and
 // nothing is selectable. DOM only: nothing here may touch three.js.
-import type { CSSProperties, ReactNode } from 'react';
+import { type CSSProperties, type ReactNode, useMemo } from 'react';
 import type { RosterNode, RosterNodeState } from '@cknerv/types';
 import type { PeerMiningCandidacy } from '../../derives/blockProducers.derive';
 import { MiningCandidacyStamp } from './MinerNodeCard';
@@ -44,14 +44,18 @@ import {
   moduleTag,
   PlateReadoutCaption,
   PlateReadoutRow,
+  phoneStateChip,
   plateStateChip,
   SpatialPlateHeader,
   spatialPlate,
   stackedSatelliteBase,
 } from './primitives';
 import PeerSightingPlate, { type PeerSightingState } from './PeerSightingPlate';
+import PhoneEntityCard from './PhoneEntityCard';
+import { peerCandidacyText } from './producerReadout';
+import { sightedCardPages } from '../../derives/entityCardPages.derive';
 import { PEER_NETWORK_HEX } from '../../visualPalette';
-import type { SceneInspectorPlacementSide } from '../sceneInspection';
+import type { PhoneCardMeasure, SceneInspectorPlacementSide } from '../sceneInspection';
 
 /** Card width — the one narrow readout column all three floating dialects
  *  share, so a card swap never resizes the constellation. */
@@ -133,6 +137,10 @@ export interface SightedNodeCardProps {
   candidacy?: PeerMiningCandidacy | null;
   onClose: () => void;
   style?: CSSProperties;
+  /** A phone: the card is paged and laid out by its seat's measure
+   *  (`phoneMeasure`, null until seated). */
+  phone?: boolean;
+  phoneMeasure?: PhoneCardMeasure | null;
 }
 
 function count(n: number): string {
@@ -200,6 +208,8 @@ export default function SightedNodeCard({
   candidacy,
   onClose,
   style,
+  phone = false,
+  phoneMeasure = null,
 }: SightedNodeCardProps) {
   const accent = SIGHTED_NODE_ACCENT;
   const id8 = node.node_id.slice(0, 8);
@@ -207,6 +217,19 @@ export default function SightedNodeCard({
   const word = DIALECT_WORD[dialect];
 
   const verticalLayout = layoutSide === 'above' || layoutSide === 'below';
+
+  if (phone) {
+    return (
+      <SightedNodePhone
+        node={node}
+        sighting={sighting}
+        candidacy={candidacy}
+        layout={verticalLayout ? 'vertical' : layoutSide}
+        measure={phoneMeasure}
+        onClose={onClose}
+      />
+    );
+  }
 
   return (
     <div
@@ -423,5 +446,61 @@ export default function SightedNodeCard({
         NO LIVE LINK · POSITION IS SCENE PLACEMENT
       </div>
     </div>
+  );
+}
+
+/** The sighted node on a phone: RECORD · DOSSIER, one fact once
+ *  (`sightedCardPages`). */
+function SightedNodePhone({
+  node,
+  sighting,
+  candidacy,
+  layout,
+  measure,
+  onClose,
+}: {
+  node: RosterNode;
+  sighting?: PeerSightingState;
+  candidacy?: PeerMiningCandidacy | null;
+  layout: string;
+  measure: PhoneCardMeasure | null;
+  onClose: () => void;
+}) {
+  const pages = useMemo(() => sightedCardPages({ node, sighting }), [node, sighting]);
+  const dialect = sightedNodeDialect(node.state);
+  const word = DIALECT_WORD[dialect];
+  const id8 = node.node_id.slice(0, 8);
+  const stamp = candidacy ? peerCandidacyText(candidacy) : null;
+  return (
+    <PhoneEntityCard
+      measure={measure}
+      accent={SIGHTED_NODE_ACCENT}
+      title={`${word.masthead} // ${id8}`}
+      titleHint={node.node_id}
+      chip={(
+        <span
+          data-sighted-probe-evidence="named"
+          data-sighted-probe-link="none"
+          style={phoneStateChip(HUD_COLORS.dim)}
+        >
+          NAMED
+        </span>
+      )}
+      headLine={stamp ? (
+        <span data-mining-candidacy={String(candidacy?.oneOf)} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {stamp}
+        </span>
+      ) : null}
+      pages={pages}
+      subjectKey={node.node_id}
+      tagsLabel={`${word.spoken} node ${id8} probe pages`}
+      onClose={onClose}
+      attributes={{
+        'data-sighted-probe-card': true,
+        'data-sighted-probe-layout': layout,
+        'data-sighted-probe-dialect': dialect,
+      }}
+      ariaLabel={`${word.spoken} node ${id8} probe`}
+    />
   );
 }

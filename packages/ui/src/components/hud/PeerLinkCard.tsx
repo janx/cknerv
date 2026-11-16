@@ -36,12 +36,15 @@ import {
   moduleTag,
   PLATE_ROW_RAIL_ALPHA,
   PlateReadoutRow,
+  phoneStateChip,
   plateStateChip,
   SpatialPlateHeader,
   spatialPlate,
   stackedSatelliteBase,
 } from './primitives';
 import PeerSightingPlate, { type PeerSightingState } from './PeerSightingPlate';
+import PhoneEntityCard from './PhoneEntityCard';
+import { peerCandidacyText } from './producerReadout';
 import { NODE_SELF_ACCENT } from './NodeSelfCard';
 import { MiningCandidacyStamp } from './MinerNodeCard';
 import type { PeerMiningCandidacy } from '../../derives/blockProducers.derive';
@@ -54,7 +57,12 @@ import {
   type PeerLinkFacet,
   type PeerLinkFactRow,
 } from '../../derives/peerLinkInstrument.derive';
-import type { SceneInspectorPlacementSide } from '../sceneInspection';
+import {
+  ENTITY_CARD_SIGNAL_PX,
+  peerCardPages,
+  type EntityCardPage,
+} from '../../derives/entityCardPages.derive';
+import type { PhoneCardMeasure, SceneInspectorPlacementSide } from '../sceneInspection';
 
 /** Card width — the probe is a readout, not a specimen scan; it stays narrow
  *  enough to sit beside its node without covering the colony. */
@@ -107,6 +115,10 @@ export interface PeerLinkCardProps {
   onFacetChange?: (facet: PeerLinkFacet | null) => void;
   onClose: () => void;
   style?: CSSProperties;
+  /** A phone: the card is paged (LINK · SIGNAL · DOSSIER) and laid out by
+   *  its seat's measure (`phoneMeasure`, null until seated). */
+  phone?: boolean;
+  phoneMeasure?: PhoneCardMeasure | null;
 }
 
 function blocks(n: number): string {
@@ -199,6 +211,7 @@ function ColonyCompass({
   measured,
   accent,
   dimmed,
+  legend = true,
 }: {
   ring01: number;
   bearingRad: number;
@@ -206,6 +219,9 @@ function ColonyCompass({
   measured: boolean;
   accent: string;
   dimmed: boolean;
+  /** The compass's own words, set in it at micro. A phone prints its legend
+   *  beside the compass at the phone's floor instead. */
+  legend?: boolean;
 }) {
   const radius = COMPASS_RIM * ring01;
   const blipX = COMPASS_CENTER + Math.cos(bearingRad) * radius;
@@ -325,7 +341,7 @@ function ColonyCompass({
             strokeWidth={4}
           />
         </>
-      ) : (
+      ) : legend ? (
         <text
           x={COMPASS_CENTER}
           y={COMPASS_CENTER + COMPASS_RIM * 0.5 + 12}
@@ -337,7 +353,8 @@ function ColonyCompass({
         >
           UNMEASURED
         </text>
-      )}
+      ) : null}
+      {legend ? (<>
       <text
         x={COMPASS_CENTER}
         y={COMPASS_CENTER - COMPASS_RIM - 3}
@@ -369,6 +386,7 @@ function ColonyCompass({
       >
         RING · PING · BEARING · ID HASH
       </text>
+      </>) : null}
     </svg>
   );
 }
@@ -379,10 +397,13 @@ function PingStrip({
   samples,
   accent,
   flatlined,
+  head = true,
 }: {
   samples: readonly number[];
   accent: string;
   flatlined: boolean;
+  /** The strip's own head, at micro; a phone prints its own at the floor. */
+  head?: boolean;
 }) {
   const count = samples.length;
   const peak = count > 0 ? Math.max(...samples) : 0;
@@ -395,6 +416,7 @@ function PingStrip({
   const state = flatlined ? 'flatlined' : count === 0 ? 'empty' : single ? 'single' : 'live';
   return (
     <div data-peer-probe-ping data-peer-probe-ping-state={state}>
+      {head ? (
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 2, fontFamily: HUD_FONTS.mono, fontSize: HUD_TYPE.micro, letterSpacing: 0.9, color: HUD_COLORS.dim }}>
         <span style={{ color: HUD_COLORS.cyanInk, fontFamily: HUD_FONTS.tech, letterSpacing: 1.2 }}>PING STRIP</span>
         <span style={{ marginLeft: 'auto', whiteSpace: 'nowrap' }}>
@@ -405,6 +427,7 @@ function PingStrip({
               : `${floor}–${peak} MS · ${count}/${PING_HISTORY_CAP}`}
         </span>
       </div>
+      ) : null}
       <svg
         viewBox={`0 0 ${PING_VIEW_W} ${PING_VIEW_H}`}
         preserveAspectRatio="none"
@@ -466,6 +489,8 @@ export default function PeerLinkCard({
   onFacetChange,
   onClose,
   style,
+  phone = false,
+  phoneMeasure = null,
 }: PeerLinkCardProps) {
   const instrument = useMemo(
     () => derivePeerLinkInstrument(peer, tip, localVersion),
@@ -543,6 +568,27 @@ export default function PeerLinkCard({
 
   const pingSamples = pings.nodeId === peer.node_id ? pings.samples : [];
   const verticalLayout = layoutSide === 'above' || layoutSide === 'below';
+
+  if (phone) {
+    return (
+      <PeerLinkPhone
+        peer={peer}
+        instrument={instrument}
+        accent={accent}
+        hostedNodeLabel={hostedNodeLabel}
+        linkLost={linkLost}
+        sighting={sighting}
+        candidacy={candidacy}
+        uptimeSinceMs={uptimeSinceMs}
+        pingSamples={pingSamples}
+        selectedFacet={selectedFacet}
+        onFacet={activateFacet}
+        layout={verticalLayout ? 'vertical' : layoutSide}
+        measure={phoneMeasure}
+        onClose={onClose}
+      />
+    );
+  }
 
   return (
     <div
@@ -838,5 +884,165 @@ export default function PeerLinkCard({
         />
       ) : null}
     </div>
+  );
+}
+
+/** The PING STRIP's head on a phone: the samples' count, and their range once
+ *  there are two (one sample's value is the LINK page's PING, not again). */
+function phoneStripHead(samples: readonly number[]): string {
+  const count = samples.length;
+  if (count === 0) return `AWAITING · 0/${PING_HISTORY_CAP}`;
+  if (count === 1) return `1/${PING_HISTORY_CAP}`;
+  return `${Math.min(...samples)}–${Math.max(...samples)} MS · ${count}/${PING_HISTORY_CAP}`;
+}
+
+/** SIGNAL on a phone: the compass, and beside it its legend and the strip.
+ *  Laid out to `ENTITY_CARD_SIGNAL_PX`. */
+function PeerSignalPage({
+  instrument,
+  accent,
+  linkLost,
+  pingSamples,
+}: {
+  instrument: ReturnType<typeof derivePeerLinkInstrument>;
+  accent: string;
+  linkLost: boolean;
+  pingSamples: readonly number[];
+}) {
+  return (
+    <div
+      data-peer-probe-signal-page="true"
+      style={{
+        boxSizing: 'border-box',
+        height: ENTITY_CARD_SIGNAL_PX,
+        padding: '6px 12px',
+        display: 'flex',
+        alignItems: 'center',
+        gap: 14,
+      }}
+    >
+      <div style={{ flex: `0 0 ${COMPASS_VIEW_PX}px` }}>
+        <ColonyCompass
+          ring01={instrument.ring01}
+          bearingRad={instrument.bearingRad}
+          inbound={instrument.direction === 'inbound'}
+          measured={instrument.latencyKnown}
+          accent={accent}
+          dimmed={linkLost}
+          legend={false}
+        />
+      </div>
+      <div
+        style={{
+          flex: '1 1 auto',
+          minWidth: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 6,
+          fontFamily: HUD_FONTS.mono,
+          fontSize: HUD_TYPE.section,
+          letterSpacing: 0.6,
+          lineHeight: 1,
+          color: HUD_COLORS.dim,
+          whiteSpace: 'nowrap',
+        }}
+      >
+        <span data-peer-probe-compass-legend="phone">RING = PING</span>
+        <span>BEARING = ID HASH</span>
+        <span>RIM = {PEER_LATENCY_CAP_MS} MS</span>
+        <span style={{ marginTop: 6, color: HUD_COLORS.cyanInk, fontFamily: HUD_FONTS.tech, letterSpacing: 1.4 }}>
+          PING STRIP
+        </span>
+        <span data-peer-probe-ping-head="phone">{phoneStripHead(pingSamples)}</span>
+        <PingStrip samples={pingSamples} accent={accent} flatlined={linkLost} head={false} />
+      </div>
+    </div>
+  );
+}
+
+/** The link probe on a phone: LINK · SIGNAL · DOSSIER, one fact once
+ *  (`peerCardPages`). LINK LOST is the head's chip, the mining question its
+ *  second line; a LINE FACTS fact still tints the tether. */
+function PeerLinkPhone({
+  peer,
+  instrument,
+  accent,
+  hostedNodeLabel,
+  linkLost,
+  sighting,
+  candidacy,
+  uptimeSinceMs,
+  pingSamples,
+  selectedFacet,
+  onFacet,
+  layout,
+  measure,
+  onClose,
+}: {
+  peer: Peer;
+  instrument: ReturnType<typeof derivePeerLinkInstrument>;
+  accent: string;
+  hostedNodeLabel?: string;
+  linkLost: boolean;
+  sighting?: PeerSightingState;
+  candidacy?: PeerMiningCandidacy | null;
+  uptimeSinceMs: number | null;
+  pingSamples: readonly number[];
+  selectedFacet: PeerLinkFacet | null;
+  onFacet: (facet: PeerLinkFacet) => void;
+  layout: string;
+  measure: PhoneCardMeasure | null;
+  onClose: () => void;
+}) {
+  const pages = useMemo(() => peerCardPages({
+    instrument,
+    version: peer.version,
+    hostedNodeLabel,
+    linkLost,
+    uptimeSinceMs,
+    sighting,
+  }), [instrument, peer.version, hostedNodeLabel, linkLost, uptimeSinceMs, sighting]);
+  const stamp = candidacy ? peerCandidacyText(candidacy) : null;
+  const renderPage = (_page: EntityCardPage) => (
+    <PeerSignalPage
+      instrument={instrument}
+      accent={accent}
+      linkLost={linkLost}
+      pingSamples={pingSamples}
+    />
+  );
+  return (
+    <PhoneEntityCard
+      measure={measure}
+      accent={accent}
+      title={`PEER // ${instrument.id8}`}
+      titleHint={peer.node_id}
+      chip={(
+        <span
+          data-peer-probe-evidence={linkLost ? 'lost' : 'linked'}
+          style={phoneStateChip(linkLost ? HUD_COLORS.caution : accent)}
+        >
+          {linkLost ? 'LINK LOST' : 'LINKED'}
+        </span>
+      )}
+      headLine={stamp ? (
+        <span data-mining-candidacy={String(candidacy?.oneOf)} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {stamp}
+        </span>
+      ) : null}
+      pages={pages}
+      subjectKey={peer.node_id}
+      tagsLabel={`Peer ${instrument.id8} link probe pages`}
+      renderPage={renderPage}
+      selectedFacet={selectedFacet}
+      onFacet={onFacet}
+      onClose={onClose}
+      attributes={{
+        'data-peer-probe-card': true,
+        'data-peer-probe-layout': layout,
+        'data-peer-probe-link': linkLost ? 'lost' : 'live',
+      }}
+      ariaLabel={`Peer ${instrument.id8} link probe`}
+    />
   );
 }

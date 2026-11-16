@@ -29,13 +29,13 @@ import {
   type InspectionStage,
   type InspectionStageReading,
   INSPECTOR_GAP_PX,
+  PHONE_INSPECTOR_GAP_PX,
   PHONE_CARD_MIN_HEIGHT_PX,
   PHONE_CARD_MIN_MEASURE_PX,
   PHONE_CARD_SEAT_HOLD_PX,
   phoneCardPlacement,
   phoneCardSeat,
   phoneCardSeatHolds,
-  phoneSeatedCardStyle,
   resolvePhoneInspectorPlacement,
   type InspectionStageBox,
   type PhoneCardSeat,
@@ -1333,10 +1333,10 @@ function tetherEnd(card: ReturnType<typeof seatedBox>, anchor: { x: number; y: n
   const { placed, left, top, width, height } = card;
   if (placed.side === 'right' || placed.side === 'left') {
     const along = Math.max(15, Math.min(height - 15, anchor.y - top));
-    return { x: placed.side === 'right' ? left - INSPECTOR_GAP_PX : left + width + INSPECTOR_GAP_PX, y: top + along };
+    return { x: placed.side === 'right' ? left - PHONE_INSPECTOR_GAP_PX : left + width + PHONE_INSPECTOR_GAP_PX, y: top + along };
   }
   const along = Math.max(15, Math.min(width - 15, anchor.x - left));
-  return { x: left + along, y: placed.side === 'below' ? top - INSPECTOR_GAP_PX : top + height + INSPECTOR_GAP_PX };
+  return { x: left + along, y: placed.side === 'below' ? top - PHONE_INSPECTOR_GAP_PX : top + height + PHONE_INSPECTOR_GAP_PX };
 }
 
 function expectInside(card: ReturnType<typeof seatedBox>, box: InspectionStageBox) {
@@ -1391,9 +1391,11 @@ describe('a phone\'s entity card is seated, never docked (T15)', () => {
       }
     }
     // On its side every anchor clears a 280 px measure on one side; in
-    // portrait only an entity at the stage's very edge can.
+    // portrait only an entity in the stage's outer bands can (at 393 px:
+    // within 49 px of either side, 377 − 24 − 24 − 280), and at 360 px almost
+    // none can.
     if (phone.dock === 'right') expect(stacked).toBe(0);
-    else expect(beside / (beside + stacked)).toBeLessThan(0.12);
+    else expect(beside / (beside + stacked)).toBeLessThan(0.3);
   });
 
   it.each(PHONES)('takes as its height the room on the side it stands on, less the hold — $name', (phone) => {
@@ -1403,15 +1405,15 @@ describe('a phone\'s entity card is seated, never docked (T15)', () => {
       const room = seat.family === 'beside'
         ? box.bottom - box.top + PHONE_CARD_SEAT_HOLD_PX
         : seat.side === 'above'
-          ? anchor.y - box.top - INSPECTOR_GAP_PX
-          : box.bottom - anchor.y - INSPECTOR_GAP_PX;
+          ? anchor.y - box.top - PHONE_INSPECTOR_GAP_PX
+          : box.bottom - anchor.y - PHONE_INSPECTOR_GAP_PX;
       expect(seat.maxHeight).toBe(Math.max(
         PHONE_CARD_MIN_HEIGHT_PX,
         Math.floor(room - PHONE_CARD_SEAT_HOLD_PX),
       ));
       const sideRoom = seat.side === 'right'
-        ? box.right - anchor.x - INSPECTOR_GAP_PX - PHONE_CARD_SEAT_HOLD_PX
-        : anchor.x - box.left - INSPECTOR_GAP_PX - PHONE_CARD_SEAT_HOLD_PX;
+        ? box.right - anchor.x - PHONE_INSPECTOR_GAP_PX - PHONE_CARD_SEAT_HOLD_PX
+        : anchor.x - box.left - PHONE_INSPECTOR_GAP_PX - PHONE_CARD_SEAT_HOLD_PX;
       expect(seat.width).toBe(Math.floor(seat.family === 'beside'
         ? Math.min(CARD_COLUMN_PX, sideRoom)
         : Math.min(CARD_COLUMN_PX, box.right - box.left)));
@@ -1422,7 +1424,7 @@ describe('a phone\'s entity card is seated, never docked (T15)', () => {
   it('reads the mock\'s two pictures: stacked over a peer low on a portrait stage, beside one on its side', () => {
     const portrait = PHONES[1].box;
     const over = phoneCardSeat({ anchorX: 161, anchorY: 400, naturalWidth: CARD_COLUMN_PX, box: portrait });
-    expect(over).toMatchObject({ family: 'stacked', side: 'above', width: 340, maxHeight: 400 - 52 - 42 - 24 });
+    expect(over).toMatchObject({ family: 'stacked', side: 'above', width: 340, maxHeight: 400 - 52 - 24 - 24 });
     const land = PHONES[3].box;
     const beside = phoneCardSeat({ anchorX: 238, anchorY: 219, naturalWidth: CARD_COLUMN_PX, box: land });
     expect(beside).toMatchObject({ family: 'beside', side: 'right', width: 340, maxHeight: 320 - 52 });
@@ -1432,7 +1434,7 @@ describe('a phone\'s entity card is seated, never docked (T15)', () => {
     const land = PHONES[3].box;
     const centre = (land.left + land.right) / 2;
     const seat = phoneCardSeat({ anchorX: centre, anchorY: 186, naturalWidth: CARD_COLUMN_PX, box: land });
-    expect(seat).toMatchObject({ family: 'beside', side: 'right', width: 359 - 42 - 24, maxHeight: 268 });
+    expect(seat).toMatchObject({ family: 'beside', side: 'right', width: 359 - 24 - 24, maxHeight: 268 });
   });
 
   it('keeps the side it holds through an exact tie and through last-bit noise on the centre line', () => {
@@ -1568,11 +1570,22 @@ describe('a phone\'s entity card holds its seat while the entity drifts (T15)', 
     expect(handles.phoneSeat).toBeNull();
   });
 
-  it('hides the card until a phone frame has seated it, then gives it the seat\'s box', () => {
-    expect(phoneSeatedCardStyle(null)).toEqual({ visibility: 'hidden' });
-    expect(phoneSeatedCardStyle({ width: 293, maxHeight: 268 })).toMatchObject({
-      width: 293, maxWidth: 'none', maxHeight: 268,
-    });
+  it('draws a phone\'s tether at its own length, and keeps every desktop key as it was', () => {
+    const handles = phoneHandles();
+    const card = document.createElement('div');
+    const leader = document.createElement('span');
+    const dot = document.createElement('span');
+    handles.card = card;
+    handles.leader = leader;
+    handles.leaderDot = dot;
+    commitInspectionCardSize(handles, 340, 280);
+    commitInspectionFrame(handles, { family: 'stacked', side: 'above', x: -170, y: -304, gap: PHONE_INSPECTOR_GAP_PX }, 26, 96);
+    expect(leader.style.height).toBe(`${PHONE_INSPECTOR_GAP_PX}px`);
+    expect(leader.style.bottom).toBe(`${-PHONE_INSPECTOR_GAP_PX}px`);
+    expect(handles.restyleKey).toBe(`${inspectionConnectorRestyleKey('above', '#ABCDEF', 340, 280)}:${PHONE_INSPECTOR_GAP_PX}`);
+    commitInspectionFrame(handles, { family: 'stacked', side: 'above', x: -170, y: -322 }, 26, 78);
+    expect(leader.style.height).toBe(`${INSPECTOR_GAP_PX}px`);
+    expect(handles.restyleKey).toBe(inspectionConnectorRestyleKey('above', '#ABCDEF', 340, 280));
   });
 
   it('seats a card on a phone by the phone\'s rule, and every page with rails by the desktop solver', () => {

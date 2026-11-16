@@ -194,6 +194,9 @@ export interface SceneInspectorPlacement {
   side: SceneInspectorPlacementSide;
   x: number;
   y: number;
+  /** The tether's length this placement was solved at, when it is not
+   *  `INSPECTOR_GAP_PX` (a phone's: `PHONE_INSPECTOR_GAP_PX`). */
+  gap?: number;
 }
 
 /**
@@ -915,6 +918,13 @@ export function resolveStickyInspectorPlacement(
 // hold the seat is taken afresh where the entity now is: a step every 24 px
 // of travel, never a card that breathes with every frame of it.
 
+/** A phone's tether: the length of the connector between a card and its
+ *  entity. The desktop's 42 px is a twelfth of a phone's stage spent twice
+ *  over (once on the tether, once on the room it leaves the card); the mock
+ *  draws a 15 px line out of an 11 px ring round the entity, and 24 is that
+ *  reach with the dot ON the entity. */
+export const PHONE_INSPECTOR_GAP_PX = 24;
+
 /** The drift a phone's card seat holds through: the constellation solver's own
  *  hold (a walk keeps its verdict for this much travel of the anchor), so a
  *  tapped Cell and a tapped peer give way to motion by one measure. */
@@ -924,7 +934,7 @@ export const PHONE_CARD_SEAT_HOLD_PX = CONSTELLATION_UNAVAILABLE_RESOLVE_PX;
  *  340 px columns; their phone pages are two facts to a row, and at 280 a
  *  column still holds a 16-character value at 13 px. On a phone on its side
  *  every anchor clears it on one side or the other (the stage is 718 px wide,
- *  and a card on the centre line has 359 − 42 − 24 = 293); in portrait only an
+ *  and a card on the centre line has 359 − 24 − 24 = 311); in portrait only an
  *  entity at the stage's very edge does. */
 export const PHONE_CARD_MIN_MEASURE_PX = 280;
 
@@ -973,7 +983,7 @@ export function phoneCardSeat({
   box,
   heldFamily = null,
   heldSide = null,
-  gap = INSPECTOR_GAP_PX,
+  gap = PHONE_INSPECTOR_GAP_PX,
   hold = PHONE_CARD_SEAT_HOLD_PX,
 }: {
   anchorX: number;
@@ -1073,7 +1083,7 @@ export function phoneCardPlacement({
   box,
   preferredX,
   preferredY,
-  gap = INSPECTOR_GAP_PX,
+  gap = PHONE_INSPECTOR_GAP_PX,
 }: {
   seat: PhoneCardSeat;
   anchorX: number;
@@ -1094,6 +1104,7 @@ export function phoneCardPlacement({
       side: seat.side,
       x: seat.side === 'right' ? gap : -gap - panelWidth,
       y: Math.max(minY, Math.min(maxY, besideY)),
+      gap,
     };
   }
   const minX = box.left - anchorX;
@@ -1105,21 +1116,7 @@ export function phoneCardPlacement({
     side: seat.side,
     x: Math.max(minX, Math.min(maxX, stackedX)),
     y: Math.max(minY, Math.min(maxY, stackedY)),
-  };
-}
-
-/** A card's box in its phone seat: the seat's measure and height cap, and the
- *  card itself as the one thing that scrolls until it is paged. Hidden until
- *  the first phone frame has seated it, so no frame shows the desktop box. */
-export function phoneSeatedCardStyle(measure: PhoneCardMeasure | null): CSSProperties {
-  if (!measure) return { visibility: 'hidden' };
-  return {
-    width: measure.width,
-    maxWidth: 'none',
-    maxHeight: measure.maxHeight,
-    overflowY: 'auto',
-    overscrollBehavior: 'contain',
-    pointerEvents: 'auto',
+    gap,
   };
 }
 
@@ -1355,12 +1352,15 @@ export function commitInspectionFrame(
   // Repaint the connector only when it would come out different. A drifting
   // card keeps its gradient, its two glows, its cleared edges and both dataset
   // words; all that has actually changed is where it is.
+  // A phone's tether is shorter; the key says so only where it is, so every
+  // key a desktop has ever written is the key it writes.
+  const gap = placement.gap ?? INSPECTOR_GAP_PX;
   const restyleKey = inspectionConnectorRestyleKey(
     placement.side,
     handles.accent,
     width,
     height,
-  );
+  ) + (gap === INSPECTOR_GAP_PX ? '' : `:${gap}`);
   if (restyleKey !== handles.restyleKey) {
     handles.restyleKey = restyleKey;
     card.dataset[handles.placementDataKey] = placement.side;
@@ -1368,7 +1368,7 @@ export function commitInspectionFrame(
       leader,
       leaderDot,
       placement.side,
-      INSPECTOR_GAP_PX,
+      gap,
       handles.accent,
       handles.connectorDataKey,
     );

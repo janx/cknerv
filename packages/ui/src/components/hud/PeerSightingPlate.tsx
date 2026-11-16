@@ -93,7 +93,7 @@ const SIGHTING_ACCENT = HUD_COLORS.peerWire;
 
 /** Upstream labels geography it could not resolve rather than dropping it, so
  *  the plate has to tell an answer from a shrug. */
-function unresolved(label: string | undefined): boolean {
+export function unresolved(label: string | undefined): boolean {
   const trimmed = label?.trim() ?? '';
   return trimmed === '' || trimmed.toLowerCase() === 'unknown';
 }
@@ -203,7 +203,7 @@ function NetworkAgeRow({ firstSeenMs, linkAgeMs, linkAgeSinceMs, nowMs }: {
  *  dial and a peer that completed a secure handshake and then went quiet have
  *  nothing in common except the outcome. Collapsing them into "unreachable"
  *  would throw away the only part of this report an operator can act on. */
-function probeSentence(result: PeerProbeResult | undefined): string {
+export function probeSentence(result: PeerProbeResult | undefined): string {
   switch (result) {
     case 'dial_request_failed':
       return 'NO DIAL TO IT COULD BE OPENED';
@@ -238,7 +238,7 @@ function probeSentence(result: PeerProbeResult | undefined): string {
  *  crawler holds no gossiped alias for has never been named by anybody, and
  *  printing that phrase over the observation clock would date the report with
  *  an event that did not happen. So the word changes with the fact. */
-function advertisedStamp(advertised: PeerAdvertisedEvidence, nowMs: number): string {
+export function advertisedStamp(advertised: PeerAdvertisedEvidence, nowMs: number): string {
   // `!= null` rather than a check against `undefined`: the server omits the
   // key it has no answer for, and a wire that ever sends an explicit `null`
   // instead means exactly the same thing here.
@@ -262,7 +262,7 @@ function advertisedStamp(advertised: PeerAdvertisedEvidence, nowMs: number): str
  *  The denominator rides with it because the rung alone does not say how hard
  *  anybody tried: one refused address out of one is a dead entry in the
  *  gossip, and one out of nine is a node that is not answering anywhere. */
-function dialedAtCaption(advertised: PeerAdvertisedEvidence): string | null {
+export function dialedAtCaption(advertised: PeerAdvertisedEvidence): string | null {
   const dialed = advertised.dialed_address_count;
   const address = advertised.furthest_address;
   if (!address) {
@@ -283,7 +283,7 @@ function dialedAtCaption(advertised: PeerAdvertisedEvidence): string | null {
 /** Every phase that has no record to print resolves to one quiet line and the
  *  captions that qualify it, the way the Cell context readout states its own
  *  empty phases. */
-function absenceLine(
+export function absenceLine(
   phase: PeerSightingPhase,
   reason: PeerSightingAbsence | null | undefined,
   message: string | null | undefined,

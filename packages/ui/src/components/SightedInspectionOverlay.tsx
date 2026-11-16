@@ -23,7 +23,6 @@ import {
   SceneInspectionConnector,
   useSceneInspectionDismiss,
   useSceneInspectionExit,
-  phoneSeatedCardStyle,
   useSceneInspectionLayoutSide,
   useSceneInspectionPhoneMeasure,
   type SceneInspectionHandles,
@@ -122,10 +121,11 @@ export default function SightedInspectionOverlay({
   // tier's own cyan for exactly as long as the card is open.
   handles.accent = SIGHTED_NODE_ACCENT;
   const layoutSide = useSceneInspectionLayoutSide(handles);
-  // A phone seats the card by its own rule and hands it a measure; every
+  // A phone seats the card by its own rule and hands it a measure; the card
+  // turns into its paged presentation once a phone frame has seated it. Every
   // page that wears rails passes nothing and the card is what it was.
-  const phone = useHudLayoutClass() === 'phone';
   const phoneMeasure = useSceneInspectionPhoneMeasure(handles);
+  const phone = useHudLayoutClass() === 'phone' && phoneMeasure !== null;
   useSceneInspectionDismiss(cardRef, onClose);
   useSceneInspectionExit(handles, cardRef, leaving, reduced);
 
@@ -184,7 +184,8 @@ export default function SightedInspectionOverlay({
           sighting={sighting}
           candidacy={candidacy}
           onClose={onClose}
-          style={phone ? phoneSeatedCardStyle(phoneMeasure) : undefined}
+          phone={phone}
+          phoneMeasure={phoneMeasure}
         />
       </div>
     </div>
