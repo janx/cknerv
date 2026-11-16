@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode, Ref } from 'react';
 import type { EnrichmentSourceStatus } from '@cknerv/types';
 import { useControls } from 'leva';
@@ -37,6 +37,7 @@ import {
   useStageCellsDisclosed,
 } from './stageCellsDisclosure';
 import { POPULATION_SCOPE } from './cellPopulation.presentation';
+import { menuPlacement, readSafeAreaInsets, type MenuPlacement } from './menuPlacement';
 
 export type BuildInfo = { version: string; href: string };
 export type HudPanelControl = {
@@ -84,6 +85,9 @@ const NAV_MODULE_STYLE: CSSProperties = {
   borderLeft: `1px solid ${rgba(HUD_COLORS.cyanWire, STRIP_RAIL_ALPHA)}`,
   background: `linear-gradient(90deg,${rgba(HUD_COLORS.cyanWire, 0.035)},transparent 78%)`,
 };
+
+/** The PANELS menu's own measure. */
+const PANEL_MENU_WIDTH_PX = 244;
 
 // Build identity sits on the same angular rail as the other HUD modules and
 // shows the full package version and commit hash.
@@ -174,6 +178,37 @@ function PanelVisibilityControl({ panels, onChange, compact = false, menuOffset 
     };
   }, [open]);
 
+  // ——— THE MENU STANDS WHERE ALL OF IT IS ON THE SCREEN ———
+  //
+  // Placed from the toggle's box and the room the page has (`menuPlacement.ts`
+  // argues the rule). Measured in a LAYOUT effect, so the first frame anyone
+  // sees is already the placed one, and again when the viewport turns while
+  // the menu is open. Until the first measurement it hangs where it always
+  // did, which is where it lands on every page it already fitted.
+  const [placement, setPlacement] = useState<MenuPlacement | null>(null);
+  useLayoutEffect(() => {
+    if (!open) return undefined;
+    const place = () => {
+      const root = rootRef.current;
+      if (!root || typeof window === 'undefined') return;
+      const next = menuPlacement(
+        root.getBoundingClientRect(),
+        PANEL_MENU_WIDTH_PX,
+        { width: window.innerWidth, height: window.innerHeight },
+        readSafeAreaInsets(document),
+        menuOffset,
+      );
+      setPlacement((current) => (
+        current && current.left === next.left && current.maxHeight === next.maxHeight
+          ? current
+          : next
+      ));
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [open, menuOffset]);
+
   return (
     <div
       ref={rootRef}
@@ -243,8 +278,8 @@ function PanelVisibilityControl({ panels, onChange, compact = false, menuOffset 
             position: 'absolute',
             zIndex: 60,
             top: menuOffset,
-            left: 0,
-            width: 244,
+            left: placement?.left ?? 0,
+            width: PANEL_MENU_WIDTH_PX,
             maxWidth: viewportMinusSafeArea('width', 16),
             boxSizing: 'border-box',
             padding: '7px 8px 8px',
@@ -261,6 +296,12 @@ function PanelVisibilityControl({ panels, onChange, compact = false, menuOffset 
             // of a shape always becomes (report A, A-11).
             clipPath: PLATE_CUT_CLIP,
             fontFamily: HUD_FONTS.mono,
+            // What the room below the toggle cannot hold scrolls; nothing
+            // scrolls sideways (`menuPlacement.ts`).
+            maxHeight: placement?.maxHeight,
+            overflowX: 'hidden',
+            overflowY: 'auto',
+            overscrollBehavior: 'contain',
           }}
         >
           <div

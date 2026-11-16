@@ -168,6 +168,39 @@ describe('StatusStrip', () => {
     expect(onPanelVisibilityChange).toHaveBeenCalledWith('chain', false);
   });
 
+  it('stands the panel menu where all of it is on the screen', () => {
+    // The phone review's 393 × 659 page: the toggle at x 192–270 and a 244 px
+    // menu that ended 43 px past the right edge. Placed (`menuPlacement.ts`),
+    // it flips to the toggle's right edge, caps its height at the room below
+    // it and scrolls the rest.
+    vi.stubGlobal('innerWidth', 393);
+    vi.stubGlobal('innerHeight', 659);
+    const original = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function measured(this: HTMLElement) {
+      if (!this.hasAttribute('data-panel-visibility-control')) return original.call(this);
+      return {
+        x: 192, y: 4, left: 192, top: 4, right: 270, bottom: 26, width: 78, height: 22,
+        toJSON: () => ({}),
+      } as DOMRect;
+    };
+    try {
+      const { container } = render(
+        <StatusStrip panelControls={panelControls} onPanelVisibilityChange={() => {}} compact mobile />,
+      );
+      fireEvent.click(container.querySelector('[data-panel-visibility-toggle]') as HTMLElement);
+      const menu = container.querySelector('[data-panel-visibility-menu]') as HTMLElement;
+      // The phone bar without a context row is 59 px and the menu hangs one
+      // px above its floor: top 4 + 58.
+      expect(menu.style.left).toBe(`${270 - 244 - 192}px`);
+      expect(menu.style.maxHeight).toBe(`${659 - 8 - (4 + 58)}px`);
+      expect(menu.style.overflowY).toBe('auto');
+      expect(menu.style.overflowX).toBe('hidden');
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = original;
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('reads the shipped roster as the default, not as a divergence', () => {
     // `5/7` IS the out-of-the-box state — two dev instruments ship hidden — and
     // the control painted it chrome orange, "you diverged", on every fresh
