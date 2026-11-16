@@ -190,15 +190,17 @@ export const CAMERA_STAGE_EXTENT: CameraExtent = {
 };
 
 /**
- * Where the ellipse's silhouette lands on the screen's horizontal axis, in
- * viewport pixels, for a camera standing `distance` along the pose ray from
- * `(targetX, ·, 0)`.
+ * Where the ellipse's silhouette lands on the screen, in viewport pixels, for
+ * a camera standing `distance` along the pose ray from `(targetX, ·, 0)`:
+ * `min`/`max` on the horizontal axis, `top`/`bottom` on the vertical one
+ * (screen y grows downward, so the near side of the ellipse is the bottom).
  *
  * The pixel offset from the screen's centre is `(vx / vz) · H / 2tan(fov/2)`
  * and carries NO viewport width: the vertical field is what a perspective
  * camera is defined by, and the horizontal one is that times the aspect, so
  * the width cancels. That is why this fit reads the viewport's HEIGHT and the
- * hole's edges, and never the viewport's width.
+ * hole's edges, and never the viewport's width — except to find the screen's
+ * centre the offsets are measured from.
  */
 function silhouetteSpan(
   extent: CameraExtent,
@@ -207,9 +209,10 @@ function silhouetteSpan(
   viewportWidth: number,
   viewportHeight: number,
   fovDegrees: number,
-): { min: number; max: number } {
+): { min: number; max: number; top: number; bottom: number } {
   const scale = viewportHeight / (2 * Math.tan((fovDegrees * Math.PI) / 360));
   const centre = viewportWidth / 2;
+  const middle = viewportHeight / 2;
   // Camera and basis. The ellipse is planar and the target sits in its plane,
   // so the whole solve runs at y = 0 — the elevation only ever reaches this
   // through the ray's own y.
@@ -224,8 +227,14 @@ function silhouetteSpan(
   const rl = Math.hypot(rx, rz);
   const rightX = rx / rl;
   const rightZ = rz / rl;
+  // up = right × forward, which tilts back with the elevation.
+  const upX = -rightZ * forward.y;
+  const upY = rightZ * forward.x - rightX * forward.z;
+  const upZ = rightX * forward.y;
   let min = Infinity;
   let max = -Infinity;
+  let top = Infinity;
+  let bottom = -Infinity;
   for (let index = 0; index < ELLIPSE_SAMPLES; index += 1) {
     const angle = (index / ELLIPSE_SAMPLES) * Math.PI * 2;
     const ex = Math.cos(angle) * extent.halfX;
@@ -239,8 +248,12 @@ function silhouetteSpan(
     const at = centre + (lateral / depth) * scale;
     if (at < min) min = at;
     if (at > max) max = at;
+    const rise = dx * upX + dy * upY + dz * upZ;
+    const row = middle - (rise / depth) * scale;
+    if (row < top) top = row;
+    if (row > bottom) bottom = row;
   }
-  return { min, max };
+  return { min, max, top, bottom };
 }
 
 /**
@@ -274,14 +287,17 @@ function axisAt(
 }
 
 /** Smallest distance in `[MIN, MAX]` at which the whole silhouette lies inside
- *  `[lo, hi]`. As the camera retreats the silhouette shrinks toward the point
- *  the camera is aimed at, which is inside the hole by construction, so "does
+ *  `[lo, hi]` across and `[high, low]` down. As the camera retreats the
+ *  silhouette shrinks toward the point the camera is aimed at, which is inside
+ *  the hole by construction across and at the screen's middle down, so "does
  *  it fit" is monotone in the distance and 40 halvings settle it under a
- *  pixel. */
+ *  pixel. A second bound can only ever ask for MORE distance, never less. */
 function fitDistance(
   extent: CameraExtent,
   lo: number,
   hi: number,
+  high: number,
+  low: number,
   targetX: number,
   viewportWidth: number,
   viewportHeight: number,
@@ -291,7 +307,8 @@ function fitDistance(
     const span = silhouetteSpan(
       extent, distance, targetX, viewportWidth, viewportHeight, fovDegrees,
     );
-    return span.min >= lo && span.max <= hi;
+    return span.min >= lo && span.max <= hi
+      && span.top >= high && span.bottom <= low;
   };
   let near = MIN_DISTANCE;
   let far = MAX_DISTANCE;
@@ -357,18 +374,33 @@ export function fitCameraToHole({
   const inner = Math.min(margin, Math.max(0, holeWidth / 2 - 1));
   const insideLeft = hole.left + inner;
   const insideRight = hole.right - inner;
+  // ⭐ THE HOLE HAS A HEIGHT TOO. The fit used to test the silhouette's x-span
+  // only, and a short, wide stage — a phone turned on its side, 852×393 —
+  // answered a full-width hole with a camera so close that the galaxy's near
+  // side ran off the bottom of the screen and under the bar at the top. So the
+  // silhouette must also stand between the bar's bottom and the floor, with
+  // the same margin. A hole that says nothing vertical is the whole height.
+  // Where the silhouette already fitted vertically — every desktop row this
+  // module's test pins, and every portrait phone — nothing moves: this bound
+  // can only push the camera back.
+  const holeTop = hole.top ?? 0;
+  const holeBottom = hole.bottom ?? viewportHeight;
+  const innerY = Math.min(margin, Math.max(0, (holeBottom - holeTop) / 2 - 1));
+  const insideTop = holeTop + innerY;
+  const insideBottom = holeBottom - innerY;
   const wanted = (hole.left + hole.right) / 2;
   // Distance and target settle each other — the target's shift changes the aim
   // the distance was solved against — so they alternate. Three rounds put both
   // inside a pixel; a fourth changes nothing this instrument can measure.
   let distance = fitDistance(
-    form, insideLeft, insideRight, 0, viewportWidth, viewportHeight, fov,
+    form, insideLeft, insideRight, insideTop, insideBottom,
+    0, viewportWidth, viewportHeight, fov,
   );
   let targetX = 0;
   for (let round = 0; round < 3; round += 1) {
     targetX = fitTargetX(distance, wanted, viewportWidth, viewportHeight, fov);
     distance = fitDistance(
-      form, insideLeft, insideRight, targetX,
+      form, insideLeft, insideRight, insideTop, insideBottom, targetX,
       viewportWidth, viewportHeight, fov,
     );
   }

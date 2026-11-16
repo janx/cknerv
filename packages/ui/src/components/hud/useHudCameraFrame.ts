@@ -30,13 +30,22 @@ export const CAMERA_MIN_HOLE_PX = 2 * CAMERA_HOLE_MARGIN_PX + 1;
  * occlusion, this does not depend on panel heights or the top banner. Publish
  * before paint, then only for a viewport resize or an explicit panel-layout
  * change. Loading data and fonts must not recompose an already visible scene.
- * No publication means unmeasured; absent rails mean a measured full stage. */
+ * No publication means unmeasured; absent rails mean a measured full stage.
+ *
+ * ⭐ AND THE BAR'S, VERTICALLY. Given `topRef` — the top bar — the hole also
+ * carries `top` (the bar's bottom) and `bottom` (the stage's floor, the host's
+ * own height), read at the same moments and under the same rule as the rails:
+ * the bar's height is a layout, and the host puts it in `layoutKey`, so a bar
+ * that folds re-measures and nothing else does. A bar with no box yet reserves
+ * no rows: the hole then says nothing vertical and the fit takes the whole
+ * height, which is what an absent `top` means to it. */
 export function useHudCameraFrame(
   rootRef: RefObject<HTMLElement>,
   leftRef: RefObject<HTMLElement>,
   rightRef: RefObject<HTMLElement>,
   layoutKey: string,
   onFrame: ((frame: HudCameraFrame) => void) | undefined,
+  topRef?: RefObject<HTMLElement>,
 ): void {
   const lastInput = useRef<{ width: number; height: number; layoutKey: string } | null>(null);
   const lastFrame = useRef<HudCameraFrame | null>(null);
@@ -62,11 +71,18 @@ export function useHudCameraFrame(
         left = 0;
         right = width;
       }
+      const hole: HudHole = { left, right };
+      const barBox = topRef?.current?.getBoundingClientRect();
+      if (barBox && barBox.height > 0) {
+        hole.top = Math.max(0, Math.min(height, barBox.bottom - box.top));
+        hole.bottom = height;
+      }
       lastInput.current = { width, height, layoutKey };
       const frame = lastFrame.current;
       if (frame?.width === width && frame.height === height
-        && frame.hole.left === left && frame.hole.right === right) return;
-      const next = { width, height, hole: { left, right } };
+        && frame.hole.left === hole.left && frame.hole.right === hole.right
+        && frame.hole.top === hole.top && frame.hole.bottom === hole.bottom) return;
+      const next = { width, height, hole };
       lastFrame.current = next;
       onFrame(next);
     };
@@ -81,5 +97,5 @@ export function useHudCameraFrame(
     }
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
-  }, [rootRef, leftRef, rightRef, layoutKey, onFrame]);
+  }, [rootRef, leftRef, rightRef, layoutKey, onFrame, topRef]);
 }

@@ -29,6 +29,16 @@ export interface HudOcclusionRect {
 export interface HudHole {
   left: number;
   right: number;
+  /** …and between the top bar and the stage's floor, in the same px.
+   *
+   *  Absent means the whole height, and that is a statement, not a gap: the
+   *  inspection hole (`hudHoleFromRects`) is horizontal by design — the strip
+   *  runs the whole width and is not a wall a card composes between — and so
+   *  is a frame measured before the bar had a box. The camera frame
+   *  (`useHudCameraFrame`) publishes both, and the fit then keeps the galaxy
+   *  under the bar and above the floor as well as between the rails. */
+  top?: number;
+  bottom?: number;
 }
 
 /**

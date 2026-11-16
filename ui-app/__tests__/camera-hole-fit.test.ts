@@ -93,6 +93,52 @@ function perspectiveSpan(
   return { min, max };
 }
 
+/**
+ * The same projection, read DOWN the screen: where the silhouette's rows land,
+ * from the pose the fit hands back, with the scene's world up. Screen y grows
+ * downward, so the ellipse's near side is `bottom`.
+ */
+function perspectiveRows(
+  extent: { halfX: number; halfZ: number },
+  fit: { position: [number, number, number]; targetX: number },
+  viewportHeight: number,
+  fov: number,
+): { top: number; bottom: number } {
+  const scale = viewportHeight / (2 * Math.tan((fov * Math.PI) / 360));
+  const [px, py, pz] = fit.position;
+  const toTarget = { x: fit.targetX - px, y: -py, z: -pz };
+  const length = Math.hypot(toTarget.x, toTarget.y, toTarget.z);
+  const f = { x: toTarget.x / length, y: toTarget.y / length, z: toTarget.z / length };
+  // right = normalize(forward × up); camera up = right × forward.
+  const rl = Math.hypot(f.z, f.x);
+  const r = { x: -f.z / rl, y: 0, z: f.x / rl };
+  const u = {
+    x: r.y * f.z - r.z * f.y,
+    y: r.z * f.x - r.x * f.z,
+    z: r.x * f.y - r.y * f.x,
+  };
+  let top = Infinity;
+  let bottom = -Infinity;
+  for (let index = 0; index < 512; index += 1) {
+    const angle = (index / 512) * Math.PI * 2;
+    const dx = Math.cos(angle) * extent.halfX - px;
+    const dy = -py;
+    const dz = Math.sin(angle) * extent.halfZ - pz;
+    const depth = dx * f.x + dy * f.y + dz * f.z;
+    if (depth <= 1e-3) continue;
+    const row = viewportHeight / 2 - ((dx * u.x + dy * u.y + dz * u.z) / depth) * scale;
+    if (row < top) top = row;
+    if (row > bottom) bottom = row;
+  }
+  return { top, bottom };
+}
+
+/** The same hole with nothing said vertically that could ever bind: the fit
+ *  as it stood before the hole had a height. */
+const acrossOnly = (hole: { left: number; right: number }) => ({
+  left: hole.left, right: hole.right, top: -1e6, bottom: 1e6,
+});
+
 describe('fitCameraToHole', () => {
   it('restates the field ellipse and the halo edge as the scene declares them', () => {
     // The three numbers this module fits to live in @cknerv/ui and are not on
@@ -323,6 +369,79 @@ describe('fitCameraToHole', () => {
       expect(axisPx).toBeCloseTo((hole.left + hole.right) / 2, 0);
     },
   );
+
+  it.each([
+    // A phone on its side, the whole width clear (rails off, or none) and a
+    // 64 px two-row bar across the top: the iPhone 15's 852×393 and the Pro
+    // Max's 932×430.
+    { width: 852, height: 393, hole: { left: 0, right: 852, top: 64, bottom: 393 } },
+    { width: 932, height: 430, hole: { left: 0, right: 932, top: 64, bottom: 430 } },
+  ])('keeps the stage form inside the hole\'s height too — $width×$height', ({ width, height, hole }) => {
+    // The fit used to read the hole's width alone, and a full-width hole on a
+    // short stage put the camera so close that the galaxy's near side ran off
+    // the bottom of the screen (F4 of the phone review, 2026-11-16).
+    const fit = fitCameraToHole({ hole, viewportWidth: width, viewportHeight: height, fov: 50 });
+    const across = fitCameraToHole({ hole: acrossOnly(hole), viewportWidth: width, viewportHeight: height, fov: 50 });
+    const rows = perspectiveRows(CAMERA_STAGE_EXTENT, fit, height, 50);
+    const rowsBefore = perspectiveRows(CAMERA_STAGE_EXTENT, across, height, 50);
+    const span = perspectiveSpan(CAMERA_STAGE_EXTENT, fit, width, height, 50);
+
+    // What the width alone answered ran past the floor…
+    expect(rowsBefore.bottom).toBeGreaterThan(hole.bottom - CAMERA_HOLE_MARGIN_PX);
+    // …so the height decided, the camera stands further back…
+    expect(fit.distance).toBeGreaterThan(across.distance);
+    expect(fit.saturated).toBe(false);
+    // …and the form stands under the bar and above the floor, by the margin,
+    // and still inside the hole across.
+    expect(rows.top).toBeGreaterThanOrEqual(hole.top + CAMERA_HOLE_MARGIN_PX - 0.5);
+    expect(rows.bottom).toBeLessThanOrEqual(hole.bottom - CAMERA_HOLE_MARGIN_PX + 0.5);
+    expect(span.min).toBeGreaterThanOrEqual(hole.left + CAMERA_HOLE_MARGIN_PX - 0.5);
+    expect(span.max).toBeLessThanOrEqual(hole.right - CAMERA_HOLE_MARGIN_PX + 0.5);
+  });
+
+  it.each([
+    ...STAGES,
+    // Portrait phones with the whole width clear, under their bars.
+    { width: 393, height: 659, hole: { left: 0, right: 393, top: 88, bottom: 659 } },
+    { width: 360, height: 668, hole: { left: 0, right: 360, top: 88, bottom: 668 } },
+    { width: 393, height: 759, hole: { left: 0, right: 393, top: 88, bottom: 759 } },
+  ])('changes nothing where the form already fitted the height — $width×$height', ({ width, height, hole }) => {
+    // A vertical bound can only ever push the camera back; where the width
+    // already held it further back than the height needs, the pose is the
+    // pose it was, to the hundredth.
+    const stage = { viewportWidth: width, viewportHeight: height, fov: 50 } as const;
+    const fit = fitCameraToHole({ hole, ...stage });
+    const across = fitCameraToHole({ hole: acrossOnly(hole), ...stage });
+    expect(fit.distance).toBeCloseTo(across.distance, 2);
+    expect(fit.targetX).toBeCloseTo(across.targetX, 2);
+  });
+
+  it('lists the short, wide desktop windows the height now decides', () => {
+    // The desktop half of the change, pinned so it announces itself. The HUD
+    // publishes the 36 px wide bar's bottom as the hole's top and the stage's
+    // floor as its bottom; with today's rails (full above 1,523 px, collapsed
+    // below) these are the windows whose galaxy used to run off the bottom of
+    // the window and now stands back from it. Everything taller is unchanged.
+    const rails = (width: number) => (width >= 1524
+      ? { left: 384, right: width - 346 }
+      : { left: 312, right: width - 254 });
+    const decided: string[] = [];
+    for (const width of [1920, 1600, 1440, 1280]) {
+      for (const height of [1080, 900, 800, 700, 600, 500]) {
+        const hole = { ...rails(width), top: 36, bottom: height };
+        const stage = { viewportWidth: width, viewportHeight: height, fov: 50 } as const;
+        const fit = fitCameraToHole({ hole, ...stage });
+        const across = fitCameraToHole({ hole: acrossOnly(hole), ...stage });
+        if (fit.distance > across.distance + 0.05) decided.push(`${width}×${height}`);
+      }
+    }
+    expect(decided).toEqual([
+      '1920×800', '1920×700', '1920×600', '1920×500',
+      '1600×600', '1600×500',
+      '1440×600', '1440×500',
+      '1280×500',
+    ]);
+  });
 
   it('scales the distance with the viewport height, not its width', () => {
     // The projected size of a world extent carries the viewport's HEIGHT and

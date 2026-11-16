@@ -988,6 +988,7 @@ function StatusStrip({
   mobile = false,
   probe = false,
   probeRef,
+  stripRef,
 }: {
   build?: BuildInfo;
   /** Records currently available to the visual layer, before its draw cap. */
@@ -1041,9 +1042,13 @@ function StatusStrip({
    *  `[role="navigation"]` still finds exactly the strip a reader can see. */
   probe?: boolean;
   /** The probe's root, so the overlay can measure it (`useStatusStripFold`).
-   *  A plain prop rather than `forwardRef`: this component is `memo(fn)` and
-   *  the real strip has no reason to hand a ref anywhere. */
+   *  A plain prop rather than `forwardRef`: this component is `memo(fn)`, and
+   *  the real strip's root goes out through a prop of its own (`stripRef`). */
   probeRef?: Ref<HTMLDivElement>;
+  /** The visible strip's root, whichever layout it wears — so the overlay
+   *  can tell the camera where the bar ends (`useHudCameraFrame`). Never set
+   *  on the probe. */
+  stripRef?: Ref<HTMLDivElement>;
 }) {
   const layout = probe ? 'wide' : mobile ? 'mobile' : compact ? 'compact' : 'wide';
   const dense = layout !== 'wide';
@@ -1162,6 +1167,7 @@ function StatusStrip({
   if (layout === 'mobile') {
     return (
       <div
+        ref={stripRef}
         className="cknerv-status-strip"
         role="navigation"
         aria-label="Dashboard controls"
@@ -1238,6 +1244,7 @@ function StatusStrip({
   if (layout === 'compact') {
     return (
       <div
+        ref={stripRef}
         className="cknerv-status-strip"
         role="navigation"
         aria-label="Dashboard controls"
@@ -1293,7 +1300,7 @@ function StatusStrip({
   // stretch it to the page instead of letting it stand at its natural width.
   return (
     <div
-      ref={probeRef}
+      ref={probe ? probeRef : stripRef}
       className={probe ? 'cknerv-status-strip-probe' : 'cknerv-status-strip'}
       role={probe ? undefined : 'navigation'}
       aria-label={probe ? undefined : 'Dashboard controls'}

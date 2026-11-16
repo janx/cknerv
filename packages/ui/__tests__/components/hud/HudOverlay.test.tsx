@@ -258,6 +258,30 @@ describe('HudOverlay', () => {
     expect(onCameraFrame).toHaveBeenCalledTimes(1);
   });
 
+  it('hands the camera the bar\'s bottom as the top of the hole', () => {
+    // The visible strip, never the hidden probe: the frame reads the box of
+    // the bar a reader sees, and the fit keeps the galaxy under it.
+    viewport(1920);
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      const root = this.hasAttribute('data-hud-boot');
+      const leftRail = this.hasAttribute('data-hud-left-rail');
+      const rightRail = this.classList.contains('cknerv-mesh-rail');
+      const bar = this.classList.contains('cknerv-status-strip');
+      if (!root && !leftRail && !rightRail && !bar) return RECT_ORIGINAL.call(this);
+      const left = root || bar ? 0 : leftRail ? 14 : 1574;
+      const top = root || bar ? 0 : 48;
+      const width = root || bar ? 1920 : leftRail ? 370 : 332;
+      const height = root ? 1080 : bar ? 36 : 500;
+      return { x: left, y: top, left, top, width, height, right: left + width, bottom: top + height, toJSON() {} };
+    };
+    const onCameraFrame = vi.fn();
+    render(<HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} onCameraFrame={onCameraFrame} />);
+    expect(onCameraFrame).toHaveBeenCalledTimes(1);
+    expect(onCameraFrame).toHaveBeenCalledWith({
+      width: 1920, height: 1080, hole: { left: 384, right: 1574, top: 36, bottom: 1080 },
+    });
+  });
+
   it('mounts a non-interactive overlay containing every panel', () => {
     // Past the boot count-off: this test is about the HUD the user settles
     // into, not the half-second in which it lights itself up.

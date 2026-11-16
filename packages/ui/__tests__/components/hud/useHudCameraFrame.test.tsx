@@ -137,6 +137,60 @@ describe('HUD camera frame', () => {
     });
   });
 
+  it('carries the bar\'s bottom and the stage\'s floor once the bar has a box', () => {
+    // A harness of its own, with a bar: the boxes are local to an inset host,
+    // so the published rows are too.
+    let barHeight = 64;
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+      const x = 32;
+      const y = 16;
+      const kind = this.dataset.box;
+      const w = kind === 'root' || kind === 'bar' ? width : kind === 'left' ? leftWidth : rightWidth;
+      const h = kind === 'root' ? height : kind === 'bar' ? barHeight : panelHeight;
+      const left = kind === 'root' || kind === 'bar' ? x : kind === 'left' ? x + 14 : x + width - 14 - w;
+      const top = kind === 'root' || kind === 'bar' ? y : y + panelTop;
+      return { x: left, y: top, left, top, width: w, height: h, right: left + w, bottom: top + h, toJSON() {} } as DOMRect;
+    });
+    function BarHarness({ onFrame, layout }: { onFrame: (frame: HudCameraFrame) => void; layout: string }) {
+      const rootRef = useRef<HTMLDivElement>(null);
+      const leftRef = useRef<HTMLDivElement>(null);
+      const rightRef = useRef<HTMLDivElement>(null);
+      const barRef = useRef<HTMLDivElement>(null);
+      useHudCameraFrame(rootRef, leftRef, rightRef, layout, onFrame, barRef);
+      return (
+        <div ref={rootRef} data-box="root">
+          <div ref={barRef} data-box="bar" />
+          <div ref={leftRef} data-box="left" />
+          <div ref={rightRef} data-box="right" />
+        </div>
+      );
+    }
+    width = 852;
+    height = 372;
+    leftWidth = 298;
+    rightWidth = 240;
+    const onFrame = vi.fn();
+    const view = render(<BarHarness onFrame={onFrame} layout="compact" />);
+    expect(onFrame).toHaveBeenLastCalledWith({
+      width: 852, height: 372, hole: { left: 312, right: 598, top: 64, bottom: 372 },
+    });
+
+    // The bar folding is a layout, and the host keys the frame on it.
+    barHeight = 36;
+    view.rerender(<BarHarness onFrame={onFrame} layout="wide" />);
+    expect(onFrame).toHaveBeenLastCalledWith({
+      width: 852, height: 372, hole: { left: 312, right: 598, top: 36, bottom: 372 },
+    });
+
+    // A bar with no box yet reserves no rows: the hole says nothing vertical.
+    barHeight = 0;
+    view.rerender(<BarHarness onFrame={onFrame} layout="unmeasured" />);
+    expect(onFrame).toHaveBeenLastCalledWith({
+      width: 852, height: 372, hole: { left: 312, right: 598 },
+    });
+    expect(onFrame).toHaveBeenCalledTimes(3);
+  });
+
   it('publishes the whole stage when the rails leave no hole to honour', () => {
     // A 393 px phone at `4fb88e78`: the collapsed left rail ends at 312 and
     // the mesh rail starts at 139. The right edge used to be clamped to the

@@ -752,17 +752,6 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
   // overflows, so click-through to the 3D scene is preserved the rest of the
   // time.
   const railRef = useRef<HTMLDivElement>(null);
-  const cameraLayoutKey = `${railsCollapsed}:${HUD_PANEL_IDS.filter((id) => panelVisibility[id]).join(',')}`;
-  useHudCameraFrame(rootRef, leftRailRef, railRef, cameraLayoutKey, onCameraFrame);
-  const [railScrolls, setRailScrolls] = useState(false);
-  const prevCond = useRef<EcgCondition>('FINE');
-  const churn = useCellChurn(chain.tip, cellsStats.born, cellsStats.dead);
-
-  // The phase needs no clock — it is the worst channel's own word — and it is
-  // what the layout below clears its rails under. The silence beside it is
-  // the banner's business, in its own leaf.
-  const streamPhase = streamHealth ? deriveStreamHealthPhase(streamHealth) : null;
-  const streamInterrupted = streamPhase !== null && streamPhase !== 'live';
   const mobileBarHasContext = Boolean(
     enrichmentSource || topBarActions,
   );
@@ -773,6 +762,21 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
     : compactTopBar
       ? STATUS_STRIP_HEIGHTS.compact
       : STATUS_STRIP_HEIGHTS.wide;
+  // The bar is part of the camera's frame now — the fit keeps the galaxy
+  // under it as well as between the rails — so the bar's height is part of
+  // the layout the frame is keyed on, and a bar that folds re-measures.
+  const stripRef = useRef<HTMLDivElement>(null);
+  const cameraLayoutKey = `${railsCollapsed}:${topBarHeight}:${HUD_PANEL_IDS.filter((id) => panelVisibility[id]).join(',')}`;
+  useHudCameraFrame(rootRef, leftRailRef, railRef, cameraLayoutKey, onCameraFrame, stripRef);
+  const [railScrolls, setRailScrolls] = useState(false);
+  const prevCond = useRef<EcgCondition>('FINE');
+  const churn = useCellChurn(chain.tip, cellsStats.born, cellsStats.dead);
+
+  // The phase needs no clock — it is the worst channel's own word — and it is
+  // what the layout below clears its rails under. The silence beside it is
+  // the banner's business, in its own leaf.
+  const streamPhase = streamHealth ? deriveStreamHealthPhase(streamHealth) : null;
+  const streamInterrupted = streamPhase !== null && streamPhase !== 'live';
   // Re-measure rail overflow on mode / selection change and on each 1 Hz tick
   // of the shared clock (the latter catches viewport resize within a second),
   // subscribed from inside the effect so the tick never renders this body.
@@ -1001,6 +1005,7 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
         {...stripProps}
         compact={compactTopBar}
         mobile={mobileTopBar}
+        stripRef={stripRef}
       />
       <StatusStrip {...stripProps} probe probeRef={stripProbeRef} />
       {/* One voice in the top slot. While the page is coming up the boot
