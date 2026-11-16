@@ -19,6 +19,15 @@ import {
   rgba,
   viewportMinusSafeArea,
 } from './hud/hudTheme';
+import {
+  useHudLayoutClass,
+  usePhoneDock,
+  type HudLayoutClass,
+  type PhoneDock,
+} from './hud/hudLayoutClass';
+import { readSafeAreaInsets, type MenuInsets } from './hud/menuPlacement';
+import { MODULE_TABS_HEIGHT_PX } from './hud/ModuleTabs';
+import { STATUS_STRIP_HEIGHTS } from './hud/StatusStrip';
 import type { HudOcclusionRect } from './hudOcclusion';
 
 /**
@@ -49,6 +58,12 @@ export const INSPECTOR_EDGE_PX = 14;
  *  `CARD_DOCK_RESERVE_PX`), and the cap and the band being the same arithmetic
  *  is what makes that family a fixpoint instead of a flicker. */
 export const INSPECTOR_SAFE_TOP_PX = 104;
+/** Clear px a PHONE keeps between a plate or a card and the bar above it, the
+ *  module tabs below it and the screen's two sides (the plan's T11). A phone's
+ *  chrome is two known rows and nothing else, so its stage is not a guess
+ *  against rails that might stand there: it is exactly the band between them,
+ *  less this. */
+export const PHONE_INSPECTOR_EDGE_PX = 8;
 
 /**
  * Fraction of the card's own measure the opposite side must win by before an
@@ -808,6 +823,8 @@ const STICKY_PLACEMENT_INPUT = {
   panelHeight: 0,
   viewportWidth: 0,
   viewportHeight: 0,
+  safeTop: INSPECTOR_SAFE_TOP_PX,
+  edge: INSPECTOR_EDGE_PX,
   preferredY: undefined as number | undefined,
   preferredX: undefined as number | undefined,
   heldSide: null as SceneInspectorPlacementSide | null,
@@ -821,6 +838,10 @@ export function resolveStickyInspectorPlacement(
   viewportWidth: number,
   viewportHeight: number,
   obstacles: readonly SceneInspectorObstacle[] = NO_OBSTACLES,
+  /** The stage's top and edge (`writeInspectionStage`): the rails' constants
+   *  on every page that wears rails, the bar and the tabs on a phone. */
+  safeTop: number = INSPECTOR_SAFE_TOP_PX,
+  edge: number = INSPECTOR_EDGE_PX,
 ): SceneInspectorPlacement {
   const lock = handles.placementLock;
   const input = STICKY_PLACEMENT_INPUT;
@@ -830,6 +851,8 @@ export function resolveStickyInspectorPlacement(
   input.panelHeight = handles.measured.height;
   input.viewportWidth = viewportWidth;
   input.viewportHeight = viewportHeight;
+  input.safeTop = safeTop;
+  input.edge = edge;
   input.preferredY = lock.y ?? undefined;
   input.preferredX = lock.x ?? undefined;
   input.heldSide = lock.side;
@@ -1099,33 +1122,6 @@ export function writeInspectionStageViewport(
   return target;
 }
 
-/** The layer's box, kept OFF the frame loop: `handles.measured` is read from a
- *  ResizeObserver for the same reason — nothing here may read layout sixty
- *  times a second. A fixed, inset-0 layer is the layout viewport by
- *  definition, so this reads `documentElement` and refreshes only when the
- *  viewport itself changes. `visualViewport` as well as `resize`: on a tablet
- *  the browser's chrome is what moves, and it does not always fire the
- *  window's own event. */
-/** Exported for the cell dialect, whose constellation solves against the same
- *  stage this reads and must not read layout in its own frame loop either. */
-export function useInspectionStageBox(): RefObject<InspectionCardSize | null> {
-  const box = useRef<InspectionCardSize | null>(readInspectionStageBox());
-  useEffect(() => {
-    const measure = () => { box.current = readInspectionStageBox(); };
-    measure();
-    window.addEventListener('resize', measure);
-    window.addEventListener('orientationchange', measure);
-    const visual = window.visualViewport;
-    visual?.addEventListener('resize', measure);
-    return () => {
-      window.removeEventListener('resize', measure);
-      window.removeEventListener('orientationchange', measure);
-      visual?.removeEventListener('resize', measure);
-    };
-  }, []);
-  return box;
-}
-
 /**
  * ⭐⭐⭐ AND IT IS MEASURED WITH THE CARD'S OWN EXPRESSION, NOT A VIEWPORT READ.
  *
@@ -1175,6 +1171,177 @@ function readInspectionStageBox(): InspectionCardSize | null {
     : null;
 }
 
+/**
+ * THE STAGE, AS BOTH SOLVERS TAKE IT: the box every plate and every card is
+ * kept inside, in the inspection layer's coordinates — which are the canvas's,
+ * since the layer is fixed at inset 0 and the canvas is full-bleed.
+ *
+ * Both solvers state that box the same way, and this is their spelling of it:
+ * a plate or a card stands in `[edge, width − edge] × [safeTop, height − edge]`.
+ * On a page that wears rails that is what it always was — the ruler's box (the
+ * viewport less the safe area), 104 px under the top, 14 px from every other
+ * side. On a phone it is the band between the bar and the module tabs and
+ * between the safe area's two sides, less {@link PHONE_INSPECTOR_EDGE_PX} — a
+ * box whose four sides need not be the same distance from the screen's, which
+ * the spelling holds by stating `width` and `height` as the far sides plus the
+ * edge (`inspectionStageOfBox`).
+ */
+export interface InspectionStage {
+  width: number;
+  height: number;
+  safeTop: number;
+  edge: number;
+}
+
+/** A phone's stage as four sides, in the layer's coordinates. */
+export interface InspectionStageBox {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** What the stage is decided from, kept off the frame loop: the ruler's box,
+ *  the safe-area insets, the layout class and where a phone's sheet docks. */
+export interface InspectionStageReading {
+  layer: InspectionCardSize | null;
+  insets: MenuInsets;
+  layoutClass: HudLayoutClass;
+  dock: PhoneDock;
+}
+
+const NO_INSETS: MenuInsets = Object.freeze({ top: 0, right: 0, bottom: 0, left: 0 });
+
+/**
+ * A phone's stage (the plan's T11): under the 44 px bar, over the module tabs
+ * (60 px under the stage in portrait, 44 beside it on its side), inside the
+ * safe area on every side, and {@link PHONE_INSPECTOR_EDGE_PX} clear of all
+ * four. `layer` is the ruler's box — the viewport LESS the insets, which is
+ * the HUD root's own box — so the bar's top is the top inset and the tabs'
+ * floor is the root's.
+ */
+export function phoneInspectionStageBox(
+  layer: InspectionCardSize,
+  insets: MenuInsets,
+  dock: PhoneDock,
+): InspectionStageBox {
+  return {
+    left: insets.left + PHONE_INSPECTOR_EDGE_PX,
+    top: insets.top + STATUS_STRIP_HEIGHTS.phone + PHONE_INSPECTOR_EDGE_PX,
+    right: insets.left + layer.width - PHONE_INSPECTOR_EDGE_PX,
+    bottom: insets.top + layer.height - MODULE_TABS_HEIGHT_PX[dock] - PHONE_INSPECTOR_EDGE_PX,
+  };
+}
+
+/** Four sides into the solvers' spelling, into a box the caller owns. */
+export function inspectionStageOfBox(
+  target: InspectionStage,
+  box: InspectionStageBox,
+): InspectionStage {
+  target.edge = box.left;
+  target.safeTop = box.top;
+  target.width = box.right + box.left;
+  target.height = box.bottom + box.left;
+  return target;
+}
+
+/** …and back, for anything that reasons about the box rather than solving in
+ *  it (the phone's seat band). */
+export function inspectionStageBox(stage: InspectionStage): InspectionStageBox {
+  return {
+    left: stage.edge,
+    top: stage.safeTop,
+    right: stage.width - stage.edge,
+    bottom: stage.height - stage.edge,
+  };
+}
+
+const PHONE_LAYER_SCRATCH: InspectionCardSize = { width: 0, height: 0 };
+const PHONE_BOX_SCRATCH: InspectionStageBox = { left: 0, top: 0, right: 0, bottom: 0 };
+
+/**
+ * The stage this frame, into a box the frame loop owns: ONE answer for the
+ * constellation and the four entity cards, so a phone cannot seat a plate in
+ * one box and a card in another.
+ *
+ * Off a phone — and with no reading at all — it is exactly the stage the two
+ * solvers always had: `writeInspectionStageViewport`'s extent, the 104 px top
+ * and the 14 px edge, as literals, so nothing a desktop solves can move.
+ */
+export function writeInspectionStage(
+  target: InspectionStage,
+  canvasWidth: number,
+  canvasHeight: number,
+  reading: InspectionStageReading | null,
+): InspectionStage {
+  if (!reading || reading.layoutClass !== 'phone') {
+    writeInspectionStageViewport(target, canvasWidth, canvasHeight, reading?.layer ?? null);
+    target.safeTop = INSPECTOR_SAFE_TOP_PX;
+    target.edge = INSPECTOR_EDGE_PX;
+    return target;
+  }
+  const { insets, layer } = reading;
+  PHONE_LAYER_SCRATCH.width = layer && layer.width > 0
+    ? layer.width
+    : canvasWidth - insets.left - insets.right;
+  PHONE_LAYER_SCRATCH.height = layer && layer.height > 0
+    ? layer.height
+    : canvasHeight - insets.top - insets.bottom;
+  const box = phoneInspectionStageBox(PHONE_LAYER_SCRATCH, insets, reading.dock);
+  PHONE_BOX_SCRATCH.left = box.left;
+  PHONE_BOX_SCRATCH.top = box.top;
+  PHONE_BOX_SCRATCH.right = box.right;
+  PHONE_BOX_SCRATCH.bottom = box.bottom;
+  return inspectionStageOfBox(target, PHONE_BOX_SCRATCH);
+}
+
+/**
+ * The reading the stage is decided from, kept OFF the frame loop:
+ * `handles.measured` is read from a ResizeObserver for the same reason —
+ * nothing here may read layout sixty times a second. The ruler's box is the
+ * layout viewport less the safe area by construction, so it is read when the
+ * viewport itself changes; `visualViewport` as well as `resize`, because on a
+ * tablet the browser's chrome is what moves, and it does not always fire the
+ * window's own event. The insets are read only on a phone — a page that wears
+ * rails reads none, so no probe is ever appended there — and the class and
+ * the dock are the HUD's own answers (`useHudLayoutClass`, `usePhoneDock`).
+ * The cell dialect's constellation solves against the same stage and holds
+ * the same rule: no layout read in its own frame loop either.
+ */
+export function useInspectionStage(): RefObject<InspectionStageReading> {
+  const layoutClass = useHudLayoutClass();
+  const dock = usePhoneDock();
+  const reading = useRef<InspectionStageReading>({
+    layer: readInspectionStageBox(),
+    insets: NO_INSETS,
+    layoutClass,
+    dock,
+  });
+  useEffect(() => {
+    const measure = () => {
+      reading.current = {
+        layer: readInspectionStageBox(),
+        insets: layoutClass === 'phone' && typeof document !== 'undefined'
+          ? readSafeAreaInsets(document)
+          : NO_INSETS,
+        layoutClass,
+        dock,
+      };
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    window.addEventListener('orientationchange', measure);
+    const visual = window.visualViewport;
+    visual?.addEventListener('resize', measure);
+    return () => {
+      window.removeEventListener('resize', measure);
+      window.removeEventListener('orientationchange', measure);
+      visual?.removeEventListener('resize', measure);
+    };
+  }, [layoutClass, dock]);
+  return reading;
+}
+
 export function SceneInspectionAnchor({
   position,
   handles,
@@ -1205,8 +1372,8 @@ export function SceneInspectionAnchor({
 }) {
   const anchorRef = useRef<THREE.Group>(null);
   const projected = useRef(new THREE.Vector3());
-  const stageBox = useInspectionStageBox();
-  const stageScratch = useRef<InspectionCardSize>({ width: 0, height: 0 });
+  const stageReading = useInspectionStage();
+  const stageScratch = useRef<InspectionStage>({ width: 0, height: 0, safeTop: 0, edge: 0 });
 
   useFrame(({ camera, size }) => {
     const anchor = anchorRef.current;
@@ -1241,11 +1408,11 @@ export function SceneInspectionAnchor({
     // box — see `inspectionStageViewport`.
     const anchorX = (projected.current.x * 0.5 + 0.5) * size.width;
     const anchorY = (-projected.current.y * 0.5 + 0.5) * size.height;
-    const stage = writeInspectionStageViewport(
+    const stage = writeInspectionStage(
       stageScratch.current,
       size.width,
       size.height,
-      stageBox.current,
+      stageReading.current,
     );
     const placement = resolveStickyInspectorPlacement(
       handles,
@@ -1254,6 +1421,8 @@ export function SceneInspectionAnchor({
       stage.width,
       stage.height,
       obstacles,
+      stage.safeTop,
+      stage.edge,
     );
     setInspectionLayout(handles, placement);
     // Ahead of the write gate on purpose: the dialect's own screen-space

@@ -46,11 +46,10 @@ import {
 } from '../derives/cellConstellation.derive';
 import {
   INSPECTION_LAYER_STYLE,
-  INSPECTOR_EDGE_PX,
-  INSPECTOR_SAFE_TOP_PX,
-  inspectionStageViewport,
-  useInspectionStageBox,
+  useInspectionStage,
   useSceneInspectionDismiss,
+  writeInspectionStage,
+  type InspectionStage,
 } from './sceneInspection';
 import {
   dimHudPanelsUnder,
@@ -150,7 +149,8 @@ export function CellInspectionAnchor({
   const anchorRef = useRef<THREE.Group>(null);
   const anchorWorld = useRef(new THREE.Vector3());
   const projected = useRef(new THREE.Vector3());
-  const stageBox = useInspectionStageBox();
+  const stageReading = useInspectionStage();
+  const stageScratch = useRef<InspectionStage>({ width: 0, height: 0, safeTop: 0, edge: 0 });
   const obstacles = useHudOcclusionRects();
 
   // The braid inset must not draw into a hidden or unmounted panel.
@@ -191,10 +191,14 @@ export function CellInspectionAnchor({
     // The anchor is projected in the Canvas's box, which is where the
     // projection happens and where the two boxes share an origin. The STAGE the
     // walk reasons about is the layer's, which is not always the same box — see
-    // `inspectionStageViewport`.
+    // `inspectionStageViewport` — and on a phone it is the band between the
+    // bar and the tabs: the same answer the entity cards are given
+    // (`writeInspectionStage`).
     const anchorX = (projected.current.x * 0.5 + 0.5) * size.width;
     const anchorY = (-projected.current.y * 0.5 + 0.5) * size.height;
-    const stage = inspectionStageViewport(size.width, size.height, stageBox.current);
+    const stage = writeInspectionStage(
+      stageScratch.current, size.width, size.height, stageReading.current,
+    );
     const cameraMoving = settleCellConstellationCameraMotion(
       handles.cameraMotion,
       camera,
@@ -209,7 +213,7 @@ export function CellInspectionAnchor({
         anchorY,
         stage.width,
         stage.height,
-        INSPECTOR_EDGE_PX,
+        stage.edge,
       );
       if (specimen) setCellPortraitCardOrigin(specimen.x, specimen.y);
       else clearCellPortraitCardOrigin();
@@ -221,8 +225,8 @@ export function CellInspectionAnchor({
       anchorY,
       stage.width,
       stage.height,
-      INSPECTOR_SAFE_TOP_PX,
-      INSPECTOR_EDGE_PX,
+      stage.safeTop,
+      stage.edge,
       obstacles,
       hudOcclusionVersion(),
       clock.elapsedTime,

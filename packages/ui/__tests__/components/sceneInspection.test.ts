@@ -21,6 +21,13 @@ import {
   writeInspectionStageViewport,
   sceneInspectorPlacement,
   type SceneInspectionHandles,
+  PHONE_INSPECTOR_EDGE_PX,
+  inspectionStageBox,
+  inspectionStageOfBox,
+  phoneInspectionStageBox,
+  writeInspectionStage,
+  type InspectionStage,
+  type InspectionStageReading,
 } from '../../src/components/sceneInspection';
 import { HUD_MOTION } from '../../src/components/hud/hudTheme';
 
@@ -1151,5 +1158,135 @@ describe('the stage the card is placed into', () => {
     expect(args).toContain('stage.width');
     expect(args).toContain('stage.height');
     expect(args).not.toContain('size.');
+  });
+});
+
+/** The four phones the plan measures on (EXECUTION-BRIEF), each with its
+ *  safe-area insets and the box the HUD itself leaves between the 44 px bar
+ *  and the module tabs (60 px under the stage in portrait, 44 beside it on its
+ *  side) — the boxes the oracle's stage reads live: 393×852 bar bottom 103,
+ *  tabs top 758; 852×393 bar bottom 44, tabs top 328, safe sides 59…793. */
+const PHONES = [
+  { name: 'tall portrait 393×852', width: 393, height: 852,
+    insets: { top: 59, right: 0, bottom: 34, left: 0 }, dock: 'bottom' as const,
+    box: { left: 8, top: 111, right: 385, bottom: 750 } },
+  { name: 'portrait 393×659', width: 393, height: 659,
+    insets: { top: 0, right: 0, bottom: 0, left: 0 }, dock: 'bottom' as const,
+    box: { left: 8, top: 52, right: 385, bottom: 591 } },
+  { name: 'small portrait 360×668', width: 360, height: 668,
+    insets: { top: 0, right: 0, bottom: 0, left: 0 }, dock: 'bottom' as const,
+    box: { left: 8, top: 52, right: 352, bottom: 600 } },
+  { name: 'landscape 852×393', width: 852, height: 393,
+    insets: { top: 0, right: 59, bottom: 21, left: 59 }, dock: 'right' as const,
+    box: { left: 67, top: 52, right: 785, bottom: 320 } },
+];
+
+/** The ruler's box on a phone: the viewport less the insets. */
+const rulerOf = (phone: (typeof PHONES)[number]) => ({
+  width: phone.width - phone.insets.left - phone.insets.right,
+  height: phone.height - phone.insets.top - phone.insets.bottom,
+});
+
+const phoneReading = (phone: (typeof PHONES)[number]): InspectionStageReading => ({
+  layer: rulerOf(phone), insets: phone.insets, layoutClass: 'phone', dock: phone.dock,
+});
+
+const freshStage = (): InspectionStage => ({ width: -1, height: -1, safeTop: -1, edge: -1 });
+
+describe('the stage comes from the layout (T11)', () => {
+  it.each(PHONES)('stands a phone\'s stage between the bar and the tabs, inside the safe area — $name', (phone) => {
+    expect(phoneInspectionStageBox(rulerOf(phone), phone.insets, phone.dock)).toEqual(phone.box);
+  });
+
+  it.each(PHONES)('hands both solvers that box in their own spelling — $name', (phone) => {
+    const stage = writeInspectionStage(freshStage(), phone.width, phone.height, phoneReading(phone));
+    // `[edge, width − edge] × [safeTop, height − edge]` IS the box, side for side.
+    expect(stage.edge).toBe(phone.box.left);
+    expect(stage.safeTop).toBe(phone.box.top);
+    expect(stage.width - stage.edge).toBe(phone.box.right);
+    expect(stage.height - stage.edge).toBe(phone.box.bottom);
+    expect(inspectionStageBox(stage)).toEqual(phone.box);
+  });
+
+  it('reads the canvas less the insets when there is no ruler yet', () => {
+    const phone = PHONES[0];
+    const stage = writeInspectionStage(freshStage(), phone.width, phone.height, {
+      ...phoneReading(phone), layer: null,
+    });
+    expect(inspectionStageBox(stage)).toEqual(phone.box);
+  });
+
+  it('keeps every page that wears rails on the stage it always had, to the bit', () => {
+    const layer = { width: 1180, height: 663 };
+    for (const reading of [
+      null,
+      { layer, insets: { top: 0, right: 0, bottom: 25, left: 0 }, layoutClass: 'rails' as const, dock: 'right' as const },
+      { layer: null, insets: { top: 0, right: 0, bottom: 0, left: 0 }, layoutClass: 'rails' as const, dock: 'bottom' as const },
+    ]) {
+      const stage = writeInspectionStage(freshStage(), 1180, 763, reading);
+      const before = writeInspectionStageViewport({ width: 0, height: 0 }, 1180, 763, reading?.layer ?? null);
+      expect(stage).toEqual({ ...before, safeTop: INSPECTOR_SAFE_TOP_PX, edge: INSPECTOR_EDGE_PX });
+    }
+  });
+
+  it('is a box of four free sides, not a margin: the spelling round-trips', () => {
+    const box = { left: 67, top: 52, right: 785, bottom: 320 };
+    expect(inspectionStageBox(inspectionStageOfBox(freshStage(), box))).toEqual(box);
+    expect(PHONE_INSPECTOR_EDGE_PX).toBe(8);
+  });
+
+  // The cards on a phone stage: their families are untouched (T15 is agent F's)
+  // — what changes is the box every family clamps into.
+  it.each(PHONES)('keeps a card that fits inside the phone\'s box, in every family — $name', (phone) => {
+    const stage = writeInspectionStage(freshStage(), phone.width, phone.height, phoneReading(phone));
+    const box = phone.box;
+    const mid = { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
+    for (const card of [
+      { width: 160, height: 120 },
+      { width: box.right - box.left - 20, height: 120 },
+    ]) {
+      for (const anchor of [mid, { x: box.left + 30, y: box.top + 40 }, { x: box.right - 30, y: box.bottom - 40 }]) {
+        const placed = sceneInspectorPlacement({
+          anchorX: anchor.x, anchorY: anchor.y, panelWidth: card.width, panelHeight: card.height,
+          viewportWidth: stage.width, viewportHeight: stage.height,
+          safeTop: stage.safeTop, edge: stage.edge,
+        });
+        const x = anchor.x + placed.x; const y = anchor.y + placed.y;
+        expect(x).toBeGreaterThanOrEqual(box.left);
+        expect(x + card.width).toBeLessThanOrEqual(box.right);
+        expect(y).toBeGreaterThanOrEqual(box.top);
+        expect(y + card.height).toBeLessThanOrEqual(box.bottom);
+      }
+    }
+  });
+
+  it('docks a card taller than the phone\'s band under the bar, at the box\'s side', () => {
+    const phone = PHONES[1];
+    const stage = writeInspectionStage(freshStage(), phone.width, phone.height, phoneReading(phone));
+    const handles = makeHandles();
+    commitInspectionCardSize(handles, 340, 782);
+    const placed = resolveStickyInspectorPlacement(
+      handles, 300, 320, stage.width, stage.height, [], stage.safeTop, stage.edge,
+    );
+    expect(placed.family).toBe('docked');
+    expect(320 + placed.y).toBe(phone.box.top);
+    expect(300 + placed.x).toBe(phone.box.left);
+  });
+
+  it('is ONE answer for the constellation and the four cards', () => {
+    // Both anchors take the stage from the same writer and hand the solver
+    // its top and edge — never the rails' constants — so a phone cannot seat a
+    // plate in one box and a card in another.
+    for (const file of ['sceneInspection.tsx', 'CellInspectionOverlay.tsx']) {
+      const source = readFileSync(join(COMPONENTS_DIR, file), 'utf8')
+        .replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
+      const frame = source.slice(source.lastIndexOf('useFrame(('));
+      expect(source).toContain('useInspectionStage()');
+      expect(frame).toContain('writeInspectionStage(');
+      expect(frame).toContain('stage.safeTop');
+      expect(frame).toContain('stage.edge');
+      expect(frame).not.toContain('INSPECTOR_SAFE_TOP_PX');
+      expect(frame).not.toContain('INSPECTOR_EDGE_PX');
+    }
   });
 });
