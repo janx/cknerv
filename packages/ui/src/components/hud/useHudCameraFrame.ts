@@ -8,6 +8,24 @@ export interface HudCameraFrame {
   hole: HudHole;
 }
 
+/** The camera fit's own margin, restated: `CAMERA_HOLE_MARGIN_PX` in
+ *  `ui-app/src/camera-hole-fit.ts`, which this package cannot import. The
+ *  ui-app test that pins the fit reads this line and fails if the two ever
+ *  disagree. */
+const CAMERA_HOLE_MARGIN_PX = 24;
+
+/** The narrowest hole the frame publishes as a hole: the fit's margin on both
+ *  sides and one pixel of stage between them.
+ *
+ *  Anything narrower is not a hole between the rails, it is rails that touch
+ *  or overlap — on a 393 px phone the collapsed left rail ends at x 312 and the
+ *  mesh rail starts at x 139 — and the right edge used to be clamped to the
+ *  left one, which published a hole of zero width at x 312. The fit could only
+ *  answer that with its far limit, aimed at a point 80 % of the way across the
+ *  screen: the galaxy small and off to the right, centred on nothing. There is
+ *  no hole to honour, so the frame publishes the whole stage instead. */
+export const CAMERA_MIN_HOLE_PX = 2 * CAMERA_HOLE_MARGIN_PX + 1;
+
 /** Reserve the rails' horizontal footprint for the camera. Unlike inspection
  * occlusion, this does not depend on panel heights or the top banner. Publish
  * before paint, then only for a viewport resize or an explicit panel-layout
@@ -38,8 +56,12 @@ export function useHudCameraFrame(
       // A mounted rail with no layout is not a disabled rail. Wait for the
       // host's first nonzero layout instead of fitting to an empty stage.
       if ((leftBox && leftBox.width <= 0) || (rightBox && rightBox.width <= 0)) return;
-      const left = leftBox ? Math.max(0, Math.min(width, leftBox.right - box.left)) : 0;
-      const right = rightBox ? Math.max(left, Math.min(width, rightBox.left - box.left)) : width;
+      let left = leftBox ? Math.max(0, Math.min(width, leftBox.right - box.left)) : 0;
+      let right = rightBox ? Math.max(left, Math.min(width, rightBox.left - box.left)) : width;
+      if (right - left < CAMERA_MIN_HOLE_PX) {
+        left = 0;
+        right = width;
+      }
       lastInput.current = { width, height, layoutKey };
       const frame = lastFrame.current;
       if (frame?.width === width && frame.height === height

@@ -1,7 +1,11 @@
 import { useEffect, useRef } from 'react';
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useHudCameraFrame, type HudCameraFrame } from '../../../src/components/hud/useHudCameraFrame';
+import {
+  CAMERA_MIN_HOLE_PX,
+  useHudCameraFrame,
+  type HudCameraFrame,
+} from '../../../src/components/hud/useHudCameraFrame';
 
 let notifyResize: () => void;
 let width: number;
@@ -131,5 +135,37 @@ describe('HUD camera frame', () => {
     expect(onFrame).toHaveBeenLastCalledWith({
       width: 1440, height: 800, hole: { left: 312, right: 1440 },
     });
+  });
+
+  it('publishes the whole stage when the rails leave no hole to honour', () => {
+    // A 393 px phone at `4fb88e78`: the collapsed left rail ends at 312 and
+    // the mesh rail starts at 139. The right edge used to be clamped to the
+    // left one — a hole of zero width at x 312 — and the camera stood at its
+    // far limit aimed 80 % of the way across the screen.
+    width = 393;
+    height = 659;
+    leftWidth = 298;
+    rightWidth = 240;
+    const onFrame = vi.fn();
+    render(<Harness onFrame={onFrame} />);
+    expect(onFrame).toHaveBeenCalledWith({
+      width: 393, height: 659, hole: { left: 0, right: 393 },
+    });
+  });
+
+  it('keeps a hole exactly as wide as the fit\'s margins need, and not one a pixel narrower', () => {
+    // The hole is `width − 2·14 − leftWidth − rightWidth` in this harness.
+    width = 1000;
+    leftWidth = 400;
+    rightWidth = 1000 - 28 - 400 - CAMERA_MIN_HOLE_PX;
+    const kept = vi.fn();
+    render(<Harness onFrame={kept} />);
+    expect(kept.mock.calls[0][0].hole).toEqual({ left: 414, right: 414 + CAMERA_MIN_HOLE_PX });
+    cleanup();
+
+    rightWidth += 1;
+    const dropped = vi.fn();
+    render(<Harness onFrame={dropped} />);
+    expect(dropped.mock.calls[0][0].hole).toEqual({ left: 0, right: 1000 });
   });
 });

@@ -117,6 +117,16 @@ describe('fitCameraToHole', () => {
     expect(CAMERA_STAGE_EXTENT.halfX).toBeLessThan(CAMERA_HALO_EXTENT.halfX);
   });
 
+  it('is restated by the HUD frame where it decides what counts as a hole', () => {
+    // `useHudCameraFrame` publishes the whole stage for a hole narrower than
+    // this margin twice plus one pixel — rails that touch or overlap — and it
+    // lives in @cknerv/ui, which cannot import this module. Same bargain as
+    // the field ellipse above; this is the toll.
+    const frame = readFileSync(join(UI_SRC, 'components/hud/useHudCameraFrame.ts'), 'utf8');
+    expect(frame).toContain(`const CAMERA_HOLE_MARGIN_PX = ${CAMERA_HOLE_MARGIN_PX};`);
+    expect(frame).toContain('export const CAMERA_MIN_HOLE_PX = 2 * CAMERA_HOLE_MARGIN_PX + 1;');
+  });
+
   it('gives the galaxy the stage back at 1920 ⟨ruling 22⟩', () => {
     // The ruling's own requirement, and the reason this module has a share at
     // all: the cells galaxy is the canvas's FIRST focus and must read radiant,
