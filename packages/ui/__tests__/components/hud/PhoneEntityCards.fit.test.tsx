@@ -41,9 +41,20 @@ describe('a peer\'s card on a phone, fitted to its seat (T15b)', () => {
     expect(note('sync')).toBe(`#${(F.TIP - 1).toLocaleString('en-US')}`);
     expect(value('version')).toBe('0.210.0');
     expect(note('version')).toBe('2592ddf');
-    expect(value('addr')).toBe('52.29.8.248:8114');
+    expect(value('addr')).toBe('52.29.8.248');
+    expect(note('addr')).toBe(':8114');
     expect(link.textContent).not.toContain('2026-09-17');
     expect(link.textContent).not.toContain(F.TIP.toLocaleString('en-US'));
+  });
+
+  it('stands a 21-character IPv4 peer\'s LINK in a 133 px page too: the host the value, the port its note (O-35)', () => {
+    const { container } = peerCard(133, { addr: '120.152.236.172:54308' });
+    const link = container.querySelector<HTMLElement>('[data-plate-page="link"]')!;
+    expect(link.getAttribute('data-plate-page-scroll')).toBe('none');
+    expect(link.getAttribute('data-entity-card-overflow')).toBe('0');
+    const addr = container.querySelector('[data-entity-card-fact="addr"]')!;
+    expect(addr.querySelector('[data-plate-fact-value]')?.textContent).toBe('120.152.236.172');
+    expect(addr.querySelector('[data-plate-fact-note]')?.textContent).toBe(':54308');
   });
 
   it('lets only a true IPv6 peer\'s LINK scroll, by the row its address takes', () => {

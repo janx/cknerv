@@ -436,6 +436,20 @@ export function linkAddrReading(addr: string): string {
   return mapped ? `${mapped[1]}${mapped[2] ?? ''}` : addr;
 }
 
+/**
+ * ADDR's two readings on LINK (O-35): an IPv4 address (an IPv4-mapped one read
+ * as its IPv4 first, `linkAddrReading`) prints its host as the value and
+ * `:port` as the note, so a host of four three-digit octets on a five-digit
+ * port — 21 characters, past `ENTITY_CARD_HALF_CHARS` — still shares its row
+ * and every IPv4 peer's LINK is three rows. Any other address is all value, as
+ * the node gave it: a true IPv6 host then takes the whole row (`pairFacts`).
+ */
+export function linkAddrParts(addr: string): { host: string; port: string | null } {
+  const reading = linkAddrReading(addr);
+  const ipv4 = /^(\d{1,3}(?:\.\d{1,3}){3})(:\d+)?$/.exec(reading.trim());
+  return ipv4 ? { host: ipv4[1], port: ipv4[2] ?? null } : { host: reading, port: null };
+}
+
 export interface PeerCardPagesInput {
   instrument: PeerLinkInstrument;
   /** The RPC's version string for this peer (the identify cross-check). */
@@ -452,8 +466,9 @@ export interface PeerCardPagesInput {
  * six facts in three rows of two that do not scroll (O-27): SYNC (the state,
  * the peer's tip its note — our tip is the delta's other end and stands in
  * CKB·01's tab), PING, UPTIME, DIRECTION, VERSION (the release, the build's
- * commit its note), ADDR (an IPv4-mapped address as its IPv4). Only an
- * address too long for half a row — a true IPv6 — takes a row of its own, and
+ * commit its note), ADDR (the host, `:port` its note; an IPv4-mapped address
+ * as its IPv4 — O-35). Only a host too long for half a row — a true IPv6 —
+ * takes a row of its own, and
  * only such a peer's LINK scrolls. The five LINE FACTS stay pressable and tint
  * the tether. SIGNAL is the compass and the strip. DOSSIER is the crawler's
  * account. The masthead's uptime and the compass's ping are not printed a
@@ -470,6 +485,7 @@ export function peerCardPages(input: PeerCardPagesInput): EntityCardPage[] {
   const addr = fact('addr');
   const versionReading = linkVersionReading(version?.value ?? '—');
   const addrReading = linkAddrReading(addr?.value ?? '—');
+  const addrParts = linkAddrParts(addrReading);
   const link: EntityCardFact[] = [
     {
       key: 'sync',
@@ -525,7 +541,8 @@ export function peerCardPages(input: PeerCardPagesInput): EntityCardPage[] {
     {
       key: 'addr',
       label: addr?.label ?? 'ADDR',
-      value: addrReading,
+      value: addrParts.host,
+      ...(addrParts.port === null ? {} : { note: addrParts.port }),
       ...(addr?.value && addr.value !== addrReading ? { title: addr.value } : {}),
       accent: wire,
       span: 1,

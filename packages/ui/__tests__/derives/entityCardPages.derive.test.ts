@@ -94,7 +94,7 @@ describe('a phone\'s entity cards are pages (T15)', () => {
     expect(entityCardTextAt(text('uptime').value, F.NOW_MS)).toBe('46H 57M');
     expect(text('direction')).toMatchObject({ value: 'OUTBOUND', span: 1 });
     expect(text('version')).toMatchObject({ value: F.LOCAL_VERSION, span: 1 });
-    expect(text('addr')).toMatchObject({ value: '20.52.236.172:54308', span: 1 });
+    expect(text('addr')).toMatchObject({ value: '20.52.236.172', note: ':54308', span: 1 });
     // The five LINE FACTS stay pressable (they tint the tether); the ping was
     // never a facet and is not one here.
     expect(link.facts.filter((fact) => fact.facet).map((fact) => fact.facet))

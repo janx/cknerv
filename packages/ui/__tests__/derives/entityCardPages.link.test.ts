@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { derivePeerLinkInstrument } from '../../src/derives/peerLinkInstrument.derive';
 import {
+  ENTITY_CARD_HALF_CHARS,
   ENTITY_CARD_ROW_PX,
   ENTITY_CARD_SIGNAL_LEGEND_PX,
   ENTITY_CARD_SIGNAL_MIN_PX,
@@ -13,6 +14,7 @@ import {
   entityCardPageOverflowPx,
   entityCardRows,
   entityCardSignalLayout,
+  linkAddrParts,
   linkAddrReading,
   linkVersionReading,
   peerCardPages,
@@ -91,15 +93,17 @@ describe('VERSION: the release is the value, the build\'s commit the note (O-27)
   });
 });
 
-describe('ADDR: an IPv4-mapped address prints as the IPv4 it is (O-27)', () => {
-  it.each<[string, string, string]>([
-    ['an IPv4 address', '20.52.236.172:54308', '20.52.236.172:54308'],
-    ['an IPv4-mapped address', '::ffff:52.29.8.248:8114', '52.29.8.248:8114'],
-    ['an IPv4-mapped address with no port', '::FFFF:52.29.8.248', '52.29.8.248'],
-    ['a true IPv6 address', '2a01:4f8:c17:2b4d::1:8115', '2a01:4f8:c17:2b4d::1:8115'],
-  ])('%s', (_what, addr, printed) => {
+describe('ADDR: an IPv4-mapped address prints as the IPv4 it is (O-27); the host is the value, the port the note (O-35)', () => {
+  // [what, the address as the node gave it, the IPv4 reading, ADDR's value, ADDR's note]
+  it.each<[string, string, string, string, string | undefined]>([
+    ['an IPv4 address', '20.52.236.172:54308', '20.52.236.172:54308', '20.52.236.172', ':54308'],
+    ['an IPv4-mapped address', '::ffff:52.29.8.248:8114', '52.29.8.248:8114', '52.29.8.248', ':8114'],
+    ['an IPv4-mapped address with no port', '::FFFF:52.29.8.248', '52.29.8.248', '52.29.8.248', undefined],
+    ['a true IPv6 address', '2a01:4f8:c17:2b4d::1:8115', '2a01:4f8:c17:2b4d::1:8115', '2a01:4f8:c17:2b4d::1:8115', undefined],
+  ])('%s', (_what, addr, printed, value, note) => {
     expect(linkAddrReading(addr)).toBe(printed);
-    expect(at(link({ addr }), 'addr').value).toBe(printed);
+    expect(at(link({ addr }), 'addr').value).toBe(value);
+    expect(at(link({ addr }), 'addr').note).toBe(note);
   });
 
   it('keeps the address as the node gave it on the fact\'s title when it re-reads it', () => {
@@ -108,10 +112,42 @@ describe('ADDR: an IPv4-mapped address prints as the IPv4 it is (O-27)', () => {
   });
 });
 
+describe('ADDR: the host is the value and its port the note, so every IPv4 peer shares a row (O-35)', () => {
+  it.each<[string, string, string, string | null]>([
+    ['the longest IPv4 on a five-digit port (21 characters)', '120.152.236.172:54308', '120.152.236.172', ':54308'],
+    ['the same, IPv4-mapped', '::ffff:120.152.236.172:54308', '120.152.236.172', ':54308'],
+    ['an IPv4 with no port', '120.152.236.172', '120.152.236.172', null],
+    ['a short IPv4', '1.2.3.4:8115', '1.2.3.4', ':8115'],
+    ['a true IPv6 host, whole', '2a01:4f8:c17:2b4d::1:8115', '2a01:4f8:c17:2b4d::1:8115', null],
+    ['a bracketed IPv6 with a port, whole', '[2a01:4f8::1]:8115', '[2a01:4f8::1]:8115', null],
+    ['no address', '—', '—', null],
+  ])('%s', (_what, addr, host, port) => {
+    expect(linkAddrParts(addr)).toEqual({ host, port });
+  });
+
+  it('prints a 21-character IPv4 address as a host of 15 and a note of 6, beside its partner', () => {
+    expect('120.152.236.172:54308'.length).toBeGreaterThan(ENTITY_CARD_HALF_CHARS);
+    const page = link({ addr: '120.152.236.172:54308', version: MAINNET_VERSION });
+    expect(at(page, 'addr')).toMatchObject({ value: '120.152.236.172', note: ':54308', span: 1 });
+    expect(at(page, 'addr').title).toBeUndefined();
+    expect(page.facts.map((fact) => `${fact.key}:${fact.span}`))
+      .toEqual(['sync:1', 'ping:1', 'uptime:1', 'direction:1', 'version:1', 'addr:1']);
+    expect(entityCardRows(page.facts)).toBe(3);
+  });
+
+  it('gives a true IPv6 host the whole row, its note empty', () => {
+    const page = link({ addr: '2a01:4f8:c17:2b4d::1:8115', version: MAINNET_VERSION });
+    expect(at(page, 'addr')).toMatchObject({ value: '2a01:4f8:c17:2b4d::1:8115', span: 2 });
+    expect(at(page, 'addr').note).toBeUndefined();
+  });
+});
+
 describe('LINK is three rows of two, and only a true IPv6 peer scrolls (O-27)', () => {
   const PEERS: ReadonlyArray<[string, string, number]> = [
     ['IPv4', '20.52.236.172:54308', 3],
     ['IPv4-mapped', '::ffff:52.29.8.248:8114', 3],
+    ['21-character IPv4', '120.152.236.172:54308', 3],
+    ['21-character IPv4-mapped', '::ffff:120.152.236.172:54308', 3],
     ['true IPv6', '2a01:4f8:c17:2b4d::1:8115', 4],
   ];
 
