@@ -67,7 +67,24 @@
 //!   and no per-mutation display deltas are emitted (the projection ring
 //!   is cleared at the replay start anyway); membership keeps evolving
 //!   silently, and the terminal `active: false` emits one coalesced
-//!   delta diffing final membership against what clients last saw.
+//!   resettle delta. The silence is a promise, and snapshots keep it: the
+//!   replay opens a [`ReplayHold`] on the stage as clients held it
+//!   (`baseline`), and while it is open a snapshot presents `held` — the
+//!   baseline ids that have stayed on stage at every mutation boundary
+//!   since — with that hold's own provenance, never the replay-time stage.
+//!   Every client is then somewhere between `held` and `baseline`, so one
+//!   resettle reaches all of them: enter every live member outside `held`
+//!   (records attached; an id that left and came back rides again), exit
+//!   every baseline id no longer staged. That relies on the client
+//!   treating an enter of a member it holds as an idempotent upsert of the
+//!   record and an exit of an id it does not hold as a no-op, which
+//!   `packages/cache/__tests__/replayConnects.test.ts` pins against this
+//!   module's output. A snapshot that presented the live stage instead
+//!   handed a mid-replay page replay-time members the resettle never
+//!   names, and that page kept them for good. The plane follows the
+//!   envelope flag itself, so a rebuild reset inside its own envelope
+//!   (which clears the projection's replay state) keeps the hold, and
+//!   nested envelopes share the first one's.
 //!
 //! ## Composed mode — the transitions this module drives
 //!
@@ -128,7 +145,8 @@
 //! coalesces in the touched log exactly like any other membership move.
 //! Full passes over the map happen only at refresh (15-minute cadence),
 //! degrade, bootstrap (restore), reset, and the backfill-terminal
-//! resettle — all sanctioned big events.
+//! resettle — all sanctioned big events. A replay hold costs one copy of
+//! the member set when it opens and O(churn) per silent flush after.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -779,21 +797,6 @@ impl Stage {
         }
     }
 
-    /// Every staged resident payload, ascending id — the snapshot's
-    /// resident section.
-    fn staged_residents_sorted(&self) -> Vec<Cell> {
-        let mut cells: Vec<Cell> = self
-            .residents
-            .values()
-            .map(|cell| Cell {
-                pos_seed: helix_seed_for(cell.id),
-                ..cell.clone()
-            })
-            .collect();
-        cells.sort_unstable_by_key(|cell| cell.id);
-        cells
-    }
-
     /// Staged-resident payload for emission: the stored hydrated cell
     /// with its position re-derived from the id (`helix_seed_for`), the
     /// same recompute-on-emit rule every canonical snapshot cell obeys.
@@ -854,12 +857,94 @@ pub(crate) struct DisplayPlane {
     /// uses the record's own clock instead.
     last_at_ms: u64,
 
-    backfill_active: bool,
-    /// Membership as clients last saw it when the replay began; the
-    /// terminal resettle diffs against this.
-    backfill_baseline: Option<BTreeSet<u64>>,
-    /// Armed by [`Self::backfill_ended`]; consumed by the next flush.
-    resettle_pending: bool,
+    /// Whether a historical replay is holding the wire, and what it holds.
+    replay: Replay,
+}
+
+/// The display plane's side of a historical replay envelope.
+enum Replay {
+    /// No replay: every flush emits its own delta and a snapshot presents
+    /// the live stage.
+    Live,
+    /// A replay is open: flushes are silent and a snapshot presents the
+    /// hold rather than the live stage.
+    Open(ReplayHold),
+    /// The envelope closed during this mutation; its flush emits the one
+    /// resettle delta and returns the plane to [`Replay::Live`].
+    Closing(ReplayHold),
+}
+
+/// What the wire has promised while a replay keeps it silent.
+///
+/// A client connected when the replay opened holds `baseline`, and nothing
+/// reaches it until the resettle. A client that takes its snapshot inside
+/// the replay is handed `held` — the part of the baseline that has stayed
+/// on stage. The two differ only by ids that left the stage during the
+/// replay, and the resettle names every one of those: in its exit, or in
+/// its enter if the id is back. The live stage is never what a mid-replay
+/// snapshot presents: its replay-time members are in neither the baseline
+/// nor (necessarily) the final stage, so no resettle could name them all.
+struct ReplayHold {
+    /// Membership when the replay opened. The resettle exits every id of it
+    /// that is not on stage at the end.
+    baseline: BTreeSet<u64>,
+    /// The baseline ids that have been members at every mutation boundary
+    /// since the replay opened — `baseline` less every id that left at any
+    /// point, even one that came back later. Snapshots inside the replay
+    /// present exactly these; every one of them is a live member, so its
+    /// record is the map's row or a staged resident's payload. The resettle
+    /// enters every member outside this set, so an id that left and came
+    /// back is sent again with its current record.
+    held: BTreeSet<u64>,
+    /// Provenance when the replay opened: it describes `held`, which a
+    /// mid-replay snapshot presents, not whatever composition the replay
+    /// installed since. A change made inside the replay rides the resettle.
+    provenance: DisplayProvenance,
+}
+
+impl ReplayHold {
+    fn open(stage: &Stage, provenance: &DisplayProvenance) -> Self {
+        let baseline: BTreeSet<u64> = stage.members.keys().copied().collect();
+        Self {
+            held: baseline.clone(),
+            baseline,
+            provenance: provenance.clone(),
+        }
+    }
+
+    /// Release every held id that is off stage at this mutation boundary.
+    /// Only ids this mutation touched can have left, so the cost is the
+    /// mutation's churn, not the stage.
+    fn release_departed(&mut self, stage: &Stage) {
+        for id in stage.touched.keys() {
+            if !stage.is_member(*id) {
+                self.held.remove(id);
+            }
+        }
+    }
+
+    /// The one delta that takes every client from what it holds to the live
+    /// stage. Enter: every member a mid-replay snapshot did not present
+    /// (`members − held`). Exit: every baseline id no longer staged
+    /// (`baseline − members`). A client holds `baseline` or some
+    /// `held` taken earlier — always between `held` and `baseline` — so
+    /// both reach exactly `members`. Both sides iterate ordered sets, so the
+    /// output is sorted.
+    fn resettle(self, stage: &Stage) -> (Vec<u64>, Vec<u64>) {
+        let enter = stage
+            .members
+            .keys()
+            .filter(|id| !self.held.contains(id))
+            .copied()
+            .collect();
+        let exit = self
+            .baseline
+            .iter()
+            .filter(|id| !stage.members.contains_key(id))
+            .copied()
+            .collect();
+        (enter, exit)
+    }
 }
 
 impl DisplayPlane {
@@ -913,9 +998,7 @@ impl DisplayPlane {
             provenance_pending: true,
             provenance_force: false,
             last_at_ms: 0,
-            backfill_active: false,
-            backfill_baseline: None,
-            resettle_pending: false,
+            replay: Replay::Live,
         }
     }
 
@@ -1104,26 +1187,28 @@ impl DisplayPlane {
         }
     }
 
-    /// A historical replay opened: remember what clients currently see
-    /// (the resettle diffs against it) and go silent.
+    /// A historical replay is open: hold what clients currently see (see
+    /// [`ReplayHold`]) and go silent. Idempotent — an envelope's progress
+    /// reports, and a second envelope opening inside the first, keep the
+    /// hold taken when the wire first went silent, because that is still
+    /// what every connected client holds. A close and a reopen inside one
+    /// mutation (before the resettle flushed) are one replay for the same
+    /// reason.
     pub(crate) fn backfill_started(&mut self) {
-        if self.backfill_active {
-            return;
-        }
-        self.backfill_active = true;
-        self.resettle_pending = false;
-        self.backfill_baseline = Some(self.stage.members.keys().copied().collect());
+        self.replay = match std::mem::replace(&mut self.replay, Replay::Live) {
+            Replay::Live => Replay::Open(ReplayHold::open(&self.stage, &self.provenance)),
+            Replay::Open(hold) | Replay::Closing(hold) => Replay::Open(hold),
+        };
     }
 
     /// The replay closed (complete or not — canonical clears its
     /// backfill state either way): the next flush emits one coalesced
-    /// resettle delta.
+    /// resettle delta. A no-op when no replay is open.
     pub(crate) fn backfill_ended(&mut self) {
-        if !self.backfill_active {
-            return;
-        }
-        self.backfill_active = false;
-        self.resettle_pending = true;
+        self.replay = match std::mem::replace(&mut self.replay, Replay::Live) {
+            Replay::Open(hold) | Replay::Closing(hold) => Replay::Closing(hold),
+            Replay::Live => Replay::Live,
+        };
     }
 
     /// Rebuild after a persisted-state restore: prefix mode, resting
@@ -1139,9 +1224,7 @@ impl DisplayPlane {
         self.stage.touched.clear();
         self.install_prefix_policy();
         self.pending_activity.clear();
-        self.backfill_active = false;
-        self.backfill_baseline = None;
-        self.resettle_pending = false;
+        self.replay = Replay::Live;
         self.provenance = DisplayProvenance {
             mode: DisplayMode::Canonical,
             source: None,
@@ -1338,7 +1421,7 @@ impl DisplayPlane {
         // 2. Activity entries — suppressed during historical replay
         //    (calm catch-up; the terminal resettle presents the final
         //    membership in one piece).
-        if self.backfill_active {
+        if matches!(self.replay, Replay::Open(_)) {
             self.pending_activity.clear();
         } else {
             let pending = std::mem::take(&mut self.pending_activity);
@@ -1402,50 +1485,42 @@ impl DisplayPlane {
             sink.publish(self.policy.demand(&self.stage));
         }
 
-        if self.backfill_active {
-            self.stage.touched.clear();
-            return None;
-        }
-
-        let (enter, exit_ids) = if self.resettle_pending {
-            self.resettle_pending = false;
-            self.stage.touched.clear();
-            let baseline = self.backfill_baseline.take().unwrap_or_default();
-            // Both sides iterate ordered sets → sorted output.
-            let enter: Vec<u64> = self
-                .stage
-                .members
-                .keys()
-                .filter(|id| !baseline.contains(id))
-                .copied()
-                .collect();
-            let exit: Vec<u64> = baseline
-                .iter()
-                .filter(|id| !self.stage.members.contains_key(id))
-                .copied()
-                .collect();
-            (enter, exit)
-        } else {
-            let mut ids: Vec<(u64, bool)> = std::mem::take(&mut self.stage.touched)
-                .into_iter()
-                .collect();
-            // The touched log is a HashMap — sort so iteration order can
-            // never leak into wire bytes.
-            ids.sort_unstable_by_key(|(id, _)| *id);
-            let mut enter = Vec::new();
-            let mut exit = Vec::new();
-            for (id, was) in ids {
-                let now = self.stage.is_member(id);
-                if was == now {
-                    continue; // coalesced away (e.g. park + revive)
-                }
-                if now {
-                    enter.push(id);
-                } else {
-                    exit.push(id);
-                }
+        let (enter, exit_ids) = match std::mem::replace(&mut self.replay, Replay::Live) {
+            Replay::Open(mut hold) => {
+                // Silent: this mutation's moves reach the wire at the
+                // resettle. What a snapshot may still present shrinks by
+                // whoever left at this boundary.
+                hold.release_departed(&self.stage);
+                self.stage.touched.clear();
+                self.replay = Replay::Open(hold);
+                return None;
             }
-            (enter, exit)
+            Replay::Closing(hold) => {
+                self.stage.touched.clear();
+                hold.resettle(&self.stage)
+            }
+            Replay::Live => {
+                let mut ids: Vec<(u64, bool)> = std::mem::take(&mut self.stage.touched)
+                    .into_iter()
+                    .collect();
+                // The touched log is a HashMap — sort so iteration order can
+                // never leak into wire bytes.
+                ids.sort_unstable_by_key(|(id, _)| *id);
+                let mut enter = Vec::new();
+                let mut exit = Vec::new();
+                for (id, was) in ids {
+                    let now = self.stage.is_member(id);
+                    if was == now {
+                        continue; // coalesced away (e.g. park + revive)
+                    }
+                    if now {
+                        enter.push(id);
+                    } else {
+                        exit.push(id);
+                    }
+                }
+                (enter, exit)
+            }
         };
 
         let resident_reenter = std::mem::take(&mut self.stage.resident_reenter);
@@ -1513,41 +1588,97 @@ impl DisplayPlane {
         })
     }
 
+    // ── the presented stage (what a snapshot hands a client) ─────────
+
+    /// The replay hold a snapshot presents instead of the live stage, if a
+    /// replay is holding the wire. Every snapshot accessor below goes
+    /// through here, so rows, members, residents and provenance always
+    /// describe one stage.
+    fn presented_hold(&self) -> Option<&ReplayHold> {
+        match &self.replay {
+            Replay::Live => None,
+            Replay::Open(hold) | Replay::Closing(hold) => Some(hold),
+        }
+    }
+
+    /// Whether a snapshot presents this id as on stage: a live member, or
+    /// inside a replay a held one (see [`ReplayHold`]). Used by the
+    /// snapshot scope to decide which retained rows to ship.
+    pub(crate) fn is_presented(&self, id: u64) -> bool {
+        match self.presented_hold() {
+            Some(hold) => hold.held.contains(&id),
+            None => self.stage.is_member(id),
+        }
+    }
+
+    /// Presented members, ascending id.
+    fn presented_members(&self) -> Vec<u64> {
+        match self.presented_hold() {
+            Some(hold) => hold.held.iter().copied().collect(),
+            None => self.stage.members.keys().copied().collect(),
+        }
+    }
+
+    /// Presented members that are staged residents, ascending id. A held id
+    /// is a live member, so a held resident's payload is always staged.
+    fn presented_residents(&self) -> Vec<&Cell> {
+        let mut residents: Vec<&Cell> = self
+            .stage
+            .residents
+            .values()
+            .filter(|cell| self.is_presented(cell.id))
+            .collect();
+        residents.sort_unstable_by_key(|cell| cell.id);
+        residents
+    }
+
+    fn presented_provenance(&self) -> &DisplayProvenance {
+        match self.presented_hold() {
+            Some(hold) => &hold.provenance,
+            None => &self.provenance,
+        }
+    }
+
     /// The display plane as the columnar encoder needs it: borrows only,
     /// so building a binary snapshot never clones a resident payload.
     /// Membership and resident order match [`Self::section`] exactly
     /// (ascending id both times) — the two wire forms describe one stage.
     pub(crate) fn columnar_view(&self) -> ColumnarDisplayView<'_> {
-        let mut residents: Vec<&Cell> = self.stage.residents.values().collect();
-        residents.sort_unstable_by_key(|cell| cell.id);
         ColumnarDisplayView {
             budget: self.stage.budget,
-            provenance: &self.provenance,
-            members: self.stage.members.keys().copied().collect(),
-            residents,
+            provenance: self.presented_provenance(),
+            members: self.presented_members(),
+            residents: self.presented_residents(),
         }
     }
 
-    /// Snapshot section: members in the plane's deterministic order
-    /// (ascending id), staged resident payloads (ascending id, position
-    /// re-derived like every canonical snapshot cell), current
+    /// Snapshot section: presented members in the plane's deterministic
+    /// order (ascending id), their staged resident payloads (ascending id,
+    /// position re-derived like every canonical snapshot cell), presented
     /// provenance, fixed budget.
-    /// Whether this id is on stage. Used by the staged snapshot scope to
-    /// decide which retained rows are worth shipping.
-    pub(crate) fn is_staged(&self, id: u64) -> bool {
-        self.stage.is_member(id)
-    }
-
     pub(crate) fn section(&self) -> DisplaySection {
         DisplaySection {
             budget: self.stage.budget,
-            members: self.stage.members.keys().copied().collect(),
-            residents: self.stage.staged_residents_sorted(),
-            provenance: self.provenance.clone(),
+            members: self.presented_members(),
+            residents: self
+                .presented_residents()
+                .into_iter()
+                .map(|cell| Cell {
+                    pos_seed: helix_seed_for(cell.id),
+                    ..cell.clone()
+                })
+                .collect(),
+            provenance: self.presented_provenance().clone(),
         }
     }
 
     // ── test accessors ───────────────────────────────────────────────
+
+    /// Whether a replay hold is what snapshots present right now.
+    #[cfg(test)]
+    pub(crate) fn holds_replay(&self) -> bool {
+        self.presented_hold().is_some()
+    }
 
     #[cfg(test)]
     pub(crate) fn member_ids_sorted(&self) -> Vec<u64> {
@@ -1978,6 +2109,81 @@ mod tests {
             "replay-time activity suppressed"
         );
         assert_eq!(plane.activity_len(), 0);
+    }
+
+    /// While a replay holds the wire, the section presents the baseline ids
+    /// that have stayed on stage — and both wire forms agree. Here the
+    /// window is three seats: a younger birth displaces 2, then 2 comes back
+    /// when that birth is gone, which does NOT restore it to the hold (a
+    /// client that snapshotted in between never held it). The resettle
+    /// sends it again.
+    #[test]
+    fn a_replay_hold_presents_only_the_baseline_ids_that_stayed() {
+        let mut plane = small_plane(4, 1); // window of 3
+        for id in 0..3 {
+            birth(&mut plane, id);
+        }
+        plane.flush(Some(500));
+        let opened = plane.section();
+        assert_eq!(opened.members, vec![0, 1, 2]);
+
+        plane.backfill_started();
+        plane.note_birth(&cell_at(3, 2)); // younger: displaces 2
+        assert!(plane.flush(Some(600)).is_none());
+        assert_eq!(member_set(&plane), BTreeSet::from([0, 1, 3]));
+        assert_eq!(
+            plane.section().members,
+            vec![0, 1],
+            "2 left, 3 was never shown"
+        );
+        assert!(plane.is_presented(0) && !plane.is_presented(2) && !plane.is_presented(3));
+
+        plane.note_removed(3); // 2 is the youngest candidate again
+        assert!(plane.flush(Some(700)).is_none());
+        assert_eq!(member_set(&plane), BTreeSet::from([0, 1, 2]));
+        let held = plane.section();
+        assert_eq!(held.members, vec![0, 1], "2 is back on stage but not held");
+        assert_eq!(held.provenance, opened.provenance);
+        let view = plane.columnar_view();
+        assert_eq!(
+            view.members, held.members,
+            "both wire forms present one stage"
+        );
+        assert_eq!(view.provenance, &held.provenance);
+
+        plane.backfill_ended();
+        let (enter, exit, _) = delta_parts(plane.flush(None));
+        assert_eq!(enter, vec![2], "the member nobody was promised rides again");
+        assert!(exit.is_empty());
+        assert_eq!(plane.section().members, vec![0, 1, 2]);
+    }
+
+    /// A close and a reopen with no flush between them (one mutation) are
+    /// one replay: the hold taken when the wire first went silent stands,
+    /// because no resettle has told any client otherwise.
+    #[test]
+    fn a_close_and_reopen_before_the_resettle_is_one_replay() {
+        let mut plane = small_plane(4, 1);
+        for id in 0..3 {
+            birth(&mut plane, id);
+        }
+        plane.flush(Some(500));
+
+        plane.backfill_started();
+        plane.note_birth(&cell_at(3, 2));
+        assert!(plane.flush(Some(600)).is_none());
+        plane.backfill_ended();
+        plane.backfill_started();
+        assert!(plane.flush(Some(700)).is_none(), "still silent");
+        assert_eq!(plane.section().members, vec![0, 1]);
+
+        plane.backfill_ended();
+        let (enter, exit, _) = delta_parts(plane.flush(None));
+        assert_eq!(enter, vec![3]);
+        assert_eq!(exit, vec![2], "diffed against the first hold's baseline");
+        // And a close with no replay open is nothing at all.
+        plane.backfill_ended();
+        assert!(plane.flush(None).is_none());
     }
 
     /// Bootstrap from a restored map emits nothing; the section carries

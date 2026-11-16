@@ -349,7 +349,10 @@ pub struct DisplayProvenance {
 /// resident ids; `residents` carries full payloads only for members
 /// outside the canonical retained set. Display membership is
 /// presentation policy, never canonical truth: it feeds no counters and
-/// is excluded from persistence.
+/// is excluded from persistence. While a historical replay is open the
+/// section (with the rows beside it) describes the replay's hold — the
+/// stage the silent display stream promised — rather than the live stage;
+/// see `display_plane`'s module docs, "Backfill".
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct DisplaySection {
     pub budget: DisplayBudget,
@@ -929,9 +932,12 @@ impl CellGalaxy {
         self.display.bootstrap(&self.cells);
     }
 
-    /// The rows a snapshot carries: the retained cells the display plane has
-    /// staged. On mainnet that is roughly a quarter of the retained set, and
-    /// the renderer never draws the rest.
+    /// The rows a snapshot carries: the retained cells the display plane
+    /// presents as staged. On mainnet that is roughly a quarter of the
+    /// retained set, and the renderer never draws the rest. While a
+    /// historical replay holds the wire, the presented stage is the part of
+    /// the pre-replay stage that is still on it, not the live stage (see
+    /// `display_plane`'s module docs, "Backfill").
     ///
     /// Members the map does not hold canonically are staged residents, and
     /// those ride the display section with their own payloads — so the union
@@ -950,7 +956,7 @@ impl CellGalaxy {
     fn staged_rows(&self) -> Vec<Cell> {
         self.cells
             .iter()
-            .filter(|cell| self.display.is_staged(cell.id))
+            .filter(|cell| self.display.is_presented(cell.id))
             .cloned()
             .collect()
     }
@@ -1930,14 +1936,16 @@ impl Projection for CellGalaxy {
                     phase: *phase,
                 });
                 // Display plane goes silent for the replay (activity
-                // suppressed, deltas coalesced) and resettles once at the
-                // terminal — the flush below this match emits the single
-                // coalesced Display delta.
+                // suppressed, deltas coalesced, snapshots presenting what the
+                // silence promised) and resettles once at the terminal — the
+                // flush below this match emits the single coalesced Display
+                // delta. Driven by the envelope flag itself rather than by
+                // `was_active`: a rebuild reset clears `self.backfill` inside
+                // its own envelope, and the plane's hold has to outlive that
+                // (both calls are idempotent).
                 if *active {
-                    if !was_active {
-                        self.display.backfill_started();
-                    }
-                } else if was_active {
+                    self.display.backfill_started();
+                } else {
                     self.display.backfill_ended();
                 }
                 let mut deltas = vec![CellDelta::Backfill {
@@ -5186,59 +5194,121 @@ mod tests {
         }
     }
 
-    /// Shared assertion (invariant I3 + I5): a client that connected at
-    /// step 0 and then only followed deltas holds, at every step, exactly
-    /// what a client connecting fresh at that step would be handed — same
-    /// membership, and the same record for every member. That is the whole
-    /// claim of "the wire never asks the client to remember": the snapshot
-    /// carries the stage, so any member whose record the deltas failed to
-    /// deliver is a cell this client can never draw.
+    /// Shared assertion (invariant I3 + I5), for a client connecting at
+    /// EVERY point of the scenario — before it, and after each mutation —
+    /// and then following every delta the stream hands it, canonical ones
+    /// included (a connected page receives births, deaths and links through
+    /// a replay too).
     ///
-    /// Inside an active replay window per-mutation deltas are suppressed BY
-    /// DESIGN (the runner clears the ring; reconnecting clients get a
-    /// FullSnapshot), so the shadow simply stays frozen until the terminal
-    /// resettle re-converges it.
+    /// Outside a replay, every such client holds exactly what a client
+    /// connecting fresh at that step would be handed — same membership, and
+    /// the same record for every member. That is the whole claim of "the
+    /// wire never asks the client to remember": the snapshot carries the
+    /// stage, so any member whose record the deltas failed to deliver is a
+    /// cell this client can never draw.
+    ///
+    /// Inside a replay, display deltas are suppressed BY DESIGN and a
+    /// snapshot presents the replay's hold rather than the live stage: every
+    /// presented member is a live member, and every client — whenever it
+    /// connected — still holds it, because what a client holds only ever
+    /// shrinks toward the hold. The resettle then has to take all of them,
+    /// wherever between hold and baseline they sit, to the same stage; the
+    /// first step after the replay checks exactly that.
     fn assert_display_replay_consistency(scenario: Vec<Mutation>) {
-        let mut g = make_galaxy();
-        let mut shadow = ShadowClient::connect(&g.snapshot());
+        assert_every_connect_follows_the_stage(make_galaxy(), scenario);
+    }
+
+    fn assert_every_connect_follows_the_stage(mut g: CellGalaxy, scenario: Vec<Mutation>) {
+        let mut clients: Vec<(String, ShadowClient)> = vec![(
+            "the client connected before step 0".to_string(),
+            ShadowClient::connect(&g.snapshot()),
+        )];
         for (step, mutation) in scenario.into_iter().enumerate() {
             let deltas = g.apply_mutation(&mutation);
+            for (_, shadow) in &mut clients {
+                for delta in &deltas {
+                    shadow.apply(delta);
+                }
+            }
             let snapshot = g.snapshot();
-            if snapshot.backfill.is_some() {
-                assert!(
-                    display_delta_full(&deltas).is_none(),
-                    "step {step}: no display delta may leak mid-replay"
-                );
-                assert_display_invariants(&g);
-                continue;
-            }
-            for delta in &deltas {
-                shadow.apply(delta);
-            }
-            let section = snapshot.display.expect("display section");
-            assert_eq!(
-                shadow.members.iter().copied().collect::<Vec<_>>(),
-                section.members,
-                "step {step}: delta-replayed membership diverged from the snapshot"
-            );
-            // What a client connecting right now would receive, by id.
+            let section = snapshot.display.as_ref().expect("display section");
+            // What a client connecting right now would receive, by id: one
+            // record per presented member, and nothing for anyone else.
             let fresh: std::collections::BTreeMap<u64, &Cell> = snapshot
                 .cells
                 .iter()
                 .chain(section.residents.iter())
                 .map(|cell| (cell.id, cell))
                 .collect();
-            for id in &section.members {
-                let held = shadow.resolve(*id).unwrap_or_else(|| {
-                    panic!("step {step}: staged member {id} resolves to no record on a client that followed every delta")
-                });
-                assert_eq!(
-                    Some(held),
-                    fresh.get(id).copied(),
-                    "step {step}: member {id}'s replayed record diverged from the one a fresh connect is handed"
+            assert_eq!(
+                snapshot.cells.len() + section.residents.len(),
+                fresh.len(),
+                "step {step}: a presented id rode both as a row and as a resident"
+            );
+            assert_eq!(
+                fresh.keys().copied().collect::<Vec<_>>(),
+                section.members,
+                "step {step}: the snapshot's records and its members name different stages"
+            );
+            let live: std::collections::BTreeSet<u64> =
+                g.display.member_ids_sorted().into_iter().collect();
+            if snapshot.backfill.is_some() {
+                assert!(
+                    g.display.holds_replay(),
+                    "step {step}: a replay is open but the plane is not holding the wire"
                 );
             }
+            if g.display.holds_replay() {
+                assert!(
+                    display_delta_full(&deltas).is_none(),
+                    "step {step}: no display delta may leak mid-replay"
+                );
+                for id in &section.members {
+                    assert!(
+                        live.contains(id),
+                        "step {step}: the snapshot presents {id}, which is off stage"
+                    );
+                    for (label, shadow) in &clients {
+                        assert!(
+                            shadow.members.contains(id),
+                            "step {step}: {label} does not hold presented member {id}"
+                        );
+                    }
+                }
+            } else {
+                assert_eq!(
+                    section.members,
+                    live.iter().copied().collect::<Vec<_>>(),
+                    "step {step}: outside a replay a snapshot presents the live stage"
+                );
+                for (label, shadow) in &clients {
+                    assert_eq!(
+                        shadow.members.iter().copied().collect::<Vec<_>>(),
+                        section.members,
+                        "step {step}: {label}: delta-replayed membership diverged from the snapshot"
+                    );
+                    for id in &section.members {
+                        let held = shadow.resolve(*id).unwrap_or_else(|| {
+                            panic!("step {step}: {label}: staged member {id} resolves to no record on a client that followed every delta")
+                        });
+                        assert_eq!(
+                            Some(held),
+                            fresh.get(id).copied(),
+                            "step {step}: {label}: member {id}'s replayed record diverged from the one a fresh connect is handed"
+                        );
+                    }
+                }
+            }
             assert_display_invariants(&g);
+            let label = format!(
+                "the client connected after step {step}{}",
+                if g.display.holds_replay() {
+                    " (inside the replay)"
+                } else {
+                    ""
+                }
+            );
+            clients.push((label, ShadowClient::connect(&snapshot)));
         }
     }
 
@@ -5283,6 +5353,618 @@ mod tests {
             run(composed_display_scenario),
             run(composed_display_scenario)
         );
+    }
+
+    // ── a snapshot taken at ANY revision, then every delta after it ──────
+
+    /// One client per point a snapshot can be taken at, each followed to the
+    /// end of a scenario on everything the stream hands it — canonical deltas
+    /// included, because a connected page receives them during a replay too.
+    struct ConnectPoint {
+        /// The scenario step the snapshot was taken after; `None` = before the
+        /// first mutation.
+        after_step: Option<usize>,
+        /// Whether a historical replay was open when the snapshot was taken.
+        in_replay: bool,
+        shadow: ShadowClient,
+    }
+
+    impl ConnectPoint {
+        fn label(&self) -> String {
+            match self.after_step {
+                None => "connect before step 0".to_string(),
+                Some(step) => format!(
+                    "connect after step {step}{}",
+                    if self.in_replay {
+                        " (inside the replay)"
+                    } else {
+                        ""
+                    }
+                ),
+            }
+        }
+    }
+
+    fn connect_everywhere(
+        mut g: CellGalaxy,
+        scenario: Vec<Mutation>,
+    ) -> (CellGalaxy, Vec<ConnectPoint>) {
+        let snapshot = g.snapshot();
+        let mut clients = vec![ConnectPoint {
+            after_step: None,
+            in_replay: snapshot.backfill.is_some(),
+            shadow: ShadowClient::connect(&snapshot),
+        }];
+        for (step, mutation) in scenario.into_iter().enumerate() {
+            let deltas = g.apply_mutation(&mutation);
+            for client in &mut clients {
+                for delta in &deltas {
+                    client.shadow.apply(delta);
+                }
+            }
+            let snapshot = g.snapshot();
+            clients.push(ConnectPoint {
+                after_step: Some(step),
+                in_replay: snapshot.backfill.is_some(),
+                shadow: ShadowClient::connect(&snapshot),
+            });
+        }
+        (g, clients)
+    }
+
+    /// How a client's stage differs from the SERVER's (its live member set,
+    /// not a snapshot of it): ids it is missing, ids it holds that the server
+    /// does not stage, and members whose record is not the one a fresh
+    /// connect is handed. `None` when the client is exactly on the stage.
+    fn stage_drift(client: &ShadowClient, g: &CellGalaxy) -> Option<String> {
+        let snapshot = g.snapshot();
+        assert!(
+            snapshot.backfill.is_none(),
+            "the scenario must end outside a replay"
+        );
+        let section = snapshot.display.as_ref().expect("display section");
+        let handed: std::collections::BTreeMap<u64, &Cell> = snapshot
+            .cells
+            .iter()
+            .chain(section.residents.iter())
+            .map(|cell| (cell.id, cell))
+            .collect();
+        let server: std::collections::BTreeSet<u64> =
+            g.display.member_ids_sorted().into_iter().collect();
+        let missing: Vec<u64> = server.difference(&client.members).copied().collect();
+        let stale: Vec<u64> = client.members.difference(&server).copied().collect();
+        let wrong_record: Vec<u64> = server
+            .intersection(&client.members)
+            .filter(|id| client.resolve(**id) != handed.get(id).copied())
+            .copied()
+            .collect();
+        if missing.is_empty() && stale.is_empty() && wrong_record.is_empty() {
+            return None;
+        }
+        Some(format!(
+            "holds {} ids against the server's {}: missing {missing:?}, stale {stale:?}, \
+             wrong record {wrong_record:?}",
+            client.members.len(),
+            server.len()
+        ))
+    }
+
+    /// Every connect point of `scenario` whose client does not end on the
+    /// server's stage, as `"<label>: <drift>"`.
+    fn drifted_connects(
+        g: CellGalaxy,
+        scenario: Vec<Mutation>,
+        pick: impl Fn(&ConnectPoint) -> bool,
+    ) -> Vec<String> {
+        let (g, clients) = connect_everywhere(g, scenario);
+        let picked: Vec<&ConnectPoint> = clients.iter().filter(|c| pick(c)).collect();
+        assert!(!picked.is_empty(), "the filter must pick a connect point");
+        picked
+            .into_iter()
+            .filter_map(|client| {
+                stage_drift(&client.shadow, &g).map(|drift| format!("{}: {drift}", client.label()))
+            })
+            .collect()
+    }
+
+    fn replay_progress(active: bool, done: u64, total: u64) -> Mutation {
+        Mutation::BackfillProgress {
+            done,
+            total,
+            active,
+            phase: ReplayPhase::Catchup,
+        }
+    }
+
+    /// A four-seat stage (prefix mode: a three-seat recency window plus one
+    /// activity seat) over a map that outgrows it — the 12,000-of-50,000
+    /// shape at a size a test can name every id of.
+    fn small_stage_galaxy() -> CellGalaxy {
+        CellGalaxy::with_display_limits(
+            DisplayBudget {
+                cells: 4,
+                nerve_edges: 8,
+            },
+            1,
+            0,
+        )
+    }
+
+    /// A gap replay over a stage clients already hold. Younger births push
+    /// the whole baseline out of the recency window, replay-time members come
+    /// and go (3, 4, 5, 6 are staged and gone again before the replay closes),
+    /// and two baseline ids (0 and 1) leave and come back inside the replay,
+    /// once every younger cell has died and been reaped.
+    ///
+    /// Ids: block 1 mints 0, 1, 2 (the baseline); block 2 mints 3, 4;
+    /// block 3 spends 3 and mints 5, 6; block 4 reaps 3, spends 4, 5, 6 and
+    /// mints 7; block 5 reaps them. Final stage {0, 1, 7}; the live block
+    /// after the replay mints 8.
+    fn baseline_churn_replay() -> Vec<Mutation> {
+        vec![
+            mined(1, "0xb1", 1_000),
+            landed(
+                "0xa",
+                1,
+                1_000,
+                vec![],
+                vec![out(1, "0x"), out(2, "0x"), out(3, "0x")],
+            ),
+            replay_progress(true, 0, 4),
+            mined(2, "0xb2", 2_000),
+            landed("0xb", 2, 2_000, vec![], vec![out(4, "0x"), out(5, "0x")]),
+            mined(3, "0xb3", 3_000),
+            landed(
+                "0xc",
+                3,
+                3_000,
+                vec![op("0xb", 0)],
+                vec![out(6, "0x"), out(7, "0x")],
+            ),
+            replay_progress(true, 2, 4),
+            mined(4, "0xb4", 8_000),
+            landed(
+                "0xd",
+                4,
+                8_000,
+                vec![op("0xb", 1), op("0xc", 0), op("0xc", 1)],
+                vec![out(8, "0x")],
+            ),
+            mined(5, "0xb5", 13_000),
+            replay_progress(false, 4, 4),
+            mined(6, "0xb6", 14_000),
+            landed("0xe", 6, 14_000, vec![], vec![out(9, "0x")]),
+        ]
+    }
+
+    /// The client connected before the replay opened holds the baseline the
+    /// terminal resettle diffs against.
+    #[test]
+    fn a_client_connected_before_a_replay_ends_on_the_servers_stage() {
+        let drifted = drifted_connects(small_stage_galaxy(), baseline_churn_replay(), |c| {
+            c.after_step.is_none_or(|step| step < 2)
+        });
+        assert!(drifted.is_empty(), "{}", drifted.join("\n"));
+    }
+
+    /// A page that takes its snapshot while a replay is open, then follows
+    /// every delta, must end exactly on the server's stage — same ids, each
+    /// with a record it was sent.
+    #[test]
+    fn a_client_that_snapshots_inside_a_replay_ends_on_the_servers_stage() {
+        let drifted = drifted_connects(small_stage_galaxy(), baseline_churn_replay(), |c| {
+            c.in_replay
+        });
+        assert!(drifted.is_empty(), "{}", drifted.join("\n"));
+    }
+
+    /// The same scenario held to the whole contract at every step, not only
+    /// at the end.
+    #[test]
+    fn every_connect_point_follows_a_replay_that_churns_the_baseline() {
+        assert_every_connect_follows_the_stage(small_stage_galaxy(), baseline_churn_replay());
+    }
+
+    /// What the hold is, in ids. A snapshot inside the replay presents the
+    /// baseline less everyone who has left it — even 0 and 1, which are back
+    /// on stage by the end of the replay — and the resettle sends every live
+    /// member it did not present, so those two ride it again with their
+    /// records. The pre-fix resettle sent `enter [7]`, which a client still
+    /// holding 0 and 1 from before the replay needed, and which left a
+    /// client that snapshotted mid-replay holding 3, 4, 5 and 6 for good.
+    #[test]
+    fn a_snapshot_inside_a_replay_presents_the_baseline_ids_still_held() {
+        let mut g = small_stage_galaxy();
+        let scenario = baseline_churn_replay();
+        let presented = |g: &CellGalaxy| g.snapshot().display.expect("section").members;
+        let rows = |g: &CellGalaxy| {
+            g.snapshot()
+                .cells
+                .iter()
+                .map(|cell| cell.id)
+                .collect::<Vec<_>>()
+        };
+        let mut terminal = Vec::new();
+        for (step, mutation) in scenario.into_iter().enumerate() {
+            let deltas = g.apply_mutation(&mutation);
+            match step {
+                2 => {
+                    assert_eq!(
+                        presented(&g),
+                        vec![0, 1, 2],
+                        "the replay opens on the stage"
+                    );
+                }
+                4 => {
+                    assert_eq!(g.display.member_ids_sorted(), vec![0, 3, 4]);
+                    assert_eq!(presented(&g), vec![0], "1 and 2 left the window");
+                    assert_eq!(rows(&g), vec![0], "rows follow the presented stage");
+                }
+                6 => {
+                    assert_eq!(g.display.member_ids_sorted(), vec![3, 5, 6]);
+                    assert_eq!(presented(&g), Vec::<u64>::new());
+                    assert_eq!(rows(&g), Vec::<u64>::new());
+                }
+                10 => {
+                    assert_eq!(g.display.member_ids_sorted(), vec![0, 1, 7]);
+                    assert_eq!(
+                        presented(&g),
+                        Vec::<u64>::new(),
+                        "0 and 1 came back, but a client that snapshotted at step 6 does not hold them"
+                    );
+                }
+                11 => terminal = deltas,
+                _ => {}
+            }
+        }
+        let (enter, exit, _) = display_delta(&terminal).expect("terminal resettle");
+        assert_eq!(enter, vec![0, 1, 7]);
+        assert_eq!(exit, &vec![2]);
+        assert_eq!(
+            presented(&g),
+            g.display.member_ids_sorted(),
+            "after the replay a snapshot presents the live stage again"
+        );
+    }
+
+    /// A composed stage of eight: a two-seat recency window beside a
+    /// six-seat curated field, one activity seat.
+    fn composed_stage_galaxy() -> CellGalaxy {
+        CellGalaxy::with_display_limits(
+            DisplayBudget {
+                cells: 8,
+                nerve_edges: 8,
+            },
+            1,
+            2,
+        )
+    }
+
+    /// Composed mode through a replay: a held resident's payload changes
+    /// (it re-rides the resettle), a resident is dropped by a new record and
+    /// another enters with it, a resident is spent, a top-up supplies two
+    /// more, a canonical birth claims a resident's outpoint (D5), and the
+    /// canonical field churns under the recency window — all silent until
+    /// the terminal.
+    fn composed_replay_scenario() -> Vec<Mutation> {
+        let mut refreshed = reservoir_record(2, (500_000, 500_001, 500_010));
+        refreshed.dao[0].capacity += 1;
+        vec![
+            mined(1, "0xb1", 1_000),
+            landed(
+                "0xa",
+                1,
+                1_000,
+                vec![],
+                vec![out(1, "0x"), out(2, "0x"), out(3, "0x"), out(4, "0x")],
+            ),
+            reservoir(1, (500_000, 500_001, 500_002)),
+            replay_progress(true, 0, 3),
+            mined(2, "0xb2", 2_000),
+            landed(
+                "0xb",
+                2,
+                2_000,
+                vec![op("0xa", 0)],
+                vec![out(5, "0x"), out(6, "0x")],
+            ),
+            Mutation::GalaxyReservoirReplaced { record: refreshed },
+            landed("0xspend", 2, 2_100, vec![op("0xr500001", 0)], vec![]),
+            top_up(2, (510_000, 510_001)),
+            mined(3, "0xb3", 7_000),
+            landed("0xr500010", 3, 7_000, vec![], vec![out(9, "0x")]),
+            replay_progress(false, 3, 3),
+            mined(4, "0xb4", 8_000),
+            landed("0xe", 4, 8_000, vec![op("0xb", 0)], vec![out(10, "0x")]),
+        ]
+    }
+
+    #[test]
+    fn every_connect_point_follows_a_composed_replay() {
+        assert_every_connect_follows_the_stage(composed_stage_galaxy(), composed_replay_scenario());
+    }
+
+    /// A rebuild arrives the way the CKB adapter sends it: inside its own
+    /// envelope, between the discovery report and the replay report. The
+    /// reset clears the projection's replay state, but the hold outlives it
+    /// — every connected client still holds the pre-rebuild stage, and the
+    /// resettle exits all of it.
+    #[test]
+    fn every_connect_point_follows_a_rebuild_inside_its_envelope() {
+        let rebuild = |active: bool, done: u64, total: u64| Mutation::BackfillProgress {
+            done,
+            total,
+            active,
+            phase: ReplayPhase::Rebuild,
+        };
+        assert_every_connect_follows_the_stage(
+            small_stage_galaxy(),
+            vec![
+                mined(1, "0xb1", 1_000),
+                landed(
+                    "0xa",
+                    1,
+                    1_000,
+                    vec![],
+                    vec![out(1, "0x"), out(2, "0x"), out(3, "0x")],
+                ),
+                rebuild(true, 0, 0),
+                Mutation::ChainRebuild { from_block: 50 },
+                rebuild(true, 0, 2),
+                mined(50, "0xb50", 50_000),
+                landed("0xr1", 50, 50_000, vec![], vec![out(4, "0x"), out(5, "0x")]),
+                mined(51, "0xb51", 51_000),
+                landed("0xr2", 51, 51_000, vec![op("0xr1", 0)], vec![out(6, "0x")]),
+                rebuild(false, 2, 2),
+                mined(52, "0xb52", 52_000),
+                landed("0xr3", 52, 52_000, vec![], vec![out(7, "0x")]),
+            ],
+        );
+    }
+
+    /// The same reset closed without the replay report in between. The
+    /// adapter never sends that, but the plane follows the envelope flag
+    /// itself rather than the projection's `backfill` field (which the
+    /// reset cleared), so it cannot be left holding the wire for good.
+    #[test]
+    fn a_rebuild_closed_without_a_reopen_still_releases_the_wire() {
+        let mut g = small_stage_galaxy();
+        for mutation in [
+            mined(1, "0xb1", 1_000),
+            landed("0xa", 1, 1_000, vec![], vec![out(1, "0x"), out(2, "0x")]),
+            Mutation::BackfillProgress {
+                done: 0,
+                total: 0,
+                active: true,
+                phase: ReplayPhase::Rebuild,
+            },
+            Mutation::ChainRebuild { from_block: 50 },
+        ] {
+            g.apply_mutation(&mutation);
+        }
+        assert!(g.display.holds_replay());
+        let closed = g.apply_mutation(&Mutation::BackfillProgress {
+            done: 0,
+            total: 0,
+            active: false,
+            phase: ReplayPhase::Rebuild,
+        });
+        let (enter, exit, _) = display_delta(&closed).expect("the close resettles");
+        assert!(enter.is_empty());
+        assert_eq!(exit, &vec![0, 1], "the pre-rebuild stage leaves");
+        assert!(!g.display.holds_replay());
+        let live = g.apply_mutation(&landed("0xb", 50, 50_000, vec![], vec![out(3, "0x")]));
+        assert!(
+            display_delta(&live).is_some(),
+            "live mutations reach the wire again"
+        );
+    }
+
+    /// A reorg found while a catch-up envelope is still open (a block was
+    /// not yet visible, so the poller kept it active): the rollback parks a
+    /// staged birth, the reorg envelope opens inside the catch-up one, the
+    /// replacement suffix revives the identity, and ONE close ends both.
+    #[test]
+    fn every_connect_point_follows_a_reorg_inside_an_open_replay() {
+        assert_every_connect_follows_the_stage(
+            small_stage_galaxy(),
+            vec![
+                mined(1, "0xb1", 1_000),
+                landed(
+                    "0xa",
+                    1,
+                    1_000,
+                    vec![],
+                    vec![out(1, "0x"), out(2, "0x"), out(3, "0x")],
+                ),
+                replay_progress(true, 0, 3),
+                mined(2, "0xb2", 2_000),
+                landed("0xb", 2, 2_000, vec![], vec![out(4, "0x"), out(5, "0x")]),
+                Mutation::ChainReorganized { from_block: 2 },
+                Mutation::BackfillProgress {
+                    done: 0,
+                    total: 2,
+                    active: true,
+                    phase: ReplayPhase::Reorg,
+                },
+                mined(2, "0xb2r", 2_500),
+                landed("0xb", 2, 2_500, vec![], vec![out(4, "0x"), out(5, "0x")]),
+                mined(3, "0xb3", 3_000),
+                landed("0xc", 3, 3_000, vec![op("0xb", 1)], vec![out(6, "0x")]),
+                Mutation::BackfillProgress {
+                    done: 2,
+                    total: 2,
+                    active: false,
+                    phase: ReplayPhase::Reorg,
+                },
+                mined(4, "0xb4", 9_000),
+                landed("0xd", 4, 9_000, vec![], vec![out(7, "0x")]),
+            ],
+        );
+    }
+
+    /// A composed stage degraded by a reorg at its anchor while a replay is
+    /// open: the composition's residents and the parked canonical members
+    /// all leave inside the silence, and provenance flips back to canonical
+    /// — on the resettle, not before.
+    #[test]
+    fn every_connect_point_follows_a_degrade_inside_a_replay() {
+        assert_every_connect_follows_the_stage(
+            composed_stage_galaxy(),
+            vec![
+                mined(1, "0xb1", 1_000),
+                landed(
+                    "0xa",
+                    1,
+                    1_000,
+                    vec![],
+                    vec![out(1, "0x"), out(2, "0x"), out(3, "0x")],
+                ),
+                reservoir(1, (500_000, 500_001, 500_002)),
+                replay_progress(true, 0, 2),
+                Mutation::ChainReorganized { from_block: 1 },
+                mined(1, "0xb1r", 1_500),
+                landed(
+                    "0xa",
+                    1,
+                    1_500,
+                    vec![],
+                    vec![out(1, "0x"), out(2, "0x"), out(3, "0x")],
+                ),
+                mined(2, "0xb2", 2_000),
+                landed("0xb", 2, 2_000, vec![], vec![out(4, "0x")]),
+                replay_progress(false, 2, 2),
+                mined(3, "0xb3", 3_000),
+            ],
+        );
+    }
+
+    /// A replay that closes incomplete (a hard error, `done < total`)
+    /// resettles like a complete one; the retry reopens a new envelope whose
+    /// hold starts from the stage that resettle left.
+    #[test]
+    fn every_connect_point_follows_an_incomplete_close_and_its_retry() {
+        assert_every_connect_follows_the_stage(
+            small_stage_galaxy(),
+            vec![
+                mined(1, "0xb1", 1_000),
+                landed(
+                    "0xa",
+                    1,
+                    1_000,
+                    vec![],
+                    vec![out(1, "0x"), out(2, "0x"), out(3, "0x")],
+                ),
+                replay_progress(true, 0, 4),
+                mined(2, "0xb2", 2_000),
+                landed("0xb", 2, 2_000, vec![], vec![out(4, "0x"), out(5, "0x")]),
+                replay_progress(false, 1, 4),
+                replay_progress(true, 0, 3),
+                mined(3, "0xb3", 3_000),
+                landed(
+                    "0xc",
+                    3,
+                    3_000,
+                    vec![op("0xb", 0)],
+                    vec![out(6, "0x"), out(7, "0x")],
+                ),
+                mined(4, "0xb4", 8_000),
+                replay_progress(false, 3, 3),
+                mined(5, "0xb5", 9_000),
+                landed("0xd", 5, 9_000, vec![], vec![out(8, "0x")]),
+            ],
+        );
+    }
+
+    /// Provenance is part of what a snapshot presents: inside the replay it
+    /// describes the held stage — the canonical prefix the replay opened on
+    /// — even after a composition arrived; the resettle carries the change,
+    /// and both wire forms say the same thing throughout.
+    #[test]
+    fn a_composition_arriving_inside_a_replay_is_presented_at_the_resettle() {
+        let mut g = composed_stage_galaxy();
+        g.apply_mutation(&mined(1, "0xb1", 1_000));
+        g.apply_mutation(&landed(
+            "0xa",
+            1,
+            1_000,
+            vec![],
+            vec![out(1, "0x"), out(2, "0x"), out(3, "0x")],
+        ));
+        let before = g.snapshot().display.expect("section");
+        assert_eq!(before.provenance.mode, DisplayMode::Canonical);
+
+        g.apply_mutation(&replay_progress(true, 0, 1));
+        let deltas = g.apply_mutation(&reservoir(1, (500_000, 500_001, 500_002)));
+        assert_eq!(display_delta_count(&deltas), 0, "silent during the replay");
+        assert_eq!(
+            g.display.mode(),
+            DisplayMode::Composed,
+            "the stage itself recomposed"
+        );
+        let held = g.snapshot().display.expect("section");
+        assert_eq!(
+            held.provenance, before.provenance,
+            "a mid-replay snapshot presents the provenance of the stage it presents"
+        );
+        assert!(
+            held.residents.is_empty(),
+            "no resident was on the stage the replay opened on"
+        );
+        assert_both_wire_forms_present_one_stage(&g);
+
+        let terminal = g.apply_mutation(&replay_progress(false, 1, 1));
+        let (_, enter_cells, _, provenance) =
+            display_delta_full(&terminal).expect("terminal resettle");
+        assert_eq!(
+            provenance.expect("the resettle announces the mode").mode,
+            DisplayMode::Composed
+        );
+        assert!(enter_cells.iter().any(|cell| cell.id == 500_000));
+        let after = g.snapshot().display.expect("section");
+        assert_eq!(after.provenance.mode, DisplayMode::Composed);
+        assert_both_wire_forms_present_one_stage(&g);
+    }
+
+    /// The columnar snapshot is the JSON one's stage, byte for byte: the
+    /// same rows, members, residents and provenance, inside a replay or not.
+    fn assert_both_wire_forms_present_one_stage(g: &CellGalaxy) {
+        let snapshot = g.snapshot();
+        let section = snapshot.display.as_ref().expect("display section");
+        let view = crate::projection::display_plane::ColumnarDisplayView {
+            budget: section.budget,
+            provenance: &section.provenance,
+            members: section.members.clone(),
+            residents: section.residents.iter().collect(),
+        };
+        assert_eq!(
+            g.snapshot_bin().expect("columnar snapshot"),
+            crate::projection::cells_columnar::encode_cells_columnar(
+                &snapshot.cells,
+                crate::projection::cells_columnar::CellsColumnarHeader {
+                    last_pulse_at_ms: snapshot.last_pulse_at_ms,
+                    total_births: snapshot.total_births,
+                    total_deaths: snapshot.total_deaths,
+                },
+                Some(&view),
+                crate::projection::cells_columnar::CellsColumnarTail {
+                    recent_links: &snapshot.recent_links,
+                    backfill: snapshot.backfill,
+                    stats: snapshot.stats.clone(),
+                },
+            ),
+            "the binary snapshot presents a different stage from the JSON one"
+        );
+    }
+
+    /// Every step of the composed replay, in both wire forms.
+    #[test]
+    fn both_wire_forms_present_one_stage_through_a_replay() {
+        let mut g = composed_stage_galaxy();
+        for mutation in composed_replay_scenario() {
+            g.apply_mutation(&mutation);
+            assert_both_wire_forms_present_one_stage(&g);
+        }
     }
 
     /// Pin 10 — the reservoir mutation arm end-to-end: refresh
@@ -5691,9 +6373,11 @@ mod tests {
             snap.cells.len(),
             g.cells.len()
         );
+        let staged: std::collections::HashSet<u64> =
+            g.display.member_ids_sorted().into_iter().collect();
         for cell in &snap.cells {
             assert!(
-                g.display.is_staged(cell.id),
+                staged.contains(&cell.id),
                 "cell {} shipped without being on stage",
                 cell.id
             );
@@ -6318,5 +7002,83 @@ mod tests {
         };
         let json = serde_json::to_string_pretty(&fixture).expect("serialize fixture") + "\n";
         assert_matches_text_fixture("display_staged_records.json", &json);
+    }
+
+    /// One place a client can take its snapshot: the moment `revision`
+    /// committed.
+    #[derive(Serialize)]
+    struct ReplayConnect {
+        revision: u64,
+        snapshot: CellGalaxySnapshot,
+    }
+
+    #[derive(Serialize)]
+    struct ReplayConnectsFixture {
+        /// A snapshot at every revision of the scenario — before its replay,
+        /// inside it, at its close and after it.
+        connects: Vec<ReplayConnect>,
+        /// Every delta of the scenario, as the stream ships them.
+        deltas: Vec<FixtureDelta>,
+        /// What a client connecting after the last delta is handed. A client
+        /// that connected at ANY of `connects` and followed the deltas after
+        /// it must hold exactly this.
+        final_revision: u64,
+        final_snapshot: CellGalaxySnapshot,
+    }
+
+    /// The server side of the replay contract, for the real reducer:
+    /// `packages/cache/__tests__/replayConnects.test.ts` boots a cache from
+    /// each of these snapshots, applies every delta after it, and must end on
+    /// the final stage. The composed scenario puts every kind of entry the
+    /// resettle can carry on the wire: a canonical member a mid-replay
+    /// client already holds (3 left the stage and came back), a resident
+    /// whose payload changed while it held its seat, exits of ids some
+    /// clients never held, and members nobody was shown during the replay.
+    ///
+    /// Regenerate with
+    /// `CKNERV_REGEN_FIXTURES=1 cargo test -p cknerv-core replay_connects`.
+    #[test]
+    fn replay_connects_fixture_is_the_composed_replay() {
+        use crate::projection::cells_columnar::assert_matches_text_fixture;
+
+        let mut g = composed_stage_galaxy();
+        let mut connects = vec![ReplayConnect {
+            revision: 0,
+            snapshot: g.snapshot(),
+        }];
+        let mut deltas: Vec<FixtureDelta> = Vec::new();
+        let mut revision = 0;
+        for mutation in composed_replay_scenario() {
+            revision += 1;
+            for delta in g.apply_mutation(&mutation) {
+                deltas.push(FixtureDelta { revision, delta });
+            }
+            // One connect per distinct presented stage (and per side of the
+            // envelope) keeps the fixture readable; the Rust suite above
+            // connects at every revision.
+            let snapshot = g.snapshot();
+            let last = &connects.last().expect("seeded above").snapshot;
+            if snapshot.display != last.display
+                || snapshot.backfill.is_some() != last.backfill.is_some()
+            {
+                connects.push(ReplayConnect { revision, snapshot });
+            }
+        }
+        assert!(
+            connects
+                .iter()
+                .filter(|c| c.snapshot.backfill.is_some())
+                .count()
+                > 3,
+            "the fixture must carry snapshots taken inside the replay"
+        );
+        let fixture = ReplayConnectsFixture {
+            connects,
+            deltas,
+            final_revision: revision,
+            final_snapshot: g.snapshot(),
+        };
+        let json = serde_json::to_string_pretty(&fixture).expect("serialize fixture") + "\n";
+        assert_matches_text_fixture("display_replay_connects.json", &json);
     }
 }

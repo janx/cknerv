@@ -82,6 +82,19 @@ is refreshed at most once per block through its own `script_census` delta;
 a server without the segment still works, and the browser falls back to
 counting whatever rows arrived.
 
+While a replay is active (`snapshot.backfill` present) the display stream is
+silent, and a cells snapshot — JSON or columnar — presents the stage that
+silence promised instead of the live one: `display.members`, the rows,
+`display.residents` and `display.provenance` all describe the members that
+were on stage when the replay opened and have stayed on it since. The single
+`display` delta at the replay's `active: false` then enters every live member
+the snapshot did not present, with its record, and exits every pre-replay
+member that is gone. A client therefore reaches the server's stage from a
+snapshot taken at any revision provided it applies a `display` enter for a
+member it already holds as an upsert of that member's record and ignores an
+exit for an id it does not hold, which is what `@cknerv/cache` does. On a
+fresh workdir the presented stage stays empty until the boot replay ends.
+
 The optional `semantics` projection and lazy enrichment routes are documented
 in [ckbadger.md](ckbadger.md), including their independent revision,
 canonical-anchor checks, refresh intervals, UI behavior, and failure isolation.

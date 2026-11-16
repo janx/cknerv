@@ -408,10 +408,22 @@ replay is active:
 - births, deaths, and links still flow through the single canonical reducer;
 - broad block pulses are suppressed to avoid a historical flash storm;
 - per-mutation display activity and display deltas are coalesced;
+- a cells snapshot presents the stage the silent display stream promised, not
+  the replay-time stage: the members that were on stage when the replay
+  opened and have stayed on it at every mutation since, with the provenance
+  of that moment (the replay's *hold*). A page that opens mid-replay on a fresh
+  workdir therefore sees an empty stage until the replay ends;
 - the server clears the affected replay rings so a new client cannot replay a
   half-old, half-new prefix;
 - the terminal `active=false` barrier settles cap enforcement, GC, link
-  pruning, and display membership once.
+  pruning, and display membership once. Its one `display` delta enters every
+  live member outside the hold (records attached) and exits every pre-replay
+  member no longer staged, so a client that connected before the replay and
+  one that snapshotted at any point inside it end on the same stage. A
+  member that left and came back inside the replay is sent again.
+
+Nested envelopes, and a rebuild reset inside its own envelope, share the
+first envelope's hold: the display plane follows the `active` flag itself.
 
 ### 6.4 Display Plane
 

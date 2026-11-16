@@ -1,0 +1,4769 @@
+{
+  "connects": [
+    {
+      "revision": 0,
+      "snapshot": {
+        "cells": [],
+        "last_pulse_at_ms": 0,
+        "recent_links": [],
+        "total_births": 0,
+        "total_deaths": 0,
+        "stats": {
+          "in_view": 0,
+          "data_bearing": 0,
+          "capacity_shannons": 0,
+          "by_kind": {
+            "wallet": 0,
+            "dex": 0,
+            "cf": 0,
+            "ckbloom": 0,
+            "generic": 0
+          },
+          "by_lock": {
+            "sighash": 0,
+            "multisig": 0,
+            "acp": 0,
+            "omnilock": 0,
+            "other": 0
+          },
+          "by_asset": {
+            "native": 0,
+            "sudt": 0,
+            "xudt": 0,
+            "dao": 0,
+            "spore": 0,
+            "other": 0,
+            "object": 0,
+            "identity": 0
+          },
+          "scripts": {
+            "locks": [],
+            "locks_tail_cells": 0,
+            "locks_tail_scripts": 0,
+            "types": [],
+            "types_tail_cells": 0,
+            "types_tail_scripts": 0,
+            "types_absent": 0,
+            "unidentified": 0
+          }
+        },
+        "display": {
+          "budget": {
+            "cells": 8,
+            "nerve_edges": 8
+          },
+          "members": [],
+          "residents": [],
+          "provenance": {
+            "mode": "canonical",
+            "source": null,
+            "as_of": null,
+            "updated_at_ms": 0
+          }
+        }
+      }
+    },
+    {
+      "revision": 2,
+      "snapshot": {
+        "cells": [
+          {
+            "id": 0,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              19.188806533813477,
+              8.229480743408203,
+              33.032718658447266
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 0
+            },
+            "capacity": 1,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+            "lock_shape_seed": [
+              1,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 1,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              3.297882318496704,
+              8.10061264038086,
+              20.489866256713867
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 1
+            },
+            "capacity": 2,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+            "lock_shape_seed": [
+              2,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 2,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              3.7966766357421875,
+              1.7670406103134155,
+              19.361539840698242
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 2
+            },
+            "capacity": 3,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+            "lock_shape_seed": [
+              3,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 3,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              -1.7693411111831665,
+              0.7402845621109009,
+              -34.50374221801758
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 3
+            },
+            "capacity": 4,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000006",
+            "lock_shape_seed": [
+              4,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          }
+        ],
+        "last_pulse_at_ms": 1000,
+        "recent_links": [
+          {
+            "tx_hash": "0xa",
+            "block": 1,
+            "from_ids": [],
+            "to_ids": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "endpoint_anchors": [
+              {
+                "id": 0,
+                "pos_seed": [
+                  19.188806533813477,
+                  8.229480743408203,
+                  33.032718658447266
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+                "resolved": true
+              },
+              {
+                "id": 1,
+                "pos_seed": [
+                  3.297882318496704,
+                  8.10061264038086,
+                  20.489866256713867
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                "resolved": true
+              },
+              {
+                "id": 2,
+                "pos_seed": [
+                  3.7966766357421875,
+                  1.7670406103134155,
+                  19.361539840698242
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+                "resolved": true
+              },
+              {
+                "id": 3,
+                "pos_seed": [
+                  -1.7693411111831665,
+                  0.7402845621109009,
+                  -34.50374221801758
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000006",
+                "resolved": true
+              }
+            ],
+            "parents": [],
+            "tag": null,
+            "at_ms": 1000
+          }
+        ],
+        "total_births": 4,
+        "total_deaths": 0,
+        "stats": {
+          "in_view": 4,
+          "data_bearing": 0,
+          "capacity_shannons": 10,
+          "by_kind": {
+            "wallet": 0,
+            "dex": 0,
+            "cf": 0,
+            "ckbloom": 0,
+            "generic": 4
+          },
+          "by_lock": {
+            "sighash": 0,
+            "multisig": 0,
+            "acp": 0,
+            "omnilock": 0,
+            "other": 4
+          },
+          "by_asset": {
+            "native": 0,
+            "sudt": 0,
+            "xudt": 0,
+            "dao": 0,
+            "spore": 0,
+            "other": 4,
+            "object": 0,
+            "identity": 0
+          },
+          "scripts": {
+            "locks": [],
+            "locks_tail_cells": 0,
+            "locks_tail_scripts": 0,
+            "types": [],
+            "types_tail_cells": 0,
+            "types_tail_scripts": 0,
+            "types_absent": 4,
+            "unidentified": 4
+          }
+        },
+        "display": {
+          "budget": {
+            "cells": 8,
+            "nerve_edges": 8
+          },
+          "members": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "residents": [],
+          "provenance": {
+            "mode": "canonical",
+            "source": null,
+            "as_of": null,
+            "updated_at_ms": 1000
+          }
+        }
+      }
+    },
+    {
+      "revision": 3,
+      "snapshot": {
+        "cells": [
+          {
+            "id": 0,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              19.188806533813477,
+              8.229480743408203,
+              33.032718658447266
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 0
+            },
+            "capacity": 1,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+            "lock_shape_seed": [
+              1,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 1,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              3.297882318496704,
+              8.10061264038086,
+              20.489866256713867
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 1
+            },
+            "capacity": 2,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+            "lock_shape_seed": [
+              2,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 2,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              3.7966766357421875,
+              1.7670406103134155,
+              19.361539840698242
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 2
+            },
+            "capacity": 3,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+            "lock_shape_seed": [
+              3,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 3,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              -1.7693411111831665,
+              0.7402845621109009,
+              -34.50374221801758
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 3
+            },
+            "capacity": 4,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000006",
+            "lock_shape_seed": [
+              4,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          }
+        ],
+        "last_pulse_at_ms": 1000,
+        "recent_links": [
+          {
+            "tx_hash": "0xa",
+            "block": 1,
+            "from_ids": [],
+            "to_ids": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "endpoint_anchors": [
+              {
+                "id": 0,
+                "pos_seed": [
+                  19.188806533813477,
+                  8.229480743408203,
+                  33.032718658447266
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+                "resolved": true
+              },
+              {
+                "id": 1,
+                "pos_seed": [
+                  3.297882318496704,
+                  8.10061264038086,
+                  20.489866256713867
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                "resolved": true
+              },
+              {
+                "id": 2,
+                "pos_seed": [
+                  3.7966766357421875,
+                  1.7670406103134155,
+                  19.361539840698242
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+                "resolved": true
+              },
+              {
+                "id": 3,
+                "pos_seed": [
+                  -1.7693411111831665,
+                  0.7402845621109009,
+                  -34.50374221801758
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000006",
+                "resolved": true
+              }
+            ],
+            "parents": [],
+            "tag": null,
+            "at_ms": 1000
+          }
+        ],
+        "total_births": 4,
+        "total_deaths": 0,
+        "stats": {
+          "in_view": 4,
+          "data_bearing": 0,
+          "capacity_shannons": 10,
+          "by_kind": {
+            "wallet": 0,
+            "dex": 0,
+            "cf": 0,
+            "ckbloom": 0,
+            "generic": 4
+          },
+          "by_lock": {
+            "sighash": 0,
+            "multisig": 0,
+            "acp": 0,
+            "omnilock": 0,
+            "other": 4
+          },
+          "by_asset": {
+            "native": 0,
+            "sudt": 0,
+            "xudt": 0,
+            "dao": 0,
+            "spore": 0,
+            "other": 4,
+            "object": 0,
+            "identity": 0
+          },
+          "scripts": {
+            "locks": [],
+            "locks_tail_cells": 0,
+            "locks_tail_scripts": 0,
+            "types": [],
+            "types_tail_cells": 0,
+            "types_tail_scripts": 0,
+            "types_absent": 4,
+            "unidentified": 4
+          }
+        },
+        "display": {
+          "budget": {
+            "cells": 8,
+            "nerve_edges": 8
+          },
+          "members": [
+            0,
+            1,
+            2,
+            3,
+            500000,
+            500001,
+            500002
+          ],
+          "residents": [
+            {
+              "id": 500000,
+              "born_at_ms": 0,
+              "death_at_ms": null,
+              "birth_block": 0,
+              "tag": null,
+              "pos_seed": [
+                -26.474586486816406,
+                -6.361757278442383,
+                37.740909576416016
+              ],
+              "out_point": {
+                "tx_hash": "0xr500000",
+                "index": 0
+              },
+              "capacity": 6100000000,
+              "data_hex": "0x",
+              "data_bytes": 0,
+              "content_hash": "0x000000000000000000000000000000000000000000000000000000000007a120",
+              "lock_shape_seed": [
+                500000,
+                1
+              ],
+              "type_shape_seed": null,
+              "data_shape_seed": [
+                500000,
+                2
+              ],
+              "lock_kind": "other",
+              "asset_kind": "dao"
+            },
+            {
+              "id": 500001,
+              "born_at_ms": 0,
+              "death_at_ms": null,
+              "birth_block": 0,
+              "tag": null,
+              "pos_seed": [
+                -26.427518844604492,
+                0.08854274451732635,
+                19.55074119567871
+              ],
+              "out_point": {
+                "tx_hash": "0xr500001",
+                "index": 0
+              },
+              "capacity": 6100000000,
+              "data_hex": "0x",
+              "data_bytes": 0,
+              "content_hash": "0x000000000000000000000000000000000000000000000000000000000007a121",
+              "lock_shape_seed": [
+                500001,
+                1
+              ],
+              "type_shape_seed": null,
+              "data_shape_seed": [
+                500001,
+                2
+              ],
+              "lock_kind": "other",
+              "asset_kind": "xudt"
+            },
+            {
+              "id": 500002,
+              "born_at_ms": 0,
+              "death_at_ms": null,
+              "birth_block": 0,
+              "tag": null,
+              "pos_seed": [
+                13.054186820983887,
+                1.5629936456680298,
+                32.81019973754883
+              ],
+              "out_point": {
+                "tx_hash": "0xr500002",
+                "index": 0
+              },
+              "capacity": 6100000000,
+              "data_hex": "0x",
+              "data_bytes": 0,
+              "content_hash": "0x000000000000000000000000000000000000000000000000000000000007a122",
+              "lock_shape_seed": [
+                500002,
+                1
+              ],
+              "type_shape_seed": null,
+              "data_shape_seed": [
+                500002,
+                2
+              ],
+              "lock_kind": "other",
+              "asset_kind": "native"
+            }
+          ],
+          "provenance": {
+            "mode": "composed",
+            "source": "ckbadger",
+            "as_of": {
+              "block": 1,
+              "hash": "0xanchor1"
+            },
+            "updated_at_ms": 1000
+          }
+        }
+      }
+    },
+    {
+      "revision": 4,
+      "snapshot": {
+        "cells": [
+          {
+            "id": 0,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              19.188806533813477,
+              8.229480743408203,
+              33.032718658447266
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 0
+            },
+            "capacity": 1,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+            "lock_shape_seed": [
+              1,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 1,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              3.297882318496704,
+              8.10061264038086,
+              20.489866256713867
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 1
+            },
+            "capacity": 2,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+            "lock_shape_seed": [
+              2,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 2,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              3.7966766357421875,
+              1.7670406103134155,
+              19.361539840698242
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 2
+            },
+            "capacity": 3,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+            "lock_shape_seed": [
+              3,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 3,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              -1.7693411111831665,
+              0.7402845621109009,
+              -34.50374221801758
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 3
+            },
+            "capacity": 4,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000006",
+            "lock_shape_seed": [
+              4,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          }
+        ],
+        "last_pulse_at_ms": 1000,
+        "recent_links": [
+          {
+            "tx_hash": "0xa",
+            "block": 1,
+            "from_ids": [],
+            "to_ids": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "endpoint_anchors": [
+              {
+                "id": 0,
+                "pos_seed": [
+                  19.188806533813477,
+                  8.229480743408203,
+                  33.032718658447266
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+                "resolved": true
+              },
+              {
+                "id": 1,
+                "pos_seed": [
+                  3.297882318496704,
+                  8.10061264038086,
+                  20.489866256713867
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                "resolved": true
+              },
+              {
+                "id": 2,
+                "pos_seed": [
+                  3.7966766357421875,
+                  1.7670406103134155,
+                  19.361539840698242
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+                "resolved": true
+              },
+              {
+                "id": 3,
+                "pos_seed": [
+                  -1.7693411111831665,
+                  0.7402845621109009,
+                  -34.50374221801758
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000006",
+                "resolved": true
+              }
+            ],
+            "parents": [],
+            "tag": null,
+            "at_ms": 1000
+          }
+        ],
+        "total_births": 4,
+        "total_deaths": 0,
+        "stats": {
+          "in_view": 4,
+          "data_bearing": 0,
+          "capacity_shannons": 10,
+          "by_kind": {
+            "wallet": 0,
+            "dex": 0,
+            "cf": 0,
+            "ckbloom": 0,
+            "generic": 4
+          },
+          "by_lock": {
+            "sighash": 0,
+            "multisig": 0,
+            "acp": 0,
+            "omnilock": 0,
+            "other": 4
+          },
+          "by_asset": {
+            "native": 0,
+            "sudt": 0,
+            "xudt": 0,
+            "dao": 0,
+            "spore": 0,
+            "other": 4,
+            "object": 0,
+            "identity": 0
+          },
+          "scripts": {
+            "locks": [],
+            "locks_tail_cells": 0,
+            "locks_tail_scripts": 0,
+            "types": [],
+            "types_tail_cells": 0,
+            "types_tail_scripts": 0,
+            "types_absent": 4,
+            "unidentified": 4
+          }
+        },
+        "backfill": {
+          "done": 0,
+          "total": 3,
+          "phase": "catchup"
+        },
+        "display": {
+          "budget": {
+            "cells": 8,
+            "nerve_edges": 8
+          },
+          "members": [
+            0,
+            1,
+            2,
+            3,
+            500000,
+            500001,
+            500002
+          ],
+          "residents": [
+            {
+              "id": 500000,
+              "born_at_ms": 0,
+              "death_at_ms": null,
+              "birth_block": 0,
+              "tag": null,
+              "pos_seed": [
+                -26.474586486816406,
+                -6.361757278442383,
+                37.740909576416016
+              ],
+              "out_point": {
+                "tx_hash": "0xr500000",
+                "index": 0
+              },
+              "capacity": 6100000000,
+              "data_hex": "0x",
+              "data_bytes": 0,
+              "content_hash": "0x000000000000000000000000000000000000000000000000000000000007a120",
+              "lock_shape_seed": [
+                500000,
+                1
+              ],
+              "type_shape_seed": null,
+              "data_shape_seed": [
+                500000,
+                2
+              ],
+              "lock_kind": "other",
+              "asset_kind": "dao"
+            },
+            {
+              "id": 500001,
+              "born_at_ms": 0,
+              "death_at_ms": null,
+              "birth_block": 0,
+              "tag": null,
+              "pos_seed": [
+                -26.427518844604492,
+                0.08854274451732635,
+                19.55074119567871
+              ],
+              "out_point": {
+                "tx_hash": "0xr500001",
+                "index": 0
+              },
+              "capacity": 6100000000,
+              "data_hex": "0x",
+              "data_bytes": 0,
+              "content_hash": "0x000000000000000000000000000000000000000000000000000000000007a121",
+              "lock_shape_seed": [
+                500001,
+                1
+              ],
+              "type_shape_seed": null,
+              "data_shape_seed": [
+                500001,
+                2
+              ],
+              "lock_kind": "other",
+              "asset_kind": "xudt"
+            },
+            {
+              "id": 500002,
+              "born_at_ms": 0,
+              "death_at_ms": null,
+              "birth_block": 0,
+              "tag": null,
+              "pos_seed": [
+                13.054186820983887,
+                1.5629936456680298,
+                32.81019973754883
+              ],
+              "out_point": {
+                "tx_hash": "0xr500002",
+                "index": 0
+              },
+              "capacity": 6100000000,
+              "data_hex": "0x",
+              "data_bytes": 0,
+              "content_hash": "0x000000000000000000000000000000000000000000000000000000000007a122",
+              "lock_shape_seed": [
+                500002,
+                1
+              ],
+              "type_shape_seed": null,
+              "data_shape_seed": [
+                500002,
+                2
+              ],
+              "lock_kind": "other",
+              "asset_kind": "native"
+            }
+          ],
+          "provenance": {
+            "mode": "composed",
+            "source": "ckbadger",
+            "as_of": {
+              "block": 1,
+              "hash": "0xanchor1"
+            },
+            "updated_at_ms": 1000
+          }
+        }
+      }
+    },
+    {
+      "revision": 6,
+      "snapshot": {
+        "cells": [
+          {
+            "id": 0,
+            "born_at_ms": 1000,
+            "death_at_ms": 2000,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              19.188806533813477,
+              8.229480743408203,
+              33.032718658447266
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 0
+            },
+            "capacity": 1,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+            "lock_shape_seed": [
+              1,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 1,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              3.297882318496704,
+              8.10061264038086,
+              20.489866256713867
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 1
+            },
+            "capacity": 2,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+            "lock_shape_seed": [
+              2,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 2,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              3.7966766357421875,
+              1.7670406103134155,
+              19.361539840698242
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 2
+            },
+            "capacity": 3,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+            "lock_shape_seed": [
+              3,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          }
+        ],
+        "last_pulse_at_ms": 1000,
+        "recent_links": [
+          {
+            "tx_hash": "0xa",
+            "block": 1,
+            "from_ids": [],
+            "to_ids": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "endpoint_anchors": [
+              {
+                "id": 0,
+                "pos_seed": [
+                  19.188806533813477,
+                  8.229480743408203,
+                  33.032718658447266
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+                "resolved": true
+              },
+              {
+                "id": 1,
+                "pos_seed": [
+                  3.297882318496704,
+                  8.10061264038086,
+                  20.489866256713867
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                "resolved": true
+              },
+              {
+                "id": 2,
+                "pos_seed": [
+                  3.7966766357421875,
+                  1.7670406103134155,
+                  19.361539840698242
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+                "resolved": true
+              },
+              {
+                "id": 3,
+                "pos_seed": [
+                  -1.7693411111831665,
+                  0.7402845621109009,
+                  -34.50374221801758
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000006",
+                "resolved": true
+              }
+            ],
+            "parents": [],
+            "tag": null,
+            "at_ms": 1000
+          },
+          {
+            "tx_hash": "0xb",
+            "block": 2,
+            "from_ids": [
+              0
+            ],
+            "to_ids": [
+              4,
+              5
+            ],
+            "endpoint_anchors": [
+              {
+                "id": 0,
+                "pos_seed": [
+                  19.188806533813477,
+                  8.229480743408203,
+                  33.032718658447266
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+                "resolved": true
+              },
+              {
+                "id": 4,
+                "pos_seed": [
+                  -25.18841552734375,
+                  1.2053253650665283,
+                  4.016536235809326
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000007",
+                "resolved": true
+              },
+              {
+                "id": 5,
+                "pos_seed": [
+                  10.266837120056152,
+                  4.467949867248535,
+                  35.198211669921875
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000004",
+                "resolved": true
+              }
+            ],
+            "parents": [
+              "0xa"
+            ],
+            "tag": null,
+            "at_ms": 2000
+          }
+        ],
+        "total_births": 6,
+        "total_deaths": 1,
+        "stats": {
+          "in_view": 5,
+          "data_bearing": 0,
+          "capacity_shannons": 20,
+          "by_kind": {
+            "wallet": 0,
+            "dex": 0,
+            "cf": 0,
+            "ckbloom": 0,
+            "generic": 5
+          },
+          "by_lock": {
+            "sighash": 0,
+            "multisig": 0,
+            "acp": 0,
+            "omnilock": 0,
+            "other": 5
+          },
+          "by_asset": {
+            "native": 0,
+            "sudt": 0,
+            "xudt": 0,
+            "dao": 0,
+            "spore": 0,
+            "other": 5,
+            "object": 0,
+            "identity": 0
+          },
+          "scripts": {
+            "locks": [],
+            "locks_tail_cells": 0,
+            "locks_tail_scripts": 0,
+            "types": [],
+            "types_tail_cells": 0,
+            "types_tail_scripts": 0,
+            "types_absent": 5,
+            "unidentified": 5
+          }
+        },
+        "backfill": {
+          "done": 0,
+          "total": 3,
+          "phase": "catchup"
+        },
+        "display": {
+          "budget": {
+            "cells": 8,
+            "nerve_edges": 8
+          },
+          "members": [
+            0,
+            1,
+            2,
+            500000,
+            500001,
+            500002
+          ],
+          "residents": [
+            {
+              "id": 500000,
+              "born_at_ms": 0,
+              "death_at_ms": null,
+              "birth_block": 0,
+              "tag": null,
+              "pos_seed": [
+                -26.474586486816406,
+                -6.361757278442383,
+                37.740909576416016
+              ],
+              "out_point": {
+                "tx_hash": "0xr500000",
+                "index": 0
+              },
+              "capacity": 6100000000,
+              "data_hex": "0x",
+              "data_bytes": 0,
+              "content_hash": "0x000000000000000000000000000000000000000000000000000000000007a120",
+              "lock_shape_seed": [
+                500000,
+                1
+              ],
+              "type_shape_seed": null,
+              "data_shape_seed": [
+                500000,
+                2
+              ],
+              "lock_kind": "other",
+              "asset_kind": "dao"
+            },
+            {
+              "id": 500001,
+              "born_at_ms": 0,
+              "death_at_ms": null,
+              "birth_block": 0,
+              "tag": null,
+              "pos_seed": [
+                -26.427518844604492,
+                0.08854274451732635,
+                19.55074119567871
+              ],
+              "out_point": {
+                "tx_hash": "0xr500001",
+                "index": 0
+              },
+              "capacity": 6100000000,
+              "data_hex": "0x",
+              "data_bytes": 0,
+              "content_hash": "0x000000000000000000000000000000000000000000000000000000000007a121",
+              "lock_shape_seed": [
+                500001,
+                1
+              ],
+              "type_shape_seed": null,
+              "data_shape_seed": [
+                500001,
+                2
+              ],
+              "lock_kind": "other",
+              "asset_kind": "xudt"
+            },
+            {
+              "id": 500002,
+              "born_at_ms": 0,
+              "death_at_ms": null,
+              "birth_block": 0,
+              "tag": null,
+              "pos_seed": [
+                13.054186820983887,
+                1.5629936456680298,
+                32.81019973754883
+              ],
+              "out_point": {
+                "tx_hash": "0xr500002",
+                "index": 0
+              },
+              "capacity": 6100000000,
+              "data_hex": "0x",
+              "data_bytes": 0,
+              "content_hash": "0x000000000000000000000000000000000000000000000000000000000007a122",
+              "lock_shape_seed": [
+                500002,
+                1
+              ],
+              "type_shape_seed": null,
+              "data_shape_seed": [
+                500002,
+                2
+              ],
+              "lock_kind": "other",
+              "asset_kind": "native"
+            }
+          ],
+          "provenance": {
+            "mode": "composed",
+            "source": "ckbadger",
+            "as_of": {
+              "block": 1,
+              "hash": "0xanchor1"
+            },
+            "updated_at_ms": 1000
+          }
+        }
+      }
+    },
+    {
+      "revision": 7,
+      "snapshot": {
+        "cells": [
+          {
+            "id": 0,
+            "born_at_ms": 1000,
+            "death_at_ms": 2000,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              19.188806533813477,
+              8.229480743408203,
+              33.032718658447266
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 0
+            },
+            "capacity": 1,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+            "lock_shape_seed": [
+              1,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 1,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              3.297882318496704,
+              8.10061264038086,
+              20.489866256713867
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 1
+            },
+            "capacity": 2,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+            "lock_shape_seed": [
+              2,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 2,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              3.7966766357421875,
+              1.7670406103134155,
+              19.361539840698242
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 2
+            },
+            "capacity": 3,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+            "lock_shape_seed": [
+              3,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          }
+        ],
+        "last_pulse_at_ms": 1000,
+        "recent_links": [
+          {
+            "tx_hash": "0xa",
+            "block": 1,
+            "from_ids": [],
+            "to_ids": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "endpoint_anchors": [
+              {
+                "id": 0,
+                "pos_seed": [
+                  19.188806533813477,
+                  8.229480743408203,
+                  33.032718658447266
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+                "resolved": true
+              },
+              {
+                "id": 1,
+                "pos_seed": [
+                  3.297882318496704,
+                  8.10061264038086,
+                  20.489866256713867
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                "resolved": true
+              },
+              {
+                "id": 2,
+                "pos_seed": [
+                  3.7966766357421875,
+                  1.7670406103134155,
+                  19.361539840698242
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+                "resolved": true
+              },
+              {
+                "id": 3,
+                "pos_seed": [
+                  -1.7693411111831665,
+                  0.7402845621109009,
+                  -34.50374221801758
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000006",
+                "resolved": true
+              }
+            ],
+            "parents": [],
+            "tag": null,
+            "at_ms": 1000
+          },
+          {
+            "tx_hash": "0xb",
+            "block": 2,
+            "from_ids": [
+              0
+            ],
+            "to_ids": [
+              4,
+              5
+            ],
+            "endpoint_anchors": [
+              {
+                "id": 0,
+                "pos_seed": [
+                  19.188806533813477,
+                  8.229480743408203,
+                  33.032718658447266
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+                "resolved": true
+              },
+              {
+                "id": 4,
+                "pos_seed": [
+                  -25.18841552734375,
+                  1.2053253650665283,
+                  4.016536235809326
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000007",
+                "resolved": true
+              },
+              {
+                "id": 5,
+                "pos_seed": [
+                  10.266837120056152,
+                  4.467949867248535,
+                  35.198211669921875
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000004",
+                "resolved": true
+              }
+            ],
+            "parents": [
+              "0xa"
+            ],
+            "tag": null,
+            "at_ms": 2000
+          }
+        ],
+        "total_births": 6,
+        "total_deaths": 1,
+        "stats": {
+          "in_view": 5,
+          "data_bearing": 0,
+          "capacity_shannons": 20,
+          "by_kind": {
+            "wallet": 0,
+            "dex": 0,
+            "cf": 0,
+            "ckbloom": 0,
+            "generic": 5
+          },
+          "by_lock": {
+            "sighash": 0,
+            "multisig": 0,
+            "acp": 0,
+            "omnilock": 0,
+            "other": 5
+          },
+          "by_asset": {
+            "native": 0,
+            "sudt": 0,
+            "xudt": 0,
+            "dao": 0,
+            "spore": 0,
+            "other": 5,
+            "object": 0,
+            "identity": 0
+          },
+          "scripts": {
+            "locks": [],
+            "locks_tail_cells": 0,
+            "locks_tail_scripts": 0,
+            "types": [],
+            "types_tail_cells": 0,
+            "types_tail_scripts": 0,
+            "types_absent": 5,
+            "unidentified": 5
+          }
+        },
+        "backfill": {
+          "done": 0,
+          "total": 3,
+          "phase": "catchup"
+        },
+        "display": {
+          "budget": {
+            "cells": 8,
+            "nerve_edges": 8
+          },
+          "members": [
+            0,
+            1,
+            2,
+            500000,
+            500001
+          ],
+          "residents": [
+            {
+              "id": 500000,
+              "born_at_ms": 0,
+              "death_at_ms": null,
+              "birth_block": 0,
+              "tag": null,
+              "pos_seed": [
+                -26.474586486816406,
+                -6.361757278442383,
+                37.740909576416016
+              ],
+              "out_point": {
+                "tx_hash": "0xr500000",
+                "index": 0
+              },
+              "capacity": 6100000001,
+              "data_hex": "0x",
+              "data_bytes": 0,
+              "content_hash": "0x000000000000000000000000000000000000000000000000000000000007a120",
+              "lock_shape_seed": [
+                500000,
+                1
+              ],
+              "type_shape_seed": null,
+              "data_shape_seed": [
+                500000,
+                2
+              ],
+              "lock_kind": "other",
+              "asset_kind": "dao"
+            },
+            {
+              "id": 500001,
+              "born_at_ms": 0,
+              "death_at_ms": null,
+              "birth_block": 0,
+              "tag": null,
+              "pos_seed": [
+                -26.427518844604492,
+                0.08854274451732635,
+                19.55074119567871
+              ],
+              "out_point": {
+                "tx_hash": "0xr500001",
+                "index": 0
+              },
+              "capacity": 6100000000,
+              "data_hex": "0x",
+              "data_bytes": 0,
+              "content_hash": "0x000000000000000000000000000000000000000000000000000000000007a121",
+              "lock_shape_seed": [
+                500001,
+                1
+              ],
+              "type_shape_seed": null,
+              "data_shape_seed": [
+                500001,
+                2
+              ],
+              "lock_kind": "other",
+              "asset_kind": "xudt"
+            }
+          ],
+          "provenance": {
+            "mode": "composed",
+            "source": "ckbadger",
+            "as_of": {
+              "block": 1,
+              "hash": "0xanchor1"
+            },
+            "updated_at_ms": 1000
+          }
+        }
+      }
+    },
+    {
+      "revision": 8,
+      "snapshot": {
+        "cells": [
+          {
+            "id": 0,
+            "born_at_ms": 1000,
+            "death_at_ms": 2000,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              19.188806533813477,
+              8.229480743408203,
+              33.032718658447266
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 0
+            },
+            "capacity": 1,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+            "lock_shape_seed": [
+              1,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 1,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              3.297882318496704,
+              8.10061264038086,
+              20.489866256713867
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 1
+            },
+            "capacity": 2,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+            "lock_shape_seed": [
+              2,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 2,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              3.7966766357421875,
+              1.7670406103134155,
+              19.361539840698242
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 2
+            },
+            "capacity": 3,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+            "lock_shape_seed": [
+              3,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          }
+        ],
+        "last_pulse_at_ms": 1000,
+        "recent_links": [
+          {
+            "tx_hash": "0xa",
+            "block": 1,
+            "from_ids": [],
+            "to_ids": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "endpoint_anchors": [
+              {
+                "id": 0,
+                "pos_seed": [
+                  19.188806533813477,
+                  8.229480743408203,
+                  33.032718658447266
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+                "resolved": true
+              },
+              {
+                "id": 1,
+                "pos_seed": [
+                  3.297882318496704,
+                  8.10061264038086,
+                  20.489866256713867
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                "resolved": true
+              },
+              {
+                "id": 2,
+                "pos_seed": [
+                  3.7966766357421875,
+                  1.7670406103134155,
+                  19.361539840698242
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+                "resolved": true
+              },
+              {
+                "id": 3,
+                "pos_seed": [
+                  -1.7693411111831665,
+                  0.7402845621109009,
+                  -34.50374221801758
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000006",
+                "resolved": true
+              }
+            ],
+            "parents": [],
+            "tag": null,
+            "at_ms": 1000
+          },
+          {
+            "tx_hash": "0xb",
+            "block": 2,
+            "from_ids": [
+              0
+            ],
+            "to_ids": [
+              4,
+              5
+            ],
+            "endpoint_anchors": [
+              {
+                "id": 0,
+                "pos_seed": [
+                  19.188806533813477,
+                  8.229480743408203,
+                  33.032718658447266
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+                "resolved": true
+              },
+              {
+                "id": 4,
+                "pos_seed": [
+                  -25.18841552734375,
+                  1.2053253650665283,
+                  4.016536235809326
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000007",
+                "resolved": true
+              },
+              {
+                "id": 5,
+                "pos_seed": [
+                  10.266837120056152,
+                  4.467949867248535,
+                  35.198211669921875
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000004",
+                "resolved": true
+              }
+            ],
+            "parents": [
+              "0xa"
+            ],
+            "tag": null,
+            "at_ms": 2000
+          }
+        ],
+        "total_births": 6,
+        "total_deaths": 1,
+        "stats": {
+          "in_view": 5,
+          "data_bearing": 0,
+          "capacity_shannons": 20,
+          "by_kind": {
+            "wallet": 0,
+            "dex": 0,
+            "cf": 0,
+            "ckbloom": 0,
+            "generic": 5
+          },
+          "by_lock": {
+            "sighash": 0,
+            "multisig": 0,
+            "acp": 0,
+            "omnilock": 0,
+            "other": 5
+          },
+          "by_asset": {
+            "native": 0,
+            "sudt": 0,
+            "xudt": 0,
+            "dao": 0,
+            "spore": 0,
+            "other": 5,
+            "object": 0,
+            "identity": 0
+          },
+          "scripts": {
+            "locks": [],
+            "locks_tail_cells": 0,
+            "locks_tail_scripts": 0,
+            "types": [],
+            "types_tail_cells": 0,
+            "types_tail_scripts": 0,
+            "types_absent": 5,
+            "unidentified": 5
+          }
+        },
+        "backfill": {
+          "done": 0,
+          "total": 3,
+          "phase": "catchup"
+        },
+        "display": {
+          "budget": {
+            "cells": 8,
+            "nerve_edges": 8
+          },
+          "members": [
+            0,
+            1,
+            2,
+            500000
+          ],
+          "residents": [
+            {
+              "id": 500000,
+              "born_at_ms": 0,
+              "death_at_ms": null,
+              "birth_block": 0,
+              "tag": null,
+              "pos_seed": [
+                -26.474586486816406,
+                -6.361757278442383,
+                37.740909576416016
+              ],
+              "out_point": {
+                "tx_hash": "0xr500000",
+                "index": 0
+              },
+              "capacity": 6100000001,
+              "data_hex": "0x",
+              "data_bytes": 0,
+              "content_hash": "0x000000000000000000000000000000000000000000000000000000000007a120",
+              "lock_shape_seed": [
+                500000,
+                1
+              ],
+              "type_shape_seed": null,
+              "data_shape_seed": [
+                500000,
+                2
+              ],
+              "lock_kind": "other",
+              "asset_kind": "dao"
+            }
+          ],
+          "provenance": {
+            "mode": "composed",
+            "source": "ckbadger",
+            "as_of": {
+              "block": 1,
+              "hash": "0xanchor1"
+            },
+            "updated_at_ms": 1000
+          }
+        }
+      }
+    },
+    {
+      "revision": 10,
+      "snapshot": {
+        "cells": [
+          {
+            "id": 1,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              3.297882318496704,
+              8.10061264038086,
+              20.489866256713867
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 1
+            },
+            "capacity": 2,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+            "lock_shape_seed": [
+              2,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 2,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              3.7966766357421875,
+              1.7670406103134155,
+              19.361539840698242
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 2
+            },
+            "capacity": 3,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+            "lock_shape_seed": [
+              3,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          }
+        ],
+        "last_pulse_at_ms": 1000,
+        "recent_links": [
+          {
+            "tx_hash": "0xa",
+            "block": 1,
+            "from_ids": [],
+            "to_ids": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "endpoint_anchors": [
+              {
+                "id": 0,
+                "pos_seed": [
+                  19.188806533813477,
+                  8.229480743408203,
+                  33.032718658447266
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+                "resolved": true
+              },
+              {
+                "id": 1,
+                "pos_seed": [
+                  3.297882318496704,
+                  8.10061264038086,
+                  20.489866256713867
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                "resolved": true
+              },
+              {
+                "id": 2,
+                "pos_seed": [
+                  3.7966766357421875,
+                  1.7670406103134155,
+                  19.361539840698242
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+                "resolved": true
+              },
+              {
+                "id": 3,
+                "pos_seed": [
+                  -1.7693411111831665,
+                  0.7402845621109009,
+                  -34.50374221801758
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000006",
+                "resolved": true
+              }
+            ],
+            "parents": [],
+            "tag": null,
+            "at_ms": 1000
+          },
+          {
+            "tx_hash": "0xb",
+            "block": 2,
+            "from_ids": [
+              0
+            ],
+            "to_ids": [
+              4,
+              5
+            ],
+            "endpoint_anchors": [
+              {
+                "id": 0,
+                "pos_seed": [
+                  19.188806533813477,
+                  8.229480743408203,
+                  33.032718658447266
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+                "resolved": true
+              },
+              {
+                "id": 4,
+                "pos_seed": [
+                  -25.18841552734375,
+                  1.2053253650665283,
+                  4.016536235809326
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000007",
+                "resolved": true
+              },
+              {
+                "id": 5,
+                "pos_seed": [
+                  10.266837120056152,
+                  4.467949867248535,
+                  35.198211669921875
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000004",
+                "resolved": true
+              }
+            ],
+            "parents": [
+              "0xa"
+            ],
+            "tag": null,
+            "at_ms": 2000
+          }
+        ],
+        "total_births": 6,
+        "total_deaths": 1,
+        "stats": {
+          "in_view": 5,
+          "data_bearing": 0,
+          "capacity_shannons": 20,
+          "by_kind": {
+            "wallet": 0,
+            "dex": 0,
+            "cf": 0,
+            "ckbloom": 0,
+            "generic": 5
+          },
+          "by_lock": {
+            "sighash": 0,
+            "multisig": 0,
+            "acp": 0,
+            "omnilock": 0,
+            "other": 5
+          },
+          "by_asset": {
+            "native": 0,
+            "sudt": 0,
+            "xudt": 0,
+            "dao": 0,
+            "spore": 0,
+            "other": 5,
+            "object": 0,
+            "identity": 0
+          },
+          "scripts": {
+            "locks": [],
+            "locks_tail_cells": 0,
+            "locks_tail_scripts": 0,
+            "types": [],
+            "types_tail_cells": 0,
+            "types_tail_scripts": 0,
+            "types_absent": 5,
+            "unidentified": 5
+          }
+        },
+        "backfill": {
+          "done": 0,
+          "total": 3,
+          "phase": "catchup"
+        },
+        "display": {
+          "budget": {
+            "cells": 8,
+            "nerve_edges": 8
+          },
+          "members": [
+            1,
+            2,
+            500000
+          ],
+          "residents": [
+            {
+              "id": 500000,
+              "born_at_ms": 0,
+              "death_at_ms": null,
+              "birth_block": 0,
+              "tag": null,
+              "pos_seed": [
+                -26.474586486816406,
+                -6.361757278442383,
+                37.740909576416016
+              ],
+              "out_point": {
+                "tx_hash": "0xr500000",
+                "index": 0
+              },
+              "capacity": 6100000001,
+              "data_hex": "0x",
+              "data_bytes": 0,
+              "content_hash": "0x000000000000000000000000000000000000000000000000000000000007a120",
+              "lock_shape_seed": [
+                500000,
+                1
+              ],
+              "type_shape_seed": null,
+              "data_shape_seed": [
+                500000,
+                2
+              ],
+              "lock_kind": "other",
+              "asset_kind": "dao"
+            }
+          ],
+          "provenance": {
+            "mode": "composed",
+            "source": "ckbadger",
+            "as_of": {
+              "block": 1,
+              "hash": "0xanchor1"
+            },
+            "updated_at_ms": 1000
+          }
+        }
+      }
+    },
+    {
+      "revision": 12,
+      "snapshot": {
+        "cells": [
+          {
+            "id": 1,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              3.297882318496704,
+              8.10061264038086,
+              20.489866256713867
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 1
+            },
+            "capacity": 2,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+            "lock_shape_seed": [
+              2,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 2,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              3.7966766357421875,
+              1.7670406103134155,
+              19.361539840698242
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 2
+            },
+            "capacity": 3,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+            "lock_shape_seed": [
+              3,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 3,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              -1.7693411111831665,
+              0.7402845621109009,
+              -34.50374221801758
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 3
+            },
+            "capacity": 4,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000006",
+            "lock_shape_seed": [
+              4,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 4,
+            "born_at_ms": 2000,
+            "death_at_ms": null,
+            "birth_block": 2,
+            "tag": null,
+            "pos_seed": [
+              -25.18841552734375,
+              1.2053253650665283,
+              4.016536235809326
+            ],
+            "out_point": {
+              "tx_hash": "0xb",
+              "index": 0
+            },
+            "capacity": 5,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000007",
+            "lock_shape_seed": [
+              5,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 5,
+            "born_at_ms": 2000,
+            "death_at_ms": null,
+            "birth_block": 2,
+            "tag": null,
+            "pos_seed": [
+              10.266837120056152,
+              4.467949867248535,
+              35.198211669921875
+            ],
+            "out_point": {
+              "tx_hash": "0xb",
+              "index": 1
+            },
+            "capacity": 6,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000004",
+            "lock_shape_seed": [
+              6,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 6,
+            "born_at_ms": 7000,
+            "death_at_ms": null,
+            "birth_block": 3,
+            "tag": null,
+            "pos_seed": [
+              -37.63455581665039,
+              -1.1969106197357178,
+              -9.31506633758545
+            ],
+            "out_point": {
+              "tx_hash": "0xr500010",
+              "index": 0
+            },
+            "capacity": 9,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x000000000000000000000000000000000000000000000000000000000000000b",
+            "lock_shape_seed": [
+              9,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          }
+        ],
+        "last_pulse_at_ms": 1000,
+        "recent_links": [
+          {
+            "tx_hash": "0xa",
+            "block": 1,
+            "from_ids": [],
+            "to_ids": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "endpoint_anchors": [
+              {
+                "id": 0,
+                "pos_seed": [
+                  19.188806533813477,
+                  8.229480743408203,
+                  33.032718658447266
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+                "resolved": true
+              },
+              {
+                "id": 1,
+                "pos_seed": [
+                  3.297882318496704,
+                  8.10061264038086,
+                  20.489866256713867
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                "resolved": true
+              },
+              {
+                "id": 2,
+                "pos_seed": [
+                  3.7966766357421875,
+                  1.7670406103134155,
+                  19.361539840698242
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+                "resolved": true
+              },
+              {
+                "id": 3,
+                "pos_seed": [
+                  -1.7693411111831665,
+                  0.7402845621109009,
+                  -34.50374221801758
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000006",
+                "resolved": true
+              }
+            ],
+            "parents": [],
+            "tag": null,
+            "at_ms": 1000
+          },
+          {
+            "tx_hash": "0xb",
+            "block": 2,
+            "from_ids": [
+              0
+            ],
+            "to_ids": [
+              4,
+              5
+            ],
+            "endpoint_anchors": [
+              {
+                "id": 0,
+                "pos_seed": [
+                  19.188806533813477,
+                  8.229480743408203,
+                  33.032718658447266
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+                "resolved": true
+              },
+              {
+                "id": 4,
+                "pos_seed": [
+                  -25.18841552734375,
+                  1.2053253650665283,
+                  4.016536235809326
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000007",
+                "resolved": true
+              },
+              {
+                "id": 5,
+                "pos_seed": [
+                  10.266837120056152,
+                  4.467949867248535,
+                  35.198211669921875
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000004",
+                "resolved": true
+              }
+            ],
+            "parents": [
+              "0xa"
+            ],
+            "tag": null,
+            "at_ms": 2000
+          },
+          {
+            "tx_hash": "0xr500010",
+            "block": 3,
+            "from_ids": [],
+            "to_ids": [
+              6
+            ],
+            "endpoint_anchors": [
+              {
+                "id": 6,
+                "pos_seed": [
+                  -37.63455581665039,
+                  -1.1969106197357178,
+                  -9.31506633758545
+                ],
+                "content_hash": "0x000000000000000000000000000000000000000000000000000000000000000b",
+                "resolved": true
+              }
+            ],
+            "parents": [],
+            "tag": null,
+            "at_ms": 7000
+          }
+        ],
+        "total_births": 7,
+        "total_deaths": 1,
+        "stats": {
+          "in_view": 6,
+          "data_bearing": 0,
+          "capacity_shannons": 29,
+          "by_kind": {
+            "wallet": 0,
+            "dex": 0,
+            "cf": 0,
+            "ckbloom": 0,
+            "generic": 6
+          },
+          "by_lock": {
+            "sighash": 0,
+            "multisig": 0,
+            "acp": 0,
+            "omnilock": 0,
+            "other": 6
+          },
+          "by_asset": {
+            "native": 0,
+            "sudt": 0,
+            "xudt": 0,
+            "dao": 0,
+            "spore": 0,
+            "other": 6,
+            "object": 0,
+            "identity": 0
+          },
+          "scripts": {
+            "locks": [],
+            "locks_tail_cells": 0,
+            "locks_tail_scripts": 0,
+            "types": [],
+            "types_tail_cells": 0,
+            "types_tail_scripts": 0,
+            "types_absent": 6,
+            "unidentified": 6
+          }
+        },
+        "display": {
+          "budget": {
+            "cells": 8,
+            "nerve_edges": 8
+          },
+          "members": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            500000
+          ],
+          "residents": [
+            {
+              "id": 500000,
+              "born_at_ms": 0,
+              "death_at_ms": null,
+              "birth_block": 0,
+              "tag": null,
+              "pos_seed": [
+                -26.474586486816406,
+                -6.361757278442383,
+                37.740909576416016
+              ],
+              "out_point": {
+                "tx_hash": "0xr500000",
+                "index": 0
+              },
+              "capacity": 6100000001,
+              "data_hex": "0x",
+              "data_bytes": 0,
+              "content_hash": "0x000000000000000000000000000000000000000000000000000000000007a120",
+              "lock_shape_seed": [
+                500000,
+                1
+              ],
+              "type_shape_seed": null,
+              "data_shape_seed": [
+                500000,
+                2
+              ],
+              "lock_kind": "other",
+              "asset_kind": "dao"
+            }
+          ],
+          "provenance": {
+            "mode": "composed",
+            "source": "ckbadger",
+            "as_of": {
+              "block": 2,
+              "hash": "0xanchor2"
+            },
+            "updated_at_ms": 2000
+          }
+        }
+      }
+    },
+    {
+      "revision": 14,
+      "snapshot": {
+        "cells": [
+          {
+            "id": 1,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              3.297882318496704,
+              8.10061264038086,
+              20.489866256713867
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 1
+            },
+            "capacity": 2,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+            "lock_shape_seed": [
+              2,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 2,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              3.7966766357421875,
+              1.7670406103134155,
+              19.361539840698242
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 2
+            },
+            "capacity": 3,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+            "lock_shape_seed": [
+              3,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 3,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              -1.7693411111831665,
+              0.7402845621109009,
+              -34.50374221801758
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 3
+            },
+            "capacity": 4,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000006",
+            "lock_shape_seed": [
+              4,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 4,
+            "born_at_ms": 2000,
+            "death_at_ms": 8000,
+            "birth_block": 2,
+            "tag": null,
+            "pos_seed": [
+              -25.18841552734375,
+              1.2053253650665283,
+              4.016536235809326
+            ],
+            "out_point": {
+              "tx_hash": "0xb",
+              "index": 0
+            },
+            "capacity": 5,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000007",
+            "lock_shape_seed": [
+              5,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 5,
+            "born_at_ms": 2000,
+            "death_at_ms": null,
+            "birth_block": 2,
+            "tag": null,
+            "pos_seed": [
+              10.266837120056152,
+              4.467949867248535,
+              35.198211669921875
+            ],
+            "out_point": {
+              "tx_hash": "0xb",
+              "index": 1
+            },
+            "capacity": 6,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000004",
+            "lock_shape_seed": [
+              6,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 6,
+            "born_at_ms": 7000,
+            "death_at_ms": null,
+            "birth_block": 3,
+            "tag": null,
+            "pos_seed": [
+              -37.63455581665039,
+              -1.1969106197357178,
+              -9.31506633758545
+            ],
+            "out_point": {
+              "tx_hash": "0xr500010",
+              "index": 0
+            },
+            "capacity": 9,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x000000000000000000000000000000000000000000000000000000000000000b",
+            "lock_shape_seed": [
+              9,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 7,
+            "born_at_ms": 8000,
+            "death_at_ms": null,
+            "birth_block": 4,
+            "tag": null,
+            "pos_seed": [
+              -36.050472259521484,
+              -10.610566139221191,
+              41.841461181640625
+            ],
+            "out_point": {
+              "tx_hash": "0xe",
+              "index": 0
+            },
+            "capacity": 10,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000008",
+            "lock_shape_seed": [
+              10,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          }
+        ],
+        "last_pulse_at_ms": 8000,
+        "recent_links": [
+          {
+            "tx_hash": "0xa",
+            "block": 1,
+            "from_ids": [],
+            "to_ids": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "endpoint_anchors": [
+              {
+                "id": 0,
+                "pos_seed": [
+                  19.188806533813477,
+                  8.229480743408203,
+                  33.032718658447266
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+                "resolved": true
+              },
+              {
+                "id": 1,
+                "pos_seed": [
+                  3.297882318496704,
+                  8.10061264038086,
+                  20.489866256713867
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                "resolved": true
+              },
+              {
+                "id": 2,
+                "pos_seed": [
+                  3.7966766357421875,
+                  1.7670406103134155,
+                  19.361539840698242
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+                "resolved": true
+              },
+              {
+                "id": 3,
+                "pos_seed": [
+                  -1.7693411111831665,
+                  0.7402845621109009,
+                  -34.50374221801758
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000006",
+                "resolved": true
+              }
+            ],
+            "parents": [],
+            "tag": null,
+            "at_ms": 1000
+          },
+          {
+            "tx_hash": "0xb",
+            "block": 2,
+            "from_ids": [
+              0
+            ],
+            "to_ids": [
+              4,
+              5
+            ],
+            "endpoint_anchors": [
+              {
+                "id": 0,
+                "pos_seed": [
+                  19.188806533813477,
+                  8.229480743408203,
+                  33.032718658447266
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+                "resolved": true
+              },
+              {
+                "id": 4,
+                "pos_seed": [
+                  -25.18841552734375,
+                  1.2053253650665283,
+                  4.016536235809326
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000007",
+                "resolved": true
+              },
+              {
+                "id": 5,
+                "pos_seed": [
+                  10.266837120056152,
+                  4.467949867248535,
+                  35.198211669921875
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000004",
+                "resolved": true
+              }
+            ],
+            "parents": [
+              "0xa"
+            ],
+            "tag": null,
+            "at_ms": 2000
+          },
+          {
+            "tx_hash": "0xr500010",
+            "block": 3,
+            "from_ids": [],
+            "to_ids": [
+              6
+            ],
+            "endpoint_anchors": [
+              {
+                "id": 6,
+                "pos_seed": [
+                  -37.63455581665039,
+                  -1.1969106197357178,
+                  -9.31506633758545
+                ],
+                "content_hash": "0x000000000000000000000000000000000000000000000000000000000000000b",
+                "resolved": true
+              }
+            ],
+            "parents": [],
+            "tag": null,
+            "at_ms": 7000
+          },
+          {
+            "tx_hash": "0xe",
+            "block": 4,
+            "from_ids": [
+              4
+            ],
+            "to_ids": [
+              7
+            ],
+            "endpoint_anchors": [
+              {
+                "id": 4,
+                "pos_seed": [
+                  -25.18841552734375,
+                  1.2053253650665283,
+                  4.016536235809326
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000007",
+                "resolved": true
+              },
+              {
+                "id": 7,
+                "pos_seed": [
+                  -36.050472259521484,
+                  -10.610566139221191,
+                  41.841461181640625
+                ],
+                "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000008",
+                "resolved": true
+              }
+            ],
+            "parents": [
+              "0xb"
+            ],
+            "tag": null,
+            "at_ms": 8000
+          }
+        ],
+        "total_births": 8,
+        "total_deaths": 2,
+        "stats": {
+          "in_view": 6,
+          "data_bearing": 0,
+          "capacity_shannons": 34,
+          "by_kind": {
+            "wallet": 0,
+            "dex": 0,
+            "cf": 0,
+            "ckbloom": 0,
+            "generic": 6
+          },
+          "by_lock": {
+            "sighash": 0,
+            "multisig": 0,
+            "acp": 0,
+            "omnilock": 0,
+            "other": 6
+          },
+          "by_asset": {
+            "native": 0,
+            "sudt": 0,
+            "xudt": 0,
+            "dao": 0,
+            "spore": 0,
+            "other": 6,
+            "object": 0,
+            "identity": 0
+          },
+          "scripts": {
+            "locks": [],
+            "locks_tail_cells": 0,
+            "locks_tail_scripts": 0,
+            "types": [],
+            "types_tail_cells": 0,
+            "types_tail_scripts": 0,
+            "types_absent": 6,
+            "unidentified": 6
+          }
+        },
+        "display": {
+          "budget": {
+            "cells": 8,
+            "nerve_edges": 8
+          },
+          "members": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            500000
+          ],
+          "residents": [
+            {
+              "id": 500000,
+              "born_at_ms": 0,
+              "death_at_ms": null,
+              "birth_block": 0,
+              "tag": null,
+              "pos_seed": [
+                -26.474586486816406,
+                -6.361757278442383,
+                37.740909576416016
+              ],
+              "out_point": {
+                "tx_hash": "0xr500000",
+                "index": 0
+              },
+              "capacity": 6100000001,
+              "data_hex": "0x",
+              "data_bytes": 0,
+              "content_hash": "0x000000000000000000000000000000000000000000000000000000000007a120",
+              "lock_shape_seed": [
+                500000,
+                1
+              ],
+              "type_shape_seed": null,
+              "data_shape_seed": [
+                500000,
+                2
+              ],
+              "lock_kind": "other",
+              "asset_kind": "dao"
+            }
+          ],
+          "provenance": {
+            "mode": "composed",
+            "source": "ckbadger",
+            "as_of": {
+              "block": 2,
+              "hash": "0xanchor2"
+            },
+            "updated_at_ms": 2000
+          }
+        }
+      }
+    }
+  ],
+  "deltas": [
+    {
+      "revision": 1,
+      "delta": {
+        "type": "pulse",
+        "at_ms": 1000
+      }
+    },
+    {
+      "revision": 2,
+      "delta": {
+        "type": "birth",
+        "cell": {
+          "id": 0,
+          "born_at_ms": 1000,
+          "death_at_ms": null,
+          "birth_block": 1,
+          "tag": null,
+          "pos_seed": [
+            19.188806533813477,
+            8.229480743408203,
+            33.032718658447266
+          ],
+          "out_point": {
+            "tx_hash": "0xa",
+            "index": 0
+          },
+          "capacity": 1,
+          "data_hex": "0x",
+          "data_bytes": 0,
+          "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+          "lock_shape_seed": [
+            1,
+            1
+          ],
+          "type_shape_seed": null,
+          "data_shape_seed": [
+            2,
+            2
+          ],
+          "lock_kind": "other",
+          "asset_kind": "other"
+        }
+      }
+    },
+    {
+      "revision": 2,
+      "delta": {
+        "type": "birth",
+        "cell": {
+          "id": 1,
+          "born_at_ms": 1000,
+          "death_at_ms": null,
+          "birth_block": 1,
+          "tag": null,
+          "pos_seed": [
+            3.297882318496704,
+            8.10061264038086,
+            20.489866256713867
+          ],
+          "out_point": {
+            "tx_hash": "0xa",
+            "index": 1
+          },
+          "capacity": 2,
+          "data_hex": "0x",
+          "data_bytes": 0,
+          "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "lock_shape_seed": [
+            2,
+            1
+          ],
+          "type_shape_seed": null,
+          "data_shape_seed": [
+            2,
+            2
+          ],
+          "lock_kind": "other",
+          "asset_kind": "other"
+        }
+      }
+    },
+    {
+      "revision": 2,
+      "delta": {
+        "type": "birth",
+        "cell": {
+          "id": 2,
+          "born_at_ms": 1000,
+          "death_at_ms": null,
+          "birth_block": 1,
+          "tag": null,
+          "pos_seed": [
+            3.7966766357421875,
+            1.7670406103134155,
+            19.361539840698242
+          ],
+          "out_point": {
+            "tx_hash": "0xa",
+            "index": 2
+          },
+          "capacity": 3,
+          "data_hex": "0x",
+          "data_bytes": 0,
+          "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+          "lock_shape_seed": [
+            3,
+            1
+          ],
+          "type_shape_seed": null,
+          "data_shape_seed": [
+            2,
+            2
+          ],
+          "lock_kind": "other",
+          "asset_kind": "other"
+        }
+      }
+    },
+    {
+      "revision": 2,
+      "delta": {
+        "type": "birth",
+        "cell": {
+          "id": 3,
+          "born_at_ms": 1000,
+          "death_at_ms": null,
+          "birth_block": 1,
+          "tag": null,
+          "pos_seed": [
+            -1.7693411111831665,
+            0.7402845621109009,
+            -34.50374221801758
+          ],
+          "out_point": {
+            "tx_hash": "0xa",
+            "index": 3
+          },
+          "capacity": 4,
+          "data_hex": "0x",
+          "data_bytes": 0,
+          "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000006",
+          "lock_shape_seed": [
+            4,
+            1
+          ],
+          "type_shape_seed": null,
+          "data_shape_seed": [
+            2,
+            2
+          ],
+          "lock_kind": "other",
+          "asset_kind": "other"
+        }
+      }
+    },
+    {
+      "revision": 2,
+      "delta": {
+        "type": "link",
+        "tx_hash": "0xa",
+        "block": 1,
+        "from_ids": [],
+        "to_ids": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "endpoint_anchors": [
+          {
+            "id": 0,
+            "pos_seed": [
+              19.188806533813477,
+              8.229480743408203,
+              33.032718658447266
+            ],
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+            "resolved": true
+          },
+          {
+            "id": 1,
+            "pos_seed": [
+              3.297882318496704,
+              8.10061264038086,
+              20.489866256713867
+            ],
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+            "resolved": true
+          },
+          {
+            "id": 2,
+            "pos_seed": [
+              3.7966766357421875,
+              1.7670406103134155,
+              19.361539840698242
+            ],
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+            "resolved": true
+          },
+          {
+            "id": 3,
+            "pos_seed": [
+              -1.7693411111831665,
+              0.7402845621109009,
+              -34.50374221801758
+            ],
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000006",
+            "resolved": true
+          }
+        ],
+        "parents": [],
+        "tag": null,
+        "at_ms": 1000
+      }
+    },
+    {
+      "revision": 2,
+      "delta": {
+        "type": "stats",
+        "total_births": 4,
+        "total_deaths": 0
+      }
+    },
+    {
+      "revision": 2,
+      "delta": {
+        "type": "display",
+        "enter_ids": [],
+        "enter_cells": [
+          {
+            "id": 0,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              19.188806533813477,
+              8.229480743408203,
+              33.032718658447266
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 0
+            },
+            "capacity": 1,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+            "lock_shape_seed": [
+              1,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 1,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              3.297882318496704,
+              8.10061264038086,
+              20.489866256713867
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 1
+            },
+            "capacity": 2,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+            "lock_shape_seed": [
+              2,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 2,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              3.7966766357421875,
+              1.7670406103134155,
+              19.361539840698242
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 2
+            },
+            "capacity": 3,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+            "lock_shape_seed": [
+              3,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 3,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              -1.7693411111831665,
+              0.7402845621109009,
+              -34.50374221801758
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 3
+            },
+            "capacity": 4,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000006",
+            "lock_shape_seed": [
+              4,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          }
+        ],
+        "exit_ids": [],
+        "provenance": {
+          "mode": "canonical",
+          "source": null,
+          "as_of": null,
+          "updated_at_ms": 1000
+        }
+      }
+    },
+    {
+      "revision": 3,
+      "delta": {
+        "type": "display",
+        "enter_ids": [],
+        "enter_cells": [
+          {
+            "id": 500000,
+            "born_at_ms": 0,
+            "death_at_ms": null,
+            "birth_block": 0,
+            "tag": null,
+            "pos_seed": [
+              -26.474586486816406,
+              -6.361757278442383,
+              37.740909576416016
+            ],
+            "out_point": {
+              "tx_hash": "0xr500000",
+              "index": 0
+            },
+            "capacity": 6100000000,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x000000000000000000000000000000000000000000000000000000000007a120",
+            "lock_shape_seed": [
+              500000,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              500000,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "dao"
+          },
+          {
+            "id": 500001,
+            "born_at_ms": 0,
+            "death_at_ms": null,
+            "birth_block": 0,
+            "tag": null,
+            "pos_seed": [
+              -26.427518844604492,
+              0.08854274451732635,
+              19.55074119567871
+            ],
+            "out_point": {
+              "tx_hash": "0xr500001",
+              "index": 0
+            },
+            "capacity": 6100000000,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x000000000000000000000000000000000000000000000000000000000007a121",
+            "lock_shape_seed": [
+              500001,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              500001,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "xudt"
+          },
+          {
+            "id": 500002,
+            "born_at_ms": 0,
+            "death_at_ms": null,
+            "birth_block": 0,
+            "tag": null,
+            "pos_seed": [
+              13.054186820983887,
+              1.5629936456680298,
+              32.81019973754883
+            ],
+            "out_point": {
+              "tx_hash": "0xr500002",
+              "index": 0
+            },
+            "capacity": 6100000000,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x000000000000000000000000000000000000000000000000000000000007a122",
+            "lock_shape_seed": [
+              500002,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              500002,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "native"
+          }
+        ],
+        "exit_ids": [],
+        "provenance": {
+          "mode": "composed",
+          "source": "ckbadger",
+          "as_of": {
+            "block": 1,
+            "hash": "0xanchor1"
+          },
+          "updated_at_ms": 1000
+        }
+      }
+    },
+    {
+      "revision": 4,
+      "delta": {
+        "type": "backfill",
+        "done": 0,
+        "total": 3,
+        "active": true,
+        "phase": "catchup"
+      }
+    },
+    {
+      "revision": 6,
+      "delta": {
+        "type": "death",
+        "id": 0,
+        "at_ms": 2000
+      }
+    },
+    {
+      "revision": 6,
+      "delta": {
+        "type": "birth",
+        "cell": {
+          "id": 4,
+          "born_at_ms": 2000,
+          "death_at_ms": null,
+          "birth_block": 2,
+          "tag": null,
+          "pos_seed": [
+            -25.18841552734375,
+            1.2053253650665283,
+            4.016536235809326
+          ],
+          "out_point": {
+            "tx_hash": "0xb",
+            "index": 0
+          },
+          "capacity": 5,
+          "data_hex": "0x",
+          "data_bytes": 0,
+          "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000007",
+          "lock_shape_seed": [
+            5,
+            1
+          ],
+          "type_shape_seed": null,
+          "data_shape_seed": [
+            2,
+            2
+          ],
+          "lock_kind": "other",
+          "asset_kind": "other"
+        }
+      }
+    },
+    {
+      "revision": 6,
+      "delta": {
+        "type": "birth",
+        "cell": {
+          "id": 5,
+          "born_at_ms": 2000,
+          "death_at_ms": null,
+          "birth_block": 2,
+          "tag": null,
+          "pos_seed": [
+            10.266837120056152,
+            4.467949867248535,
+            35.198211669921875
+          ],
+          "out_point": {
+            "tx_hash": "0xb",
+            "index": 1
+          },
+          "capacity": 6,
+          "data_hex": "0x",
+          "data_bytes": 0,
+          "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000004",
+          "lock_shape_seed": [
+            6,
+            1
+          ],
+          "type_shape_seed": null,
+          "data_shape_seed": [
+            2,
+            2
+          ],
+          "lock_kind": "other",
+          "asset_kind": "other"
+        }
+      }
+    },
+    {
+      "revision": 6,
+      "delta": {
+        "type": "link",
+        "tx_hash": "0xb",
+        "block": 2,
+        "from_ids": [
+          0
+        ],
+        "to_ids": [
+          4,
+          5
+        ],
+        "endpoint_anchors": [
+          {
+            "id": 0,
+            "pos_seed": [
+              19.188806533813477,
+              8.229480743408203,
+              33.032718658447266
+            ],
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+            "resolved": true
+          },
+          {
+            "id": 4,
+            "pos_seed": [
+              -25.18841552734375,
+              1.2053253650665283,
+              4.016536235809326
+            ],
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000007",
+            "resolved": true
+          },
+          {
+            "id": 5,
+            "pos_seed": [
+              10.266837120056152,
+              4.467949867248535,
+              35.198211669921875
+            ],
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000004",
+            "resolved": true
+          }
+        ],
+        "parents": [
+          "0xa"
+        ],
+        "tag": null,
+        "at_ms": 2000
+      }
+    },
+    {
+      "revision": 6,
+      "delta": {
+        "type": "stats",
+        "total_births": 6,
+        "total_deaths": 1
+      }
+    },
+    {
+      "revision": 10,
+      "delta": {
+        "type": "gc",
+        "ids": [
+          0
+        ]
+      }
+    },
+    {
+      "revision": 11,
+      "delta": {
+        "type": "birth",
+        "cell": {
+          "id": 6,
+          "born_at_ms": 7000,
+          "death_at_ms": null,
+          "birth_block": 3,
+          "tag": null,
+          "pos_seed": [
+            -37.63455581665039,
+            -1.1969106197357178,
+            -9.31506633758545
+          ],
+          "out_point": {
+            "tx_hash": "0xr500010",
+            "index": 0
+          },
+          "capacity": 9,
+          "data_hex": "0x",
+          "data_bytes": 0,
+          "content_hash": "0x000000000000000000000000000000000000000000000000000000000000000b",
+          "lock_shape_seed": [
+            9,
+            1
+          ],
+          "type_shape_seed": null,
+          "data_shape_seed": [
+            2,
+            2
+          ],
+          "lock_kind": "other",
+          "asset_kind": "other"
+        }
+      }
+    },
+    {
+      "revision": 11,
+      "delta": {
+        "type": "link",
+        "tx_hash": "0xr500010",
+        "block": 3,
+        "from_ids": [],
+        "to_ids": [
+          6
+        ],
+        "endpoint_anchors": [
+          {
+            "id": 6,
+            "pos_seed": [
+              -37.63455581665039,
+              -1.1969106197357178,
+              -9.31506633758545
+            ],
+            "content_hash": "0x000000000000000000000000000000000000000000000000000000000000000b",
+            "resolved": true
+          }
+        ],
+        "parents": [],
+        "tag": null,
+        "at_ms": 7000
+      }
+    },
+    {
+      "revision": 11,
+      "delta": {
+        "type": "stats",
+        "total_births": 7,
+        "total_deaths": 1
+      }
+    },
+    {
+      "revision": 12,
+      "delta": {
+        "type": "backfill",
+        "done": 3,
+        "total": 3,
+        "active": false,
+        "phase": "catchup"
+      }
+    },
+    {
+      "revision": 12,
+      "delta": {
+        "type": "display",
+        "enter_ids": [],
+        "enter_cells": [
+          {
+            "id": 3,
+            "born_at_ms": 1000,
+            "death_at_ms": null,
+            "birth_block": 1,
+            "tag": null,
+            "pos_seed": [
+              -1.7693411111831665,
+              0.7402845621109009,
+              -34.50374221801758
+            ],
+            "out_point": {
+              "tx_hash": "0xa",
+              "index": 3
+            },
+            "capacity": 4,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000006",
+            "lock_shape_seed": [
+              4,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 4,
+            "born_at_ms": 2000,
+            "death_at_ms": null,
+            "birth_block": 2,
+            "tag": null,
+            "pos_seed": [
+              -25.18841552734375,
+              1.2053253650665283,
+              4.016536235809326
+            ],
+            "out_point": {
+              "tx_hash": "0xb",
+              "index": 0
+            },
+            "capacity": 5,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000007",
+            "lock_shape_seed": [
+              5,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 5,
+            "born_at_ms": 2000,
+            "death_at_ms": null,
+            "birth_block": 2,
+            "tag": null,
+            "pos_seed": [
+              10.266837120056152,
+              4.467949867248535,
+              35.198211669921875
+            ],
+            "out_point": {
+              "tx_hash": "0xb",
+              "index": 1
+            },
+            "capacity": 6,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000004",
+            "lock_shape_seed": [
+              6,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 6,
+            "born_at_ms": 7000,
+            "death_at_ms": null,
+            "birth_block": 3,
+            "tag": null,
+            "pos_seed": [
+              -37.63455581665039,
+              -1.1969106197357178,
+              -9.31506633758545
+            ],
+            "out_point": {
+              "tx_hash": "0xr500010",
+              "index": 0
+            },
+            "capacity": 9,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x000000000000000000000000000000000000000000000000000000000000000b",
+            "lock_shape_seed": [
+              9,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          },
+          {
+            "id": 500000,
+            "born_at_ms": 0,
+            "death_at_ms": null,
+            "birth_block": 0,
+            "tag": null,
+            "pos_seed": [
+              -26.474586486816406,
+              -6.361757278442383,
+              37.740909576416016
+            ],
+            "out_point": {
+              "tx_hash": "0xr500000",
+              "index": 0
+            },
+            "capacity": 6100000001,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x000000000000000000000000000000000000000000000000000000000007a120",
+            "lock_shape_seed": [
+              500000,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              500000,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "dao"
+          }
+        ],
+        "exit_ids": [
+          0,
+          500001,
+          500002
+        ],
+        "provenance": {
+          "mode": "composed",
+          "source": "ckbadger",
+          "as_of": {
+            "block": 2,
+            "hash": "0xanchor2"
+          },
+          "updated_at_ms": 2000
+        }
+      }
+    },
+    {
+      "revision": 13,
+      "delta": {
+        "type": "pulse",
+        "at_ms": 8000
+      }
+    },
+    {
+      "revision": 13,
+      "delta": {
+        "type": "script_census",
+        "census": {
+          "locks": [],
+          "locks_tail_cells": 0,
+          "locks_tail_scripts": 0,
+          "types": [],
+          "types_tail_cells": 0,
+          "types_tail_scripts": 0,
+          "types_absent": 6,
+          "unidentified": 6
+        }
+      }
+    },
+    {
+      "revision": 14,
+      "delta": {
+        "type": "death",
+        "id": 4,
+        "at_ms": 8000
+      }
+    },
+    {
+      "revision": 14,
+      "delta": {
+        "type": "birth",
+        "cell": {
+          "id": 7,
+          "born_at_ms": 8000,
+          "death_at_ms": null,
+          "birth_block": 4,
+          "tag": null,
+          "pos_seed": [
+            -36.050472259521484,
+            -10.610566139221191,
+            41.841461181640625
+          ],
+          "out_point": {
+            "tx_hash": "0xe",
+            "index": 0
+          },
+          "capacity": 10,
+          "data_hex": "0x",
+          "data_bytes": 0,
+          "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000008",
+          "lock_shape_seed": [
+            10,
+            1
+          ],
+          "type_shape_seed": null,
+          "data_shape_seed": [
+            2,
+            2
+          ],
+          "lock_kind": "other",
+          "asset_kind": "other"
+        }
+      }
+    },
+    {
+      "revision": 14,
+      "delta": {
+        "type": "link",
+        "tx_hash": "0xe",
+        "block": 4,
+        "from_ids": [
+          4
+        ],
+        "to_ids": [
+          7
+        ],
+        "endpoint_anchors": [
+          {
+            "id": 4,
+            "pos_seed": [
+              -25.18841552734375,
+              1.2053253650665283,
+              4.016536235809326
+            ],
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000007",
+            "resolved": true
+          },
+          {
+            "id": 7,
+            "pos_seed": [
+              -36.050472259521484,
+              -10.610566139221191,
+              41.841461181640625
+            ],
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000008",
+            "resolved": true
+          }
+        ],
+        "parents": [
+          "0xb"
+        ],
+        "tag": null,
+        "at_ms": 8000
+      }
+    },
+    {
+      "revision": 14,
+      "delta": {
+        "type": "stats",
+        "total_births": 8,
+        "total_deaths": 2
+      }
+    },
+    {
+      "revision": 14,
+      "delta": {
+        "type": "display",
+        "enter_ids": [],
+        "enter_cells": [
+          {
+            "id": 7,
+            "born_at_ms": 8000,
+            "death_at_ms": null,
+            "birth_block": 4,
+            "tag": null,
+            "pos_seed": [
+              -36.050472259521484,
+              -10.610566139221191,
+              41.841461181640625
+            ],
+            "out_point": {
+              "tx_hash": "0xe",
+              "index": 0
+            },
+            "capacity": 10,
+            "data_hex": "0x",
+            "data_bytes": 0,
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000008",
+            "lock_shape_seed": [
+              10,
+              1
+            ],
+            "type_shape_seed": null,
+            "data_shape_seed": [
+              2,
+              2
+            ],
+            "lock_kind": "other",
+            "asset_kind": "other"
+          }
+        ],
+        "exit_ids": []
+      }
+    }
+  ],
+  "final_revision": 14,
+  "final_snapshot": {
+    "cells": [
+      {
+        "id": 1,
+        "born_at_ms": 1000,
+        "death_at_ms": null,
+        "birth_block": 1,
+        "tag": null,
+        "pos_seed": [
+          3.297882318496704,
+          8.10061264038086,
+          20.489866256713867
+        ],
+        "out_point": {
+          "tx_hash": "0xa",
+          "index": 1
+        },
+        "capacity": 2,
+        "data_hex": "0x",
+        "data_bytes": 0,
+        "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "lock_shape_seed": [
+          2,
+          1
+        ],
+        "type_shape_seed": null,
+        "data_shape_seed": [
+          2,
+          2
+        ],
+        "lock_kind": "other",
+        "asset_kind": "other"
+      },
+      {
+        "id": 2,
+        "born_at_ms": 1000,
+        "death_at_ms": null,
+        "birth_block": 1,
+        "tag": null,
+        "pos_seed": [
+          3.7966766357421875,
+          1.7670406103134155,
+          19.361539840698242
+        ],
+        "out_point": {
+          "tx_hash": "0xa",
+          "index": 2
+        },
+        "capacity": 3,
+        "data_hex": "0x",
+        "data_bytes": 0,
+        "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+        "lock_shape_seed": [
+          3,
+          1
+        ],
+        "type_shape_seed": null,
+        "data_shape_seed": [
+          2,
+          2
+        ],
+        "lock_kind": "other",
+        "asset_kind": "other"
+      },
+      {
+        "id": 3,
+        "born_at_ms": 1000,
+        "death_at_ms": null,
+        "birth_block": 1,
+        "tag": null,
+        "pos_seed": [
+          -1.7693411111831665,
+          0.7402845621109009,
+          -34.50374221801758
+        ],
+        "out_point": {
+          "tx_hash": "0xa",
+          "index": 3
+        },
+        "capacity": 4,
+        "data_hex": "0x",
+        "data_bytes": 0,
+        "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000006",
+        "lock_shape_seed": [
+          4,
+          1
+        ],
+        "type_shape_seed": null,
+        "data_shape_seed": [
+          2,
+          2
+        ],
+        "lock_kind": "other",
+        "asset_kind": "other"
+      },
+      {
+        "id": 4,
+        "born_at_ms": 2000,
+        "death_at_ms": 8000,
+        "birth_block": 2,
+        "tag": null,
+        "pos_seed": [
+          -25.18841552734375,
+          1.2053253650665283,
+          4.016536235809326
+        ],
+        "out_point": {
+          "tx_hash": "0xb",
+          "index": 0
+        },
+        "capacity": 5,
+        "data_hex": "0x",
+        "data_bytes": 0,
+        "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000007",
+        "lock_shape_seed": [
+          5,
+          1
+        ],
+        "type_shape_seed": null,
+        "data_shape_seed": [
+          2,
+          2
+        ],
+        "lock_kind": "other",
+        "asset_kind": "other"
+      },
+      {
+        "id": 5,
+        "born_at_ms": 2000,
+        "death_at_ms": null,
+        "birth_block": 2,
+        "tag": null,
+        "pos_seed": [
+          10.266837120056152,
+          4.467949867248535,
+          35.198211669921875
+        ],
+        "out_point": {
+          "tx_hash": "0xb",
+          "index": 1
+        },
+        "capacity": 6,
+        "data_hex": "0x",
+        "data_bytes": 0,
+        "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000004",
+        "lock_shape_seed": [
+          6,
+          1
+        ],
+        "type_shape_seed": null,
+        "data_shape_seed": [
+          2,
+          2
+        ],
+        "lock_kind": "other",
+        "asset_kind": "other"
+      },
+      {
+        "id": 6,
+        "born_at_ms": 7000,
+        "death_at_ms": null,
+        "birth_block": 3,
+        "tag": null,
+        "pos_seed": [
+          -37.63455581665039,
+          -1.1969106197357178,
+          -9.31506633758545
+        ],
+        "out_point": {
+          "tx_hash": "0xr500010",
+          "index": 0
+        },
+        "capacity": 9,
+        "data_hex": "0x",
+        "data_bytes": 0,
+        "content_hash": "0x000000000000000000000000000000000000000000000000000000000000000b",
+        "lock_shape_seed": [
+          9,
+          1
+        ],
+        "type_shape_seed": null,
+        "data_shape_seed": [
+          2,
+          2
+        ],
+        "lock_kind": "other",
+        "asset_kind": "other"
+      },
+      {
+        "id": 7,
+        "born_at_ms": 8000,
+        "death_at_ms": null,
+        "birth_block": 4,
+        "tag": null,
+        "pos_seed": [
+          -36.050472259521484,
+          -10.610566139221191,
+          41.841461181640625
+        ],
+        "out_point": {
+          "tx_hash": "0xe",
+          "index": 0
+        },
+        "capacity": 10,
+        "data_hex": "0x",
+        "data_bytes": 0,
+        "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000008",
+        "lock_shape_seed": [
+          10,
+          1
+        ],
+        "type_shape_seed": null,
+        "data_shape_seed": [
+          2,
+          2
+        ],
+        "lock_kind": "other",
+        "asset_kind": "other"
+      }
+    ],
+    "last_pulse_at_ms": 8000,
+    "recent_links": [
+      {
+        "tx_hash": "0xa",
+        "block": 1,
+        "from_ids": [],
+        "to_ids": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "endpoint_anchors": [
+          {
+            "id": 0,
+            "pos_seed": [
+              19.188806533813477,
+              8.229480743408203,
+              33.032718658447266
+            ],
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+            "resolved": true
+          },
+          {
+            "id": 1,
+            "pos_seed": [
+              3.297882318496704,
+              8.10061264038086,
+              20.489866256713867
+            ],
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+            "resolved": true
+          },
+          {
+            "id": 2,
+            "pos_seed": [
+              3.7966766357421875,
+              1.7670406103134155,
+              19.361539840698242
+            ],
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+            "resolved": true
+          },
+          {
+            "id": 3,
+            "pos_seed": [
+              -1.7693411111831665,
+              0.7402845621109009,
+              -34.50374221801758
+            ],
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000006",
+            "resolved": true
+          }
+        ],
+        "parents": [],
+        "tag": null,
+        "at_ms": 1000
+      },
+      {
+        "tx_hash": "0xb",
+        "block": 2,
+        "from_ids": [
+          0
+        ],
+        "to_ids": [
+          4,
+          5
+        ],
+        "endpoint_anchors": [
+          {
+            "id": 0,
+            "pos_seed": [
+              19.188806533813477,
+              8.229480743408203,
+              33.032718658447266
+            ],
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+            "resolved": true
+          },
+          {
+            "id": 4,
+            "pos_seed": [
+              -25.18841552734375,
+              1.2053253650665283,
+              4.016536235809326
+            ],
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000007",
+            "resolved": true
+          },
+          {
+            "id": 5,
+            "pos_seed": [
+              10.266837120056152,
+              4.467949867248535,
+              35.198211669921875
+            ],
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000004",
+            "resolved": true
+          }
+        ],
+        "parents": [
+          "0xa"
+        ],
+        "tag": null,
+        "at_ms": 2000
+      },
+      {
+        "tx_hash": "0xr500010",
+        "block": 3,
+        "from_ids": [],
+        "to_ids": [
+          6
+        ],
+        "endpoint_anchors": [
+          {
+            "id": 6,
+            "pos_seed": [
+              -37.63455581665039,
+              -1.1969106197357178,
+              -9.31506633758545
+            ],
+            "content_hash": "0x000000000000000000000000000000000000000000000000000000000000000b",
+            "resolved": true
+          }
+        ],
+        "parents": [],
+        "tag": null,
+        "at_ms": 7000
+      },
+      {
+        "tx_hash": "0xe",
+        "block": 4,
+        "from_ids": [
+          4
+        ],
+        "to_ids": [
+          7
+        ],
+        "endpoint_anchors": [
+          {
+            "id": 4,
+            "pos_seed": [
+              -25.18841552734375,
+              1.2053253650665283,
+              4.016536235809326
+            ],
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000007",
+            "resolved": true
+          },
+          {
+            "id": 7,
+            "pos_seed": [
+              -36.050472259521484,
+              -10.610566139221191,
+              41.841461181640625
+            ],
+            "content_hash": "0x0000000000000000000000000000000000000000000000000000000000000008",
+            "resolved": true
+          }
+        ],
+        "parents": [
+          "0xb"
+        ],
+        "tag": null,
+        "at_ms": 8000
+      }
+    ],
+    "total_births": 8,
+    "total_deaths": 2,
+    "stats": {
+      "in_view": 6,
+      "data_bearing": 0,
+      "capacity_shannons": 34,
+      "by_kind": {
+        "wallet": 0,
+        "dex": 0,
+        "cf": 0,
+        "ckbloom": 0,
+        "generic": 6
+      },
+      "by_lock": {
+        "sighash": 0,
+        "multisig": 0,
+        "acp": 0,
+        "omnilock": 0,
+        "other": 6
+      },
+      "by_asset": {
+        "native": 0,
+        "sudt": 0,
+        "xudt": 0,
+        "dao": 0,
+        "spore": 0,
+        "other": 6,
+        "object": 0,
+        "identity": 0
+      },
+      "scripts": {
+        "locks": [],
+        "locks_tail_cells": 0,
+        "locks_tail_scripts": 0,
+        "types": [],
+        "types_tail_cells": 0,
+        "types_tail_scripts": 0,
+        "types_absent": 6,
+        "unidentified": 6
+      }
+    },
+    "display": {
+      "budget": {
+        "cells": 8,
+        "nerve_edges": 8
+      },
+      "members": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        500000
+      ],
+      "residents": [
+        {
+          "id": 500000,
+          "born_at_ms": 0,
+          "death_at_ms": null,
+          "birth_block": 0,
+          "tag": null,
+          "pos_seed": [
+            -26.474586486816406,
+            -6.361757278442383,
+            37.740909576416016
+          ],
+          "out_point": {
+            "tx_hash": "0xr500000",
+            "index": 0
+          },
+          "capacity": 6100000001,
+          "data_hex": "0x",
+          "data_bytes": 0,
+          "content_hash": "0x000000000000000000000000000000000000000000000000000000000007a120",
+          "lock_shape_seed": [
+            500000,
+            1
+          ],
+          "type_shape_seed": null,
+          "data_shape_seed": [
+            500000,
+            2
+          ],
+          "lock_kind": "other",
+          "asset_kind": "dao"
+        }
+      ],
+      "provenance": {
+        "mode": "composed",
+        "source": "ckbadger",
+        "as_of": {
+          "block": 2,
+          "hash": "0xanchor2"
+        },
+        "updated_at_ms": 2000
+      }
+    }
+  }
+}
