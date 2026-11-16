@@ -93,7 +93,14 @@ const PANEL_MENU_WIDTH_PX = 244;
 
 // Build identity sits on the same angular rail as the other HUD modules and
 // shows the full package version and commit hash.
-function BuildChip({ build, compact = false }: { build: BuildInfo; compact?: boolean }) {
+/** `named`: the BUILD label always stands. A bar on a narrow page drops it
+ *  (`.cknerv-build-label`, `hudTheme.ts`) for want of room; MENU has the room,
+ *  and a version with no name beside it is a string of digits. */
+function BuildChip({ build, compact = false, named = false }: {
+  build: BuildInfo;
+  compact?: boolean;
+  named?: boolean;
+}) {
   const [hot, setHot] = useState(false);
   return (
     <a
@@ -122,7 +129,7 @@ function BuildChip({ build, compact = false }: { build: BuildInfo; compact?: boo
         transition: `border-color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}, background ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}, box-shadow ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`,
       }}
     >
-      <span className="cknerv-build-label" style={{ color: HUD_COLORS.dim, fontSize: HUD_TYPE.micro, letterSpacing: 0.9 }}>BUILD</span>
+      <span className={named ? undefined : 'cknerv-build-label'} style={{ color: HUD_COLORS.dim, fontSize: HUD_TYPE.micro, letterSpacing: 0.9 }}>BUILD</span>
       <span style={{ color: hot ? HUD_COLORS.orange : HUD_COLORS.ink, whiteSpace: 'nowrap', textShadow: hot ? `0 0 6px ${rgba(HUD_COLORS.orange, 0.5)}` : 'none', transition: `color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}, text-shadow ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}` }}>{build.version}</span>
     </a>
   );
@@ -484,7 +491,7 @@ export function PhoneMenuContent({
       </div>
       {stageCellsStands ? (
         <div data-phone-menu-row="stage-cells" style={PHONE_MENU_ROW_STYLE}>
-          <CellDisplayControl availableCells={cellCount} capacity={cellCapacity} />
+          <CellDisplayControl availableCells={cellCount} capacity={cellCapacity} named />
         </div>
       ) : null}
       {enrichmentSource || actions ? (
@@ -510,7 +517,7 @@ export function PhoneMenuContent({
       ) : null}
       {build ? (
         <div data-phone-menu-row="build" style={PHONE_MENU_ROW_STYLE}>
-          <BuildChip build={build} />
+          <BuildChip build={build} named />
         </div>
       ) : null}
       {onPanelVisibilityChange ? switches.map((panel) => (
@@ -835,10 +842,14 @@ function CellDisplayControl({
   availableCells,
   capacity = CELL_DISPLAY_MAX,
   compact = false,
+  named = false,
 }: {
   availableCells?: number;
   capacity?: number;
   compact?: boolean;
+  /** The STAGE CELLS label always stands — MENU's row has the room a narrow
+   *  bar did not (`.cknerv-cell-display-label`, `hudTheme.ts`). */
+  named?: boolean;
 }) {
   const quality = useQualityRuntime();
   const display = useCellDisplayRuntime();
@@ -913,7 +924,7 @@ function CellDisplayControl({
       }}
     >
       <span
-        className="cknerv-cell-display-label"
+        className={named ? undefined : 'cknerv-cell-display-label'}
         style={{
           color: HUD_COLORS.dim,
           fontSize: HUD_TYPE.tech,
@@ -1213,7 +1224,8 @@ function RenderQualityControl({ compact = false, reach = 'bar' }: {
       }}
     >
       <span
-        className="cknerv-quality-label"
+        // A narrow bar drops the label (`hudTheme.ts`); MENU's row keeps it.
+        className={hand ? undefined : 'cknerv-quality-label'}
         style={{
           color: HUD_COLORS.dim,
           fontSize: hand ? HUD_TYPE.section : HUD_TYPE.tech,

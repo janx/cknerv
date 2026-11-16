@@ -896,6 +896,25 @@ describe('the phone bar', () => {
     expect(onPanelVisibilityChange).toHaveBeenCalledWith('sound', false);
   });
 
+  it('names every row on every phone — no row wears a class a narrow bar hides', () => {
+    // `hudTheme.ts` drops BUILD under 560 px and QUALITY / STAGE CELLS under
+    // 380 for want of room in a BAR. MENU has the room, and on a 360 px phone
+    // those rules used to leave a version with no name and tiers with no label.
+    const { container } = render(<StatusStrip {...phoneProps} phone />);
+    const menu = openMenu(container);
+    for (const hidden of ['cknerv-build-label', 'cknerv-quality-label', 'cknerv-cell-display-label']) {
+      expect(menu.querySelector(`.${hidden}`), hidden).toBeNull();
+    }
+    expect(menu.textContent).toContain('BUILD');
+    expect(menu.textContent).toContain('QUALITY');
+    expect(menu.textContent).toContain('STAGE CELLS');
+    // …and the bar's own copies keep theirs.
+    const bar = render(<StatusStrip {...phoneProps} compact />).container;
+    expect(bar.querySelector('.cknerv-build-label')).not.toBeNull();
+    expect(bar.querySelector('.cknerv-quality-label')).not.toBeNull();
+    expect(bar.querySelector('.cknerv-cell-display-label')).not.toBeNull();
+  });
+
   it('holds STAGE CELLS only while it stands, and the tiers are its door', () => {
     setStageCellsDisclosed(false);
     const { container } = render(<StatusStrip {...phoneProps} phone />);
