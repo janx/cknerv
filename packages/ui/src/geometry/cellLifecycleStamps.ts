@@ -81,7 +81,14 @@ export interface CellExitHold {
 export interface CellLifecycleStampState {
   /** id → scene-second enter stamp. Absent = `ENTER_STAMP_SENTINEL`. */
   enterAt: Map<number, number>;
-  /** id → scene-second exit stamp. Absent = `EXIT_STAMP_SENTINEL`. */
+  /** id → scene-second exit stamp. Absent = `EXIT_STAMP_SENTINEL`.
+   *
+   * Its keys are exactly the live holds' ids, in queue order, one hold per
+   * id. A stamp is set only where a hold is queued, for a departure — which
+   * by the input contract has no live hold — and every path that ends a hold
+   * (reap, overflow drop, either cancellation) deletes the stamp with it. So
+   * `exitAt.has(id)` is the queue's O(1) membership answer, and it is the
+   * only one: there is no second index to fall out of step with the queue. */
   exitAt: Map<number, number>;
   /** Exit fades in arrival order. One fixed window means arrival order IS
    * expiry order, so the head is always the next slot to come free. */
@@ -115,18 +122,22 @@ function compactCellExitHolds(state: CellLifecycleStampState): void {
   }
 }
 
-/** Drop one live hold by id. Live holds are bounded by `EXIT_HOLD_MAX` and
- * cancellations are rare, so a linear scan beats maintaining a second index. */
-function removeCellExitHold(
-  state: CellLifecycleStampState,
-  id: number,
-): boolean {
-  for (let index = state.head; index < state.holds.length; index += 1) {
-    if (state.holds[index].id !== id) continue;
-    state.holds.splice(index, 1);
-    return true;
+/** Close the gaps this sync's returns left in the queue, keeping arrival
+ * order, in one pass. A live hold whose id has lost its exit stamp is one a
+ * return just cancelled (see `exitAt`). The sync runs this BEFORE it queues
+ * its own departures, so the pass covers only holds from earlier syncs: in
+ * the galaxy, at most `EXIT_HOLD_MAX`, because every frame that queues holds
+ * also takes the hold segment, however large the turnover. */
+function dropCancelledCellExitHolds(state: CellLifecycleStampState): void {
+  const { holds, exitAt } = state;
+  let write = state.head;
+  for (let read = state.head; read < holds.length; read += 1) {
+    const hold = holds[read];
+    if (!exitAt.has(hold.id)) continue;
+    holds[write] = hold;
+    write += 1;
   }
-  return false;
+  holds.length = write;
 }
 
 /** What the stamping rules need to know about one id, resolved by the caller
@@ -136,10 +147,17 @@ export interface CellLifecycleRecord {
   times: CellLifecycleSceneTimes;
 }
 
+/** The two lists are the render set's NET journal (`CellRenderSetUpdate`),
+ * and every journal that moves membership reaches this sync: each list is
+ * duplicate-free, they are disjoint, and every departure was on the stage
+ * before this sync. A staged cell therefore has no live hold — the sync that
+ * brought it back cancelled it — so no departure queues a second hold for its
+ * id, and no entrant's hold can be one this sync queued. `exitAt` mirrors the
+ * queue (see there) on exactly these terms. */
 export interface CellLifecycleSyncInput {
   /** Net stage entrants this sync (absent from the drawn stage before it). */
   entered: readonly number[];
-  /** Net stage departures this sync. */
+  /** Net stage departures this sync (on the drawn stage before it). */
   exited: readonly number[];
   nowS: number;
   /** The record behind an id, or null when nothing is left to draw. */
@@ -177,6 +195,11 @@ export interface CellLifecycleSyncResult {
  * - a return during the fade cancels it, and earns no entrance, because the
  *   cell never fully left;
  * - a cell inside its own birth window keeps the growth gesture exclusively.
+ *
+ * Cost: O(entered + exited), plus one pass over the holds from earlier syncs
+ * when a return cancels one, plus one pass over every live hold while
+ * `drawnElsewhere` is set. Never entered × exited: a stage turnover swaps
+ * thousands of cells in one sync.
  */
 export function syncCellLifecycleStamps(
   state: CellLifecycleStampState,
@@ -200,6 +223,10 @@ export function syncCellLifecycleStamps(
     cancelled: 0,
   };
 
+  // This sync's holds join the queue only after the returns below are out of
+  // it. A return's hold is always from an earlier sync (the lists are
+  // disjoint), so closing its gap never walks, or moves, the departures.
+  const departures: CellExitHold[] = [];
   for (const id of exited) {
     if (drawnElsewhere?.(id)) continue;
     const record = resolve(id);
@@ -208,7 +235,7 @@ export function syncCellLifecycleStamps(
       result.freedImmediately += 1;
       continue;
     }
-    state.holds.push({ id, cell: record.cell, freeAtS: nowS + exitFadeS });
+    departures.push({ id, cell: record.cell, freeAtS: nowS + exitFadeS });
     state.exitAt.set(id, nowS);
     // An enter stamp is deliberately kept: a cell that leaves mid-entrance
     // fades out from wherever its arrival got to, instead of snapping to
@@ -218,8 +245,10 @@ export function syncCellLifecycleStamps(
   }
 
   for (const id of entered) {
-    if (removeCellExitHold(state, id)) {
-      state.exitAt.delete(id);
+    // The exit stamp IS the hold's membership, so an entrant with no fade
+    // running (nearly all of them) costs this one probe. Its hold leaves the
+    // queue in the single pass below.
+    if (state.exitAt.delete(id)) {
       result.exitStampIds.push(id);
       result.cancelled += 1;
       continue;
@@ -236,6 +265,9 @@ export function syncCellLifecycleStamps(
       result.entered += 1;
     }
   }
+
+  if (result.cancelled > 0) dropCancelledCellExitHolds(state);
+  for (const hold of departures) state.holds.push(hold);
 
   // A held cell the overlay pool picked up (a selection landing on it) is
   // drawn twice unless its hold ends here — and it should end: the cell is
