@@ -391,3 +391,29 @@ describe('CellDetailPanel on a phone — BYTES at eight a row (T14)', () => {
     expect(reader.querySelector('[data-cell-data-reader-row="1"]')?.firstElementChild?.textContent).toBe('00008');
   });
 });
+
+describe('CellDetailPanel on a phone — a write held but not replayable', () => {
+  it('states that the write is held, offers nothing to press, and promises no arming', () => {
+    const origin: CellLink = {
+      seq: 7, tx_hash: base.out_point.tx_hash, block: base.birth_block,
+      from_ids: [], to_ids: [base.id], endpoint_anchors: [], parents: [], tag: base.tag, at_ms: 12_000,
+    };
+    const { container } = phone(base, null, { recentLinks: [origin] });
+    turn(container, 'origin');
+    const entry = fact(container, 'memory-trace');
+    expect(valueOf(entry)).toBe('HELD IN MEMORY');
+    expect(entry.getAttribute('data-trace-armed')).toBe('false');
+    expect((entry as HTMLButtonElement).disabled).toBe(true);
+    expect(entry.querySelector('[data-plate-fact-note]')).toBeNull();
+    expect(openPage(container).textContent).not.toContain('VERIFY');
+  });
+
+  it('keeps a record-less ORIGIN to three rows: the clock beside the index\'s one word', () => {
+    const { container } = render(
+      <CellDetailPanel cell={base} handles={createCellConstellationHandles()} phone={PHONE} semanticSource={SOURCE} semanticPhase="error" semanticMessage="the enrichment source could not serve this detail" semanticRecord={null} onClose={() => {}} />,
+    );
+    turn(container, 'origin');
+    expect(factLabels(container)).toEqual(['ORIGIN TX', 'BORN', 'INDEX']);
+    expect(valueOf(fact(container, 'index-status'))).toBe('UNAVAILABLE');
+  });
+});

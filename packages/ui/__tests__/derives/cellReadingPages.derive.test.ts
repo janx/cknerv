@@ -410,3 +410,29 @@ describe('cellReadingPages — TRACE, and which page stands open', () => {
     expect(readingHash('0x1234', 1)).toBe('0x1234');
   });
 });
+
+describe('cellReadingPages — ORIGIN with no record', () => {
+  const recordless = (born: string | null) => model({
+    origin: {
+      ...model().origin,
+      born,
+      proof: null,
+      statusLine: 'the enrichment source could not serve this detail',
+      statusLineColor: '#FF3B3B',
+      statusWord: 'UNAVAILABLE',
+    },
+  });
+
+  it('says why beside the clock in one word, and keeps the page to three rows', () => {
+    const facts = page(cellReadingPages(recordless('2026-11-16 18:03 UTC')), 'origin')!.facts;
+    expect(facts.map((fact) => fact.key)).toEqual(['origin-tx', 'born', 'index-status', 'memory-trace']);
+    expect(facts[2]).toMatchObject({ value: 'UNAVAILABLE', title: 'the enrichment source could not serve this detail', span: 1 });
+    expect(gridRows(facts)).toBe(3);
+  });
+
+  it('gives the whole sentence the row when there is no clock to stand beside', () => {
+    const facts = page(cellReadingPages(recordless(null)), 'origin')!.facts;
+    expect(facts[1]).toMatchObject({ key: 'index-status', value: 'the enrichment source could not serve this detail', span: 2 });
+    expect(gridRows(facts)).toBe(3);
+  });
+});

@@ -78,8 +78,9 @@ export interface PlatePageTag {
  * A paged plate's head: its tags, and the open page's module code.
  *
  * Tags share the row's width (each at least a hand's reach), so four stand
- * wide apart and six still fit a 344 px plate. The code is optional because a
- * row with no room for it is better without it than with half of it.
+ * wide apart and six still fit a 344 px plate (327 px of tags, from the
+ * shipped face's advance widths). The code is optional because a row with no
+ * room for it is better without it than with half of it.
  */
 export function PlatePageTags({ pages, open, onOpen, code, accent, label }: {
   pages: readonly PlatePageTag[];

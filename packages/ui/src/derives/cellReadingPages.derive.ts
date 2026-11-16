@@ -68,11 +68,13 @@ export const CELL_READING_PAGE_CODE: Readonly<Record<CellReadingPageId, string>>
   trace: 'SCAN·03',
 };
 
-/** The most tags the row holds AND the module code at its right end. Measured
- *  live at 344 px (the narrowest phone plate): five tags and `SCAN·01` stand
- *  with room; a sixth tag (TRACE, which only an armed recall adds) leaves no
- *  room for the code, and a code clipped to `SCAN·0` is worse than none — the
- *  TRACE tag names its page by itself. */
+/** The most tags the row holds AND the module code at its right end. From the
+ *  shipped faces' advance widths (Chakra Petch 700 at 10.5 px, tracking 1.4,
+ *  6 px padding a side; `SCAN·01` in Share Tech Mono): five tags and the code
+ *  need 335 px, which the narrowest phone plate's 343 px interior holds; six
+ *  tags need 327 px alone and 387 px with the code, which no phone plate
+ *  holds. A sixth tag (TRACE) only arrives with an armed recall, and a code
+ *  clipped to `SCAN·0` is worse than none — the TRACE tag names its page. */
 export const CELL_READING_CODE_MAX_TAGS = 5;
 
 /** Characters of a 13 px mono value one column holds at the narrowest plate
@@ -194,14 +196,18 @@ export interface CellReadingOrigin {
     accent: string;
     state: string;
     stateColor: string;
+    title?: string;
     /** Under the state while the recall cannot be armed: what arms it. */
     caption: string | null;
     armed: boolean;
     selected: boolean;
   } | null;
-  /** The enrichment's own sentence when it has no record to show. */
+  /** The enrichment's own sentence when it has no record to show… */
   statusLine: string | null;
   statusLineColor?: string;
+  /** …and the one word of it that fits half a row (`NO RECORD`,
+   *  `UNAVAILABLE`), for when the Cell's clock stands beside it. */
+  statusWord?: string | null;
 }
 
 export interface CellReadingTrace {
@@ -447,6 +453,11 @@ function originPage(origin: CellReadingOrigin): CellReadingFact[] {
     title: origin.txHash,
     span: 2,
   }];
+  // The second row: when the Cell was written, and what the index stands on
+  // — its anchor block, or, with no record, why there is none. The why is the
+  // enrichment's sentence when it has the row to itself, and its one word
+  // beside the clock (the sentence on the word's title), so a record-less
+  // ORIGIN is three rows like any other rather than a fourth that scrolls.
   const pair: CellReadingFact[] = [];
   if (origin.born) pair.push({ key: 'born', label: 'BORN', accent, value: origin.born, span: 1 });
   if (origin.proof) {
@@ -458,8 +469,22 @@ function originPage(origin: CellReadingOrigin): CellReadingFact[] {
       title: 'ENRICHMENT ANCHOR · EVERY INDEXED FACT IS AS OF THIS BLOCK',
       span: 1,
     });
+  } else if (origin.statusLine) {
+    const word = origin.born && origin.statusWord ? origin.statusWord : origin.statusLine;
+    pair.push({
+      key: 'index-status',
+      label: 'INDEX',
+      accent,
+      value: word,
+      valueColor: origin.statusLineColor,
+      title: origin.statusLine,
+      span: 1,
+    });
   }
-  facts.push(...pair.map((fact) => ({ ...fact, span: pair.length === 1 ? 2 as const : fact.span })));
+  facts.push(...pair.map((fact) => ({
+    ...fact,
+    span: pair.length === 1 || readingSpan(fact.value) === 2 ? 2 as const : fact.span,
+  })));
   if (origin.trace) {
     facts.push({
       key: 'memory-trace',
@@ -468,6 +493,7 @@ function originPage(origin: CellReadingOrigin): CellReadingFact[] {
       note: origin.trace.caption ?? undefined,
       value: origin.trace.state,
       valueColor: origin.trace.stateColor,
+      title: origin.trace.title,
       action: 'trace',
       enabled: origin.trace.armed,
       on: origin.trace.selected,
@@ -494,17 +520,6 @@ function originPage(origin: CellReadingOrigin): CellReadingFact[] {
       value: origin.consumed.block ? `${short} · ${origin.consumed.block}` : short,
       copy: origin.consumed.txHash,
       title: origin.consumed.txHash,
-      span: 2,
-    });
-  }
-  if (origin.statusLine) {
-    facts.push({
-      key: 'index-status',
-      label: 'INDEX',
-      accent,
-      value: origin.statusLine,
-      valueColor: origin.statusLineColor,
-      title: origin.statusLine,
       span: 2,
     });
   }

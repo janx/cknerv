@@ -2278,11 +2278,16 @@ function CellDetailPanel({
             block: typeof consumed.block === 'number' ? formatBlockRef(consumed.block) : null,
           }
           : null,
+        // A write the session holds but cannot replay (no inputs to route
+        // from) is stated, not offered: the desktop prints only that it is
+        // held, and a `VERIFY ◇◇◇` here would promise an arming that never
+        // comes.
         trace: observed
           ? {
             accent: VIOLET,
-            state: traceStateReadout,
-            stateColor: HUD_COLORS.goldInk,
+            state: onTraceWrite ? traceStateReadout : 'HELD IN MEMORY',
+            stateColor: onTraceWrite ? HUD_COLORS.goldInk : HUD_COLORS.dim,
+            title: onTraceWrite ? undefined : TRACE_CAPTION,
             caption: onTraceWrite
               ? !identityProofComplete
                 ? READING_TRACE_UNARMED
@@ -2296,6 +2301,20 @@ function CellDetailPanel({
         statusLineColor: (presentedSemanticPhase ?? semanticPhase) === 'error'
           ? HUD_COLORS.danger
           : HUD_COLORS.dim,
+        // The sentence's own last word, for half a row: the desktop's four
+        // phase sentences end in these (`RESOLVING SELECTED CELL…`, `WAITING
+        // FOR VALIDATED CONTEXT`, `NO VALIDATED RECORD…`, `…UNAVAILABLE`).
+        statusWord: statusLine === null
+          ? null
+          : (() => {
+            switch (presentedSemanticPhase ?? semanticPhase) {
+              case 'loading': return 'RESOLVING';
+              case 'waiting': return 'WAITING';
+              case 'unavailable': return 'NO RECORD';
+              case 'error': return 'UNAVAILABLE';
+              default: return null;
+            }
+          })(),
       },
       bytes: hasBytes,
       trace,
