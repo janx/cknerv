@@ -55,6 +55,17 @@ export interface PhoneSheetDescription {
   accent: string;
 }
 
+/** A kept slot while something else is shown, or nothing is: out of the
+ *  layout, out of sight and out of reach — and still in the document. */
+const KEPT_SLOT_HIDDEN: CSSProperties = {
+  position: 'absolute',
+  width: 0,
+  height: 0,
+  overflow: 'hidden',
+  visibility: 'hidden',
+  pointerEvents: 'none',
+};
+
 /** How long the sheet takes to arrive and to leave: an object entering the
  *  stage, the rung for exactly that. */
 const SHEET_MOTION_MS = HUD_MOTION.enter;
@@ -72,6 +83,14 @@ const SHEET_MOTION_MS = HUD_MOTION.enter;
  * It arrives and leaves on a slide: what it last held is kept for the length of
  * the slide out, so a closing sheet does not empty before it moves. Under
  * reduced motion it simply stands, and simply goes.
+ *
+ * ⭐ ONE SLOT IS KEPT (`keep`): a node the host hands it from outside — SND·06's
+ * player, which the app mounts — must never be moved or detached, because an
+ * iframe that leaves the document stops, and closing SND·06's surface must
+ * never stop the music (O-9). So with a `keep` the sheet never unmounts: closed,
+ * it stands hidden and out of reach (no occluder, no hit, not in the
+ * accessibility tree), and the kept slot is always in it — shown when its id is
+ * the open one, hidden but alive otherwise.
  */
 export default function PanelSheet({
   id,
@@ -81,6 +100,7 @@ export default function PanelSheet({
   describe,
   onClose,
   onBox,
+  keep,
   reducedMotion,
   children,
 }: {
@@ -100,6 +120,9 @@ export default function PanelSheet({
    *  changes — and `null` the moment the slot empties (not when the slide out
    *  ends): the stage starts back as the sheet starts away. */
   onBox?: (box: PhoneSheetBox | null) => void;
+  /** A slot the sheet keeps mounted for a node handed to it from outside, and
+   *  the id that shows it. */
+  keep?: { id: PhoneSheetId; slotRef: (el: HTMLDivElement | null) => void };
   reducedMotion: boolean;
   /** What a slot holds, rendered by the host that knows the readings, given
    *  the measure it has to fill. Asked for the slot that is leaving too, for
@@ -203,8 +226,10 @@ export default function PanelSheet({
     published.current = null;
   }, []);
 
-  if (shownId === null) return null;
-  const shown = describe(shownId);
+  if (shownId === null && !keep) return null;
+  const idle = shownId === null;
+  const shown = describe(shownId ?? (keep as { id: PhoneSheetId }).id);
+  const keptShown = keep !== undefined && shownId === keep.id;
   const home = open && arrived;
   const side = dock === 'right';
   const motion = reducedMotion
@@ -250,11 +275,13 @@ export default function PanelSheet({
     <section
       ref={sheetRef}
       aria-label={shown.label}
-      data-phone-sheet={shownId}
+      aria-hidden={idle ? true : undefined}
+      data-phone-sheet={idle ? undefined : shownId}
+      data-phone-sheet-idle={idle ? 'true' : undefined}
       data-phone-sheet-dock={dock}
-      data-phone-sheet-state={open ? 'open' : 'leaving'}
-      data-hud-occlusion="true"
-      style={style}
+      data-phone-sheet-state={open ? 'open' : idle ? 'closed' : 'leaving'}
+      data-hud-occlusion={idle ? undefined : 'true'}
+      style={idle ? { ...style, visibility: 'hidden', pointerEvents: 'none' } : style}
     >
       <div
         data-phone-sheet-head
@@ -303,7 +330,16 @@ export default function PanelSheet({
           paddingBottom: side ? PHONE_SHEET_FOOT_PX.right : 0,
         }}
       >
-        {children(shownId, phoneSheetContentWidth(sheetWidth))}
+        {shownId !== null && !keptShown
+          ? children(shownId, phoneSheetContentWidth(sheetWidth))
+          : null}
+        {keep ? (
+          <div
+            ref={keep.slotRef}
+            data-phone-sheet-slot={keep.id}
+            style={keptShown ? undefined : KEPT_SLOT_HIDDEN}
+          />
+        ) : null}
       </div>
     </section>
   );

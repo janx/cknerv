@@ -2135,11 +2135,10 @@ describe('HudOverlay — a phone wears the phone HUD, not the rails', () => {
       <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} />,
     );
     fireEvent.click(container.querySelector('[data-phone-menu-toggle]') as HTMLElement);
-    // STAGE·07 and GL·08 OPEN in the sheet slot (O-9); SND·06 is still the
-    // switch it was until its player has a surface on a phone.
+    // All three OPEN in the sheet slot (O-9); none is a switch.
     const rows = Array.from(container.querySelectorAll<HTMLElement>('[data-phone-menu-switch], [data-phone-menu-open]'));
     expect(rows.map((row) => row.textContent)).toEqual([
-      'SND·06JUKEBOXON',
+      'SND·06JUKEBOXOPEN',
       'STAGE·07STAGE SAMPLEOPEN',
       'GL·08RENDER STATSOPEN',
     ]);
@@ -2476,5 +2475,81 @@ describe('HudOverlay — the stage follows the sheet (T9)', () => {
     } finally {
       vi.restoreAllMocks();
     }
+  });
+});
+
+describe('HudOverlay — the rest of a phone\'s frame (T10)', () => {
+  const phonePage = (width: number, height: number) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('prefers-reduced-motion')
+        ? true
+        : query.includes('min-aspect-ratio')
+          ? width >= height
+          : query.split(',').some((clause) => {
+            const m = /max-(width|height):\s*(\d+)px/.exec(clause);
+            return m ? (m[1] === 'width' ? width : height) <= Number(m[2]) : false;
+          }),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+  };
+
+  it('opens SND·06 from MENU into the slot the sheet keeps for the app\'s player', () => {
+    phonePage(393, 659);
+    const slots: (HTMLDivElement | null)[] = [];
+    const onSoundSheetSlot = vi.fn((el: HTMLDivElement | null) => { slots.push(el); });
+    const onPanelVisibilityChange = vi.fn();
+    const { container } = render(
+      <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} onSoundSheetSlot={onSoundSheetSlot} onSoundVisibleChange={onPanelVisibilityChange} />,
+    );
+    // The slot is in the document before SND·06 is ever opened…
+    const slot = container.querySelector('[data-phone-sheet-slot="sound"]') as HTMLDivElement;
+    expect(slots).toEqual([slot]);
+    fireEvent.click(container.querySelector('[data-phone-menu-toggle]') as HTMLElement);
+    fireEvent.click(container.querySelector('[data-phone-menu-open="sound"]') as HTMLElement);
+    const sheet = container.querySelector('[data-phone-sheet]') as HTMLElement;
+    expect(sheet.dataset.phoneSheet).toBe('sound');
+    expect(sheet.getAttribute('aria-label')).toBe('SND·06 JUKEBOX');
+    expect(sheet.contains(slot)).toBe(true);
+    expect(slot.style.visibility).toBe('');
+    // …and closing the surface keeps it, the same element, hidden but alive.
+    fireEvent.click(container.querySelector('[data-phone-sheet-close] button') as HTMLElement);
+    expect(container.querySelector('[data-phone-sheet-slot="sound"]')).toBe(slot);
+    expect(slot.style.visibility).toBe('hidden');
+    expect(slots).toEqual([slot]);
+    // A phone never writes the desktop's SND·06 switch: it was published once,
+    // on mount, as the default.
+    expect(onPanelVisibilityChange.mock.calls).toEqual([[true]]);
+  });
+
+  it.each([
+    ['in portrait', 393, 659, 659 - 60],
+    ['on its side', 852, 393, 393 - 44],
+  ])('hangs the bands, the alarm and the replay plate from the 44 px bar, clear of the tabs, %s', (_name, width, height, tabsTop) => {
+    phonePage(width, height);
+    vi.useFakeTimers();
+    const { container } = render(
+      <HudOverlay
+        chain={stalled()}
+        peers={peers}
+        localNode={localNode}
+        cellsStats={cellsStats}
+        streamHealth={connectingStreams}
+        backfill={{ done: 1234, total: 65_829, phase: 'boot' }}
+      />,
+    );
+    const band = container.querySelector('[data-stream-health-banner]') as HTMLElement;
+    const alarm = alarmBand(container) as HTMLElement;
+    const plate = container.querySelector('[data-replay-phase="boot"]') as HTMLElement;
+    const tabs = container.querySelector('[data-module-tabs]') as HTMLElement;
+    expect(px(tabs.style.height)).toBe(height - tabsTop);
+    // Everything takes its top from the bar, a stack of one band and one alarm.
+    expect(px(band.style.top)).toBe(STATUS_STRIP_HEIGHTS.phone);
+    expect(px(alarm.style.top)).toBe(STATUS_STRIP_HEIGHTS.phone + px(band.style.height));
+    expect(px(plate.style.top)).toBe(STATUS_STRIP_HEIGHTS.phone + 40 + WARNING_BAR_HEIGHT);
+    // …and the lowest of them, with the plate's two rows of type and its
+    // padding (measured live at ~62 px), ends well above the tabs.
+    expect(px(alarm.style.top) + px(alarm.style.height)).toBeLessThan(tabsTop);
+    expect(px(plate.style.top) + 62).toBeLessThan(tabsTop);
   });
 });

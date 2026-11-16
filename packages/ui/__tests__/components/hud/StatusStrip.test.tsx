@@ -872,9 +872,8 @@ describe('the phone bar', () => {
   });
 
   it('holds QUALITY with 44 px tiers, the chip, the product link, BUILD and the three modules', () => {
-    const onPanelVisibilityChange = vi.fn();
     const onOpenInstrument = vi.fn();
-    const menu = renderMenu({ onPanelVisibilityChange, onOpenInstrument });
+    const menu = renderMenu({ onOpenInstrument });
     expect(screen.getByRole('menu', { name: 'Menu' })).toBe(menu);
 
     const rows = Array.from(menu.querySelectorAll<HTMLElement>('[data-phone-menu-row]')).map(
@@ -896,23 +895,18 @@ describe('the phone bar', () => {
     expect(within(menu).getByRole('link', { name: '1.1.1@2f15937' }).getAttribute('href'))
       .toBe('https://example.invalid/commit/2f15937');
 
-    // The three modules no tab stands for, and only those three. STAGE·07 and
-    // GL·08 OPEN in the slot (O-9) and never write the panel visibility…
+    // The three modules no tab stands for, and only those three, in the
+    // roster's order: each OPENS in the slot (O-9) and none is a switch — a
+    // phone never writes the desktop's panel visibility.
     const opens = within(menu).getAllByRole('menuitem');
-    expect(opens.map((row) => row.dataset.phoneMenuOpen)).toEqual(['stage', 'render']);
+    expect(opens.map((row) => row.dataset.phoneMenuOpen)).toEqual(['stage', 'render', 'sound']);
+    expect(opens.map((row) => row.textContent)).toEqual([
+      'STAGE·07STAGE SAMPLEOPEN', 'GL·08RENDER STATSOPEN', 'SND·06JUKEBOXOPEN',
+    ]);
     for (const row of opens) expect(row.style.height).toBe('44px');
-    fireEvent.click(opens[0]);
-    expect(onOpenInstrument).toHaveBeenCalledWith('stage');
-    fireEvent.click(opens[1]);
-    expect(onOpenInstrument).toHaveBeenCalledWith('render');
-    // …while SND·06 is still a switch until its player has a phone surface.
-    const switches = within(menu).getAllByRole('menuitemcheckbox');
-    expect(switches.map((row) => row.dataset.phoneMenuSwitch)).toEqual(['sound']);
-    expect(switches[0].getAttribute('aria-checked')).toBe('true');
-    expect(switches[0].style.height).toBe('44px');
-    fireEvent.click(switches[0]);
-    expect(onPanelVisibilityChange).toHaveBeenCalledWith('sound', false);
-    expect(onPanelVisibilityChange).toHaveBeenCalledTimes(1);
+    for (const row of opens) fireEvent.click(row);
+    expect(onOpenInstrument.mock.calls).toEqual([['stage'], ['render'], ['sound']]);
+    expect(within(menu).queryAllByRole('menuitemcheckbox')).toEqual([]);
   });
 
   it('names every row on every phone — no row wears a class a narrow bar hides', () => {

@@ -449,7 +449,7 @@ const MENU_SHEET: PhoneSheetDescription = {
   accent: HUD_COLORS.cyanWire,
 };
 
-function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScripts, cellPopulation, cellCount, cellCapacity, enrichmentSource, assetEcosystem, protocolEra, daoState, activityFeed, transactionHorizon, networkAtlas, scriptRegistry, scriptFamilyCensus, backfill, streamHealth, build, topBarActions, colonyCount, producerView, onSoundVisibleChange, onCameraFrame, phoneSheet, onPhoneSheetChange, onPhoneSheetBox }: {
+function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScripts, cellPopulation, cellCount, cellCapacity, enrichmentSource, assetEcosystem, protocolEra, daoState, activityFeed, transactionHorizon, networkAtlas, scriptRegistry, scriptFamilyCensus, backfill, streamHealth, build, topBarActions, colonyCount, producerView, onSoundVisibleChange, onCameraFrame, phoneSheet, onPhoneSheetChange, onPhoneSheetBox, onSoundSheetSlot }: {
   chain: ChainEntry; peers: Peer[]; localNode: ChainNode | undefined; cellsStats: CellsStats;
   /** Public service name; the tab continues to report the observed tip. */
   hostedName?: string;
@@ -507,6 +507,11 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
    *  canvas's), or `null` with no sheet open — what the app's camera slides
    *  the stage by (`stageViewOffset`). */
   onPhoneSheetBox?: (box: PhoneSheetBox | null) => void;
+  /** SND·06's slot in a phone's sheet — the node the app mounts its player
+   *  into on a phone. The sheet keeps it in the document whether or not
+   *  SND·06 is the open sheet, so closing the surface never stops the music
+   *  (O-9); `null` when there is no phone sheet to hold it. */
+  onSoundSheetSlot?: (el: HTMLDivElement | null) => void;
 }) {
   useEffect(() => { injectHudTheme(document); }, []);
 
@@ -1153,7 +1158,15 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
       case 'menu':
         return (
           <div role="menu" aria-label="Menu" data-phone-menu>
-            <PhoneMenuContent {...stripProps} onOpenInstrument={openInstrument} />
+            <PhoneMenuContent
+              build={stripProps.build}
+              cellCount={stripProps.cellCount}
+              cellCapacity={stripProps.cellCapacity}
+              enrichmentSource={stripProps.enrichmentSource}
+              actions={stripProps.actions}
+              panelControls={stripProps.panelControls}
+              onOpenInstrument={openInstrument}
+            />
           </div>
         );
       case 'chain':
@@ -1246,6 +1259,12 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
         return null;
     }
   };
+  // SND·06 is the app's node, not a panel this body draws: its sheet is the
+  // kept slot, and `renderSheet` has nothing to add for it.
+  const soundKeep = useMemo(
+    () => (onSoundSheetSlot ? { id: 'sound' as const, slotRef: onSoundSheetSlot } : undefined),
+    [onSoundSheetSlot],
+  );
   /** The highest a sheet stands: under the bar, and under the alarm when one
    *  is raised — the alarm is the news, and a sheet does not cover it. */
   const sheetTop = alarmStanding ? alarmTop + WARNING_BAR_HEIGHT : topBarHeight;
@@ -1289,6 +1308,7 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
           describe={describeSheet}
           onClose={closeSheet}
           onBox={onPhoneSheetBox}
+          keep={soundKeep}
           reducedMotion={reduced}
         >
           {renderSheet}

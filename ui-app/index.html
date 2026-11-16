@@ -41,6 +41,13 @@
     <meta name="twitter:image:alt" content="CKNERV dual mesh mark with the words In the cells we share, the world’s mind unfolds." />
     <style>
       :root { color-scheme: dark; background:#02030a; }
+      /* No text inflation. A phone browser that decides a block of text is
+         too small for its width enlarges it on its own — iOS Safari most of
+         all, and on rotation — which re-sizes the HUD's type on rungs it never
+         chose and breaks every measure laid out against them (a sheet's zoom,
+         a 44 px row). The HUD sizes its own type; the browser is told to
+         leave it at 100%. Both spellings: Safari reads only the prefix. */
+      html { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
       body { margin:0; overflow:hidden; background:#02030a; color:#7c8794; font-family:'Share Tech Mono','JetBrains Mono Local',ui-monospace,monospace; }
       /* `dvh`, not `vh`. `100vh` is the LARGE viewport — the page box as it
          would be if the browser's own chrome retracted — and a browser toolbar

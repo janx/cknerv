@@ -437,18 +437,15 @@ export interface PhoneMenuContentProps {
   /** The product's own controls (the app's WEB5.INFO link). */
   actions?: ReactNode;
   panelControls?: readonly HudPanelControl[];
-  onPanelVisibilityChange?: (id: string, visible: boolean) => void;
   /** Open one of the instruments MENU lists in the sheet slot (O-9): a row
    *  that opens, not a switch — a phone never writes the desktop's panel
    *  visibility. */
   onOpenInstrument?: (id: string) => void;
 }
 
-/** The instruments MENU OPENS in the slot, in module order. */
-const PHONE_MENU_OPEN_IDS: readonly string[] = ['stage', 'render'];
-/** …and the one it still switches, until SND·06 has a surface of its own on
- *  a phone. */
-const PHONE_MENU_SWITCH_IDS: readonly string[] = ['sound'];
+/** The instruments MENU OPENS in the slot, in module order: the three no
+ *  module tab stands for. */
+const PHONE_MENU_OPEN_IDS: readonly string[] = ['sound', 'stage', 'render'];
 
 /** One row of the menu: a hand's height, and the section rule between rows —
  *  the menu stands on `stageGround` at 0.96, where the strip's 0.07 would be
@@ -464,26 +461,24 @@ const PHONE_MENU_ROW_STYLE: CSSProperties = {
 const PHONE_MENU_FIRST_ROW_STYLE: CSSProperties = { ...PHONE_MENU_ROW_STYLE, borderTop: 0 };
 
 /** A module row: code, name, and the word that says what a press does. */
-function phoneMenuModuleRowStyle(lit: boolean): CSSProperties {
-  return {
-    appearance: 'none',
-    display: 'grid',
-    gridTemplateColumns: '72px minmax(0,1fr) auto',
-    alignItems: 'center',
-    width: '100%',
-    height: TOUCH_TARGET_MIN_PX,
-    padding: '0 12px',
-    border: 0,
-    borderTop: `1px solid ${rgba(HUD_COLORS.cyanWire, 0.16)}`,
-    background: lit ? rgba(HUD_COLORS.cyanWire, 0.035) : 'transparent',
-    color: lit ? HUD_COLORS.cyanWire : HUD_COLORS.dim,
-    fontFamily: HUD_FONTS.mono,
-    fontSize: HUD_TYPE.section,
-    lineHeight: 1,
-    textAlign: 'left',
-    cursor: 'pointer',
-  };
-}
+const PHONE_MENU_MODULE_ROW_STYLE: CSSProperties = {
+  appearance: 'none',
+  display: 'grid',
+  gridTemplateColumns: '72px minmax(0,1fr) auto',
+  alignItems: 'center',
+  width: '100%',
+  height: TOUCH_TARGET_MIN_PX,
+  padding: '0 12px',
+  border: 0,
+  borderTop: `1px solid ${rgba(HUD_COLORS.cyanWire, 0.16)}`,
+  background: 'transparent',
+  color: HUD_COLORS.dim,
+  fontFamily: HUD_FONTS.mono,
+  fontSize: HUD_TYPE.section,
+  lineHeight: 1,
+  textAlign: 'left',
+  cursor: 'pointer',
+};
 
 function PhoneMenuModuleRow({ panel, word }: { panel: HudPanelControl; word: string }) {
   return (
@@ -511,16 +506,13 @@ export function PhoneMenuContent({
   enrichmentSource,
   actions,
   panelControls,
-  onPanelVisibilityChange,
   onOpenInstrument,
 }: PhoneMenuContentProps) {
   const stageCellsStands = stageCellsControlStands(
     useStageCellsDisclosed(),
     useCellDisplayRuntime().mode,
   );
-  const modules = (panelControls ?? []).filter(
-    (panel) => PHONE_MENU_OPEN_IDS.includes(panel.id) || PHONE_MENU_SWITCH_IDS.includes(panel.id),
-  );
+  const modules = (panelControls ?? []).filter((panel) => PHONE_MENU_OPEN_IDS.includes(panel.id));
   return (
     <div data-phone-menu-content style={{ display: 'flex', flexDirection: 'column' }}>
       <div data-phone-menu-row="quality" style={PHONE_MENU_FIRST_ROW_STYLE}>
@@ -557,42 +549,23 @@ export function PhoneMenuContent({
           <BuildChip build={build} named />
         </div>
       ) : null}
-      {modules.map((panel) => (PHONE_MENU_OPEN_IDS.includes(panel.id) ? (
-        onOpenInstrument ? (
-          <button
-            key={panel.id}
-            type="button"
-            role="menuitem"
-            aria-label={`Open ${panel.label}`}
-            data-phone-menu-open={panel.id}
-            className="cknerv-hud-control-button"
-            onClick={(event) => {
-              event.stopPropagation();
-              onOpenInstrument(panel.id);
-            }}
-            style={phoneMenuModuleRowStyle(false)}
-          >
-            <PhoneMenuModuleRow panel={panel} word="OPEN" />
-          </button>
-        ) : null
-      ) : onPanelVisibilityChange ? (
+      {onOpenInstrument ? modules.map((panel) => (
         <button
           key={panel.id}
           type="button"
-          role="menuitemcheckbox"
-          aria-checked={panel.visible}
-          aria-label={`${panel.label} module`}
-          data-phone-menu-switch={panel.id}
+          role="menuitem"
+          aria-label={`Open ${panel.label}`}
+          data-phone-menu-open={panel.id}
           className="cknerv-hud-control-button"
           onClick={(event) => {
             event.stopPropagation();
-            onPanelVisibilityChange(panel.id, !panel.visible);
+            onOpenInstrument(panel.id);
           }}
-          style={phoneMenuModuleRowStyle(panel.visible)}
+          style={PHONE_MENU_MODULE_ROW_STYLE}
         >
-          <PhoneMenuModuleRow panel={panel} word={panel.visible ? 'ON' : 'OFF'} />
+          <PhoneMenuModuleRow panel={panel} word="OPEN" />
         </button>
-      ) : null))}
+      )) : null}
     </div>
   );
 }

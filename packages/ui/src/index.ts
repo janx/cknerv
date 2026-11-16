@@ -28,6 +28,8 @@ export type { HudCameraFrame } from './components/hud/useHudCameraFrame';
 // …and a phone's one sheet slot, which the app owns: its stage closes the
 // sheet, and a sheet opening clears its selection.
 export type { PhoneSheetId, PhoneSheetBox } from './components/hud/phoneSheet';
+// …and which HUD the page wears, so the app knows SND·06 lives in that sheet.
+export { useHudLayoutClass } from './components/hud/hudLayoutClass';
 export {
   snapshotConstellationWorkStats,
   resetConstellationWorkStats,

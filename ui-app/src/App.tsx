@@ -71,6 +71,7 @@ import {
   HUD_MOTION,
   HUD_TYPE,
   HudOverlay,
+  useHudLayoutClass,
   useCoarsePointer,
   useReducedMotion,
   deriveCellPopulationField,
@@ -720,6 +721,10 @@ export default function App({
   // where the module it names happens to be mounted, so the default matches
   // `DEFAULT_PANEL_VISIBILITY.sound` and the HUD publishes every change.
   const [soundVisible, setSoundVisible] = useState(true);
+  // …and where it lives on a phone: in the HUD's sheet, in the slot the
+  // sheet keeps for it (O-9), never as a chip over the module tabs.
+  const soundDocked = useHudLayoutClass() === 'phone';
+  const [soundSheetSlot, setSoundSheetSlot] = useState<HTMLDivElement | null>(null);
   // The dev panel's two readings — whether anyone has asked for it, and
   // whether it is open. The store owns the backtick; App owns what hangs on
   // it. See `tweaks-panel.ts`.
@@ -2422,6 +2427,7 @@ export default function App({
         phoneSheet={phoneSheet}
         onPhoneSheetChange={changePhoneSheet}
         onPhoneSheetBox={setPhoneSheetBox}
+        onSoundSheetSlot={setSoundSheetSlot}
       />
       {/* SND·06. The chip wears a module code, so the module registry's own
           menu lists it and this is what that switch reaches (D-14). It
@@ -2431,6 +2437,8 @@ export default function App({
       {soundVisible ? (
         <Jukebox
           blockPulseAtMs={cellsCache.lastPulseAtMs}
+          docked={soundDocked}
+          slot={soundSheetSlot}
         />
       ) : null}
       {/* Render-stats HUD overlay (DOM sibling of HudOverlay, NOT in-Canvas):

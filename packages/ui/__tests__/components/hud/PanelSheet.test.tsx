@@ -215,3 +215,45 @@ describe('PanelSheet — where it stands, for the stage that follows it (T9)', (
     expect(onBox).toHaveBeenLastCalledWith(null);
   });
 });
+
+describe('PanelSheet — the slot it keeps for a node from outside (T10, O-9)', () => {
+  const keptSheet = (id: PhoneSheetId | null, slotRef: (el: HTMLDivElement | null) => void) => sheet(id, {
+    keep: { id: 'sound', slotRef },
+  });
+
+  it('keeps one slot in the document whether or not its sheet is open, and never re-makes it', () => {
+    const slots: (HTMLDivElement | null)[] = [];
+    const slotRef = vi.fn((el: HTMLDivElement | null) => { slots.push(el); });
+    const { container, rerender } = render(keptSheet(null, slotRef));
+    const slot = container.querySelector('[data-phone-sheet-slot="sound"]') as HTMLDivElement;
+    expect(slot).not.toBeNull();
+    rerender(keptSheet('sound', slotRef));
+    rerender(keptSheet('chain', slotRef));
+    rerender(keptSheet(null, slotRef));
+    // One element, handed over once: an iframe in it is never moved or dropped.
+    expect(container.querySelector('[data-phone-sheet-slot="sound"]')).toBe(slot);
+    expect(slots).toEqual([slot]);
+  });
+
+  it('shows the slot only while its sheet is the open one, and hides it alive otherwise', () => {
+    const { container, rerender } = render(keptSheet('sound', () => {}));
+    const slot = () => container.querySelector('[data-phone-sheet-slot="sound"]') as HTMLElement;
+    expect(slot().style.visibility).toBe('');
+    expect(container.querySelector('[data-held]')).toBeNull();
+    rerender(keptSheet('chain', () => {}));
+    expect(slot().style.visibility).toBe('hidden');
+    expect(slot().style.position).toBe('absolute');
+    expect(container.querySelector('[data-held]')?.textContent).toBe('chain');
+  });
+
+  it('stands closed out of sight, out of reach and out of the occluders', () => {
+    const { container } = render(keptSheet(null, () => {}));
+    expect(container.querySelector('[data-phone-sheet]')).toBeNull();
+    const idle = container.querySelector('[data-phone-sheet-idle]') as HTMLElement;
+    expect(idle.style.visibility).toBe('hidden');
+    expect(idle.style.pointerEvents).toBe('none');
+    expect(idle.getAttribute('aria-hidden')).toBe('true');
+    expect(idle.hasAttribute('data-hud-occlusion')).toBe(false);
+    expect(idle.dataset.phoneSheetState).toBe('closed');
+  });
+});

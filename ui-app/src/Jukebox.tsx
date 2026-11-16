@@ -5,6 +5,7 @@ import {
   useState,
   type CSSProperties,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { HUD_COLORS, HUD_FONTS, HUD_MOTION, HUD_TYPE, rgba } from '@cknerv/ui';
 import {
   createSoundCloudWidget,
@@ -100,6 +101,8 @@ export const DEFAULT_JUKEBOX_PLAYBACK_MODE: JukeboxPlaybackMode = 'single';
 // Match the CELL MESH panel's 302px content width plus 15px inline padding.
 export const JUKEBOX_PANEL_WIDTH_PX = 332;
 export const JUKEBOX_CHIP_HEIGHT_PX = 28;
+/** In a phone's sheet the chip is a row a hand can press. */
+export const JUKEBOX_DOCKED_CHIP_HEIGHT_PX = 44;
 /** The console module code, in the CKB·01 / CELL·03 grammar of the HUD panels —
  *  it is what makes the closed Jukebox read as part of the instrument rather
  *  than as a stray widget dropped on the scene. */
@@ -229,6 +232,48 @@ const panelStyle: CSSProperties = {
     `0 14px 36px ${rgba(HUD_COLORS.ground, 0.68)}, inset 0 0 24px ${rgba(HUD_COLORS.cyanWire, 0.04)}`,
   backdropFilter: 'blur(8px)',
   pointerEvents: 'auto',
+};
+
+// ——— On a phone: SND·06 is a sheet, not a chip ———————————————————————————
+//
+// A floating chip in the bottom-right corner stood ON the phone's DAO·05 tab
+// (measured at every phone geometry). On a phone SND·06 is reached from MENU
+// and opens in the one sheet slot (O-9), so the Jukebox renders INTO the slot
+// the HUD's sheet keeps for it (`docked`, `slot`): no fixed corner, no chip
+// floating over the stage, and the same chip → player sequence inside the
+// sheet. The slot stays in the document while the sheet is closed, so closing
+// the surface never stops the music; STOP is the player's own control.
+const dockedStyle: CSSProperties = {
+  display: 'block',
+  pointerEvents: 'auto',
+  fontFamily: HUD_FONTS.mono,
+};
+const dockedPanelStyle: CSSProperties = {
+  ...panelStyle,
+  width: '100%',
+  maxHeight: undefined,
+  overflowY: 'visible',
+};
+/** The player's own close: a × that also stops the music, floating… */
+const playerCloseStyle: CSSProperties = {
+  appearance: 'none',
+  width: 20,
+  height: 18,
+  marginLeft: 7,
+  padding: 0,
+  border: `1px solid ${rgba(HUD_COLORS.cyanWire, 0.16)}`,
+  background: rgba(HUD_COLORS.ground, 0.3),
+  color: DIM,
+  font: `400 ${HUD_TYPE.emphasis}px/16px ${HUD_FONTS.mono}`,
+  cursor: 'pointer',
+};
+/** …and docked, the word for what it does. */
+const playerStopStyle: CSSProperties = {
+  ...playerCloseStyle,
+  width: 'auto',
+  padding: '0 6px',
+  font: `400 ${HUD_TYPE.tech}px/16px ${HUD_FONTS.mono}`,
+  letterSpacing: 1.05,
 };
 
 function getTrack(trackId: JukeboxTrackId) {
@@ -448,9 +493,14 @@ export interface JukeboxProps {
    *  breathes with the chain rather than on a decorative clock of its own.
    *  Optional — the Jukebox is complete without it. */
   blockPulseAtMs?: number;
+  /** A phone: SND·06 lives in the HUD's sheet, rendered into `slot`, and
+   *  renders nothing at all until there is a slot to render into. */
+  docked?: boolean;
+  /** The sheet's kept slot for SND·06 (`HudOverlay`'s `onSoundSheetSlot`). */
+  slot?: HTMLElement | null;
 }
 
-export default function Jukebox({ blockPulseAtMs }: JukeboxProps) {
+export default function Jukebox({ blockPulseAtMs, docked = false, slot = null }: JukeboxProps) {
   const [open, setOpen] = useState(false);
   const [selectedTrackId, setSelectedTrackId] =
     useState<JukeboxTrackId>(DEFAULT_JUKEBOX_TRACK_ID);
@@ -517,7 +567,10 @@ export default function Jukebox({ blockPulseAtMs }: JukeboxProps) {
   }, [open]);
 
   useEffect(() => {
-    if (!open) return;
+    // Docked in a phone's sheet the player is not modal: Escape belongs to the
+    // sheet, which closes its surface — and closing the surface must never
+    // stop the music, which this handler would.
+    if (!open || docked) return;
     // CAPTURE, because this window is modal while it is open: it takes focus,
     // traps it, and restores it on close. Escape belongs to whatever is
     // innermost, and nothing is further in than a modal — the inspection card's
@@ -530,7 +583,7 @@ export default function Jukebox({ blockPulseAtMs }: JukeboxProps) {
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [close, open]);
+  }, [close, docked, open]);
 
   useEffect(() => {
     if (!open || !frameReady || !frameRef.current) return;
@@ -708,19 +761,22 @@ export default function Jukebox({ blockPulseAtMs }: JukeboxProps) {
     selectedTrackId,
   ]);
 
-  return (
+  if (docked && !slot) return null;
+  const tree = (
     <div
       data-jukebox
       data-jukebox-open={open ? 'true' : 'false'}
+      data-jukebox-docked={docked ? 'true' : undefined}
       // An occluder of the scene like any rail: the Cell inspection layout
       // scores it as an obstacle and dims it under a plate, which is what keeps
       // the chip — and the open player — from printing through the transparent
       // CELL SCAN window onto the braid drawn on the canvas beneath. Without
       // the attribute it was the one HUD surface the walk could not see.
-      data-hud-occlusion="true"
+      // (Docked, the sheet it stands in is the occluder.)
+      data-hud-occlusion={docked ? undefined : 'true'}
       onClick={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}
-      style={floatingStyle}
+      style={docked ? dockedStyle : floatingStyle}
     >
       {!open ? (
         <button
@@ -740,7 +796,8 @@ export default function Jukebox({ blockPulseAtMs }: JukeboxProps) {
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'flex-start',
-            height: JUKEBOX_CHIP_HEIGHT_PX,
+            height: docked ? JUKEBOX_DOCKED_CHIP_HEIGHT_PX : JUKEBOX_CHIP_HEIGHT_PX,
+            width: docked ? '100%' : undefined,
             padding: '0 9px',
             // NO BOX. The chip drew a full 1px cyan border AND the two orange
             // brackets below — a box-plus-brackets form no panel in the HUD
@@ -804,7 +861,7 @@ export default function Jukebox({ blockPulseAtMs }: JukeboxProps) {
           data-jukebox-frame-ready={frameReady ? 'true' : 'false'}
           data-jukebox-fade-start-ms={fadeStartMs ?? undefined}
           data-jukebox-loop-at-ms={loopAtMs ?? undefined}
-          style={panelStyle}
+          style={docked ? dockedPanelStyle : panelStyle}
         >
           <div
             style={{
@@ -849,23 +906,15 @@ export default function Jukebox({ blockPulseAtMs }: JukeboxProps) {
               ref={closeRef}
               type="button"
               className="cknerv-hud-control-button cknerv-touch-target"
-              aria-label="Close Jukebox player"
+              aria-label={docked ? 'Stop the Jukebox' : 'Close Jukebox player'}
               title="Close and stop playback"
               onClick={close}
-              style={{
-                appearance: 'none',
-                width: 20,
-                height: 18,
-                marginLeft: 7,
-                padding: 0,
-                border: `1px solid ${rgba(HUD_COLORS.cyanWire, 0.16)}`,
-                background: rgba(HUD_COLORS.ground, 0.3),
-                color: DIM,
-                font: `400 ${HUD_TYPE.emphasis}px/16px ${HUD_FONTS.mono}`,
-                cursor: 'pointer',
-              }}
+              // Docked, the sheet's own × closes the surface and keeps the
+              // music; this control STOPS it, and says so in words rather
+              // than wearing a second × an inch from the first.
+              style={docked ? playerStopStyle : playerCloseStyle}
             >
-              ×
+              {docked ? 'STOP' : '×'}
             </button>
           </div>
 
@@ -1031,4 +1080,5 @@ export default function Jukebox({ blockPulseAtMs }: JukeboxProps) {
       ) : null}
     </div>
   );
+  return docked && slot ? createPortal(tree, slot) : tree;
 }

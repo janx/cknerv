@@ -72,6 +72,15 @@ describe('HudOverlay wiring', () => {
     expect(missed.indexOf('if (phoneSheetRef.current !== null) {')).toBeLessThan(missed.indexOf('clearCellSelection();'));
   });
 
+  it('docks SND·06 in a phone\'s sheet: the HUD hands the slot, the Jukebox renders into it', () => {
+    const hudWiring = APP_SOURCE.match(/<HudOverlay[\s\S]*?\/>/)?.[0] ?? '';
+    expect(hudWiring).toContain('onSoundSheetSlot={setSoundSheetSlot}');
+    expect(APP_SOURCE).toContain("const soundDocked = useHudLayoutClass() === 'phone';");
+    const jukebox = APP_SOURCE.slice(APP_SOURCE.indexOf('<Jukebox'), APP_SOURCE.indexOf('/>', APP_SOURCE.indexOf('<Jukebox')));
+    expect(jukebox).toContain('docked={soundDocked}');
+    expect(jukebox).toContain('slot={soundSheetSlot}');
+  });
+
   it('mounts the site link in the top bar independently of the sound module', () => {
     const hudWiring = APP_SOURCE.slice(APP_SOURCE.indexOf('<HudOverlay'), APP_SOURCE.indexOf('{soundVisible ?'));
     expect(hudWiring).toContain('topBarActions={TOP_BAR_ACTIONS}');
