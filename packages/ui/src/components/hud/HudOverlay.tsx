@@ -33,7 +33,7 @@ import {
   rgba,
   viewportMinusSafeArea,
 } from './hudTheme';
-import { revealStageStyle } from './primitives';
+import { revealStageStyle, STAT_ROW_LIFTED_HEIGHT_PX } from './primitives';
 import { stageCellsControlStands, useStageCellsDisclosed } from './stageCellsDisclosure';
 import { useCellDisplayRuntime } from '../../tweaks/cellDisplay';
 import StatusStrip, {
@@ -187,6 +187,45 @@ const PANEL_SCROLL_STYLE: CSSProperties = {
 };
 
 const CHAIN_CLUSTER_STYLE: CSSProperties = { display: 'flex', flex: '1 1 auto', flexDirection: 'row', gap: LEFT_PANEL_GAP_PX, alignItems: 'flex-start', minHeight: 0, maxWidth: '100%', overflowX: 'auto', overflowY: 'hidden', overscrollBehavior: 'contain', scrollbarWidth: 'thin', scrollbarColor: `${rgba(HUD_COLORS.orange, 0.35)} transparent`, pointerEvents: 'none' };
+
+// ——— A SHORT RAIL KEEPS CKB·01'S HEAD —————————————————————————————————————
+//
+// The rail is one bounded column: the chain cluster above, the bottom stack
+// (DAO·05 over ECG·04) pinned to the floor. The stack used to be `0 0 auto` —
+// it never gave a pixel — so on a rail shorter than the two of them the
+// cluster alone gave way, all the way to zero: measured on a phone on its side
+// (852×393) CKB·01 had NO height, and the 342 px stack still ran 37 px of
+// PULSE past the bottom of a 282 px rail. Now the stack gives way too — its
+// DAO pane is a scroller, so that is the pane that shrinks — and the cluster
+// never gives up the panel's head.
+/** CKB·01's head: the panel's top padding, its title, the title's margin and
+ *  the tip row — the panel's name and the one number it exists to show.
+ *
+ *  The 13 and the 11 are `HudPanel`'s padding and `PanelHeader`'s margin,
+ *  restated for the reason `HUD_PANEL_FRAME_PX` is (a test reads both off the
+ *  rendered panel); the 19 is the title's line box at `panelTitle` in the
+ *  display face, measured live (headless Chromium, fonts loaded, `4fb88e78`).
+ *  At the folded measure `COMMON KNOWLEDGE BASE` takes two lines — 87 px in
+ *  all; at the full one, one — 68. */
+const HUD_PANEL_PAD_TOP_PX = 13;
+const PANEL_HEADER_GAP_PX = 11;
+const CHAIN_TITLE_LINE_PX = 19;
+function chainPanelHeadPx(folded: boolean): number {
+  return HUD_PANEL_PAD_TOP_PX
+    + (folded ? 2 : 1) * CHAIN_TITLE_LINE_PX
+    + PANEL_HEADER_GAP_PX
+    + STAT_ROW_LIFTED_HEIGHT_PX.hero;
+}
+const CHAIN_CLUSTER_HEAD_STYLE: Record<'full' | 'folded', CSSProperties> = {
+  full: { ...CHAIN_CLUSTER_STYLE, minHeight: chainPanelHeadPx(false) },
+  folded: { ...CHAIN_CLUSTER_STYLE, minHeight: chainPanelHeadPx(true) },
+};
+/** The bottom stack: pinned to the rail's floor by its auto margin while there
+ *  is room, and shrinkable when there is not. */
+const BOTTOM_STACK_STYLE: CSSProperties = { marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: LEFT_PANEL_GAP_PX, alignItems: 'flex-start', minHeight: 0, maxWidth: '100%', flex: '0 1 auto' };
+/** DAO·05's pane is the part of the stack that gives way: it already scrolls,
+ *  and ECG·04 under it is a strip chart that cannot. */
+const DAO_PANE_STYLE: CSSProperties = { ...PANEL_SCROLL_STYLE, flex: '0 1 auto' };
 const PANEL_FLOW: CSSProperties = { position: 'relative' };
 const PULSE_ANCHOR_STYLE: CSSProperties = { position: 'relative', flex: '0 0 auto', maxWidth: '100%' };
 // The panel widths are constants, so their flow styles are constants too: a
@@ -258,6 +297,7 @@ const RAILS_COLLAPSE_MAX_WIDTH_PX = RAILS_FULL_WIDTH_PX + RAILS_COLLAPSE_HOLE_PX
 const RAILS_COLLAPSE_QUERY = `(max-width: ${RAILS_COLLAPSE_MAX_WIDTH_PX}px)`;
 
 export {
+  chainPanelHeadPx,
   HUD_PANEL_FRAME_PX,
   MESH_PANEL_WIDTH_PX,
   RAILS_FULL_WIDTH_PX,
@@ -1069,7 +1109,9 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
             <div
               className="cknerv-chain-cluster"
               data-hud-chain-cluster
-              style={CHAIN_CLUSTER_STYLE}
+              style={chainPanelVisible
+                ? CHAIN_CLUSTER_HEAD_STYLE[railsCollapsed ? 'folded' : 'full']
+                : CHAIN_CLUSTER_STYLE}
             >
               {chainPanelVisible ? (
                 <div
@@ -1126,13 +1168,13 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
           {daoPanelVisible || panelVisibility.pulse ? (
             <div
               data-hud-bottom-stack
-              style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: LEFT_PANEL_GAP_PX, alignItems: 'flex-start', minHeight: 0, maxWidth: '100%', flex: '0 0 auto' }}
+              style={BOTTOM_STACK_STYLE}
             >
               {daoPanelVisible ? (
                 <div
                   className="cknerv-chain-panel-scroll"
                   data-hud-panel="dao"
-                  style={bootPanelStyle('dao', PANEL_SCROLL_STYLE)}
+                  style={bootPanelStyle('dao', DAO_PANE_STYLE)}
                 >
                   <DaoStatePanel
                     source={enrichmentSource}

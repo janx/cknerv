@@ -80,6 +80,7 @@ vi.mock('../../../src/components/hud/CellNucleusPortrait', () => ({
 }));
 
 import HudOverlay, {
+  chainPanelHeadPx,
   RAILS_COLLAPSE_HOLE_PX,
   RAILS_COLLAPSE_MAX_WIDTH_PX,
   RAILS_FULL_WIDTH_PX,
@@ -916,6 +917,63 @@ describe('HudOverlay', () => {
     fireEvent.click(getByRole('menuitemcheckbox', { name: 'NERVOS DAO panel' }));
     expect(container.querySelector('[data-hud-panel="dao"]')).toBeNull();
     expect(container.querySelector('[data-hud-panel="chain"]')).not.toBeNull();
+  });
+
+  it('keeps CKB·01’s head on a short rail, and lets the bottom stack give way', () => {
+    // 900 × 520: a short desktop window with the rails collapsed. jsdom lays
+    // nothing out, so the rule is read where it is written — the styles the
+    // rail's column flexes by. Live on a phone on its side (852 × 393) the
+    // stack was `0 0 auto`: CKB·01 got zero height and PULSE ran 37 px past
+    // the rail's floor.
+    viewport(900);
+    vi.useFakeTimers();
+    const { container } = render(
+      <HudOverlay
+        chain={chain}
+        peers={peers}
+        localNode={localNode}
+        cellsStats={cellsStats}
+        enrichmentSource={enrichmentSource}
+        daoState={daoState}
+      />,
+    );
+    tick(BOOT_SETTLED_MS);
+    const cluster = container.querySelector('[data-hud-chain-cluster]') as HTMLElement;
+    const stack = container.querySelector('[data-hud-bottom-stack]') as HTMLElement;
+    const dao = stack.querySelector('[data-hud-panel="dao"]') as HTMLElement;
+    const pulse = stack.querySelector('[data-hud-pulse-anchor]') as HTMLElement;
+
+    // The stack still stands on the floor, and now it can give way…
+    expect(stack.style.marginTop).toBe('auto');
+    expect(stack.style.flex).toBe('0 1 auto');
+    expect(stack.style.minHeight).toBe('0');
+    // …by its DAO pane, which scrolls; the strip chart under it does not.
+    expect(dao.style.flex).toBe('0 1 auto');
+    expect(dao.style.minHeight).toBe('0');
+    expect(dao.style.overflowY).toBe('auto');
+    expect(pulse.style.flex).toBe('0 0 auto');
+    // …and the cluster never gives up CKB·01's head: two title lines at the
+    // folded measure.
+    expect(chainPanelHeadPx(true)).toBe(87);
+    expect(cluster.style.minHeight).toBe(`${chainPanelHeadPx(true)}px`);
+    expect(cluster.style.flex).toBe('1 1 auto');
+
+    // The head is what the panel renders: its padding, its title's margin and
+    // the tip row are the numbers the head is summed from.
+    const panel = container.querySelector('[data-hud-panel="chain"] [data-hud-occlusion="true"]') as HTMLElement;
+    expect(panel.style.padding).toBe('13px 15px');
+    expect((panel.querySelector(':scope > div') as HTMLElement).style.marginBottom).toBe('11px');
+    expect((panel.querySelector('[data-hud-stat-lift="hero"]') as HTMLElement).style.height).toBe('25px');
+  });
+
+  it('keeps one title line of head at the full measure', () => {
+    viewport(1600);
+    const { container } = render(
+      <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} />,
+    );
+    const cluster = container.querySelector('[data-hud-chain-cluster]') as HTMLElement;
+    expect(chainPanelHeadPx(false)).toBe(68);
+    expect(cluster.style.minHeight).toBe(`${chainPanelHeadPx(false)}px`);
   });
 
   it('uses a two-row top bar and offsets both panel rails on narrow screens', () => {
