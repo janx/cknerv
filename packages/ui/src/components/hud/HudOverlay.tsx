@@ -59,7 +59,7 @@ import BlockCadenceEcg from './BlockCadenceEcg';
 import DaoStatePanel from './DaoStatePanel';
 import { canRenderDaoStateReadout } from './DaoStateReadout';
 import NetworkPanel from './NetworkPanel';
-import BackfillBar from './BackfillBar';
+import BackfillBar, { REPLAY_PLATE_MAX_WIDTH_PX, REPLAY_PLATE_SIDES_PX } from './BackfillBar';
 import BootSequenceBanner from './BootSequenceBanner';
 import StageComposingBanner from './StageComposingBanner';
 import { TOP_BAND_HEIGHT } from './TopBand';
@@ -87,7 +87,8 @@ import { MODULE_TABS_HEIGHT_PX } from './ModuleTabs';
 import {
   isPhoneMenuInstrumentId,
   PHONE_SHEET_COMMON_MEASURE_PX,
-  PHONE_SHEET_SIDE_WIDTH_PX,
+  phoneSheetBandPlate,
+  phoneSheetTakesAcrossPx,
   type PhoneSheetBox,
   type PhoneSheetId,
 } from './phoneSheet';
@@ -1279,6 +1280,12 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
   /** The highest a sheet stands: under the bar, and under the alarm when one
    *  is raised — the alarm is the news, and a sheet does not cover it. */
   const sheetTop = alarmStanding ? alarmTop + WARNING_BAR_HEIGHT : topBarHeight;
+  /** The replay plate stands over the stage, so with a sheet open beside the
+   *  stage it stands in the band the sheet leaves, not across the sheet. */
+  const sheetTakesAcross = sheet !== null ? phoneSheetTakesAcrossPx(phoneDock) : 0;
+  const replayPlateAcross = sheetTakesAcross > 0
+    ? phoneSheetBandPlate(sheetTakesAcross, REPLAY_PLATE_MAX_WIDTH_PX, REPLAY_PLATE_SIDES_PX)
+    : null;
 
   return (
     <div
@@ -1338,7 +1345,7 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
           tabBootStyles={tabBootStyles}
           menuOpen={sheet === 'menu'}
           onMenuPress={pressMenu}
-          tabsGiveWay={phoneDock === 'right' && sheet !== null ? PHONE_SHEET_SIDE_WIDTH_PX : 0}
+          tabsGiveWay={sheetTakesAcross}
         />
       ) : (
         <StatusStrip
@@ -1547,7 +1554,7 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
       {bootReadoutVisible ? null : (
         <BackfillBar
           backfill={backfill ?? null}
-          style={{ top: topBarHeight + (streamInterrupted ? 40 : 10) + alarmBandHeight }}
+          style={{ top: topBarHeight + (streamInterrupted ? 40 : 10) + alarmBandHeight, ...replayPlateAcross }}
         />
       )}
     </div>

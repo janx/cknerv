@@ -12,6 +12,10 @@ import { replayPresentation } from './replayPresentation';
 
 const fmt = (n: number) => n.toLocaleString('en-US');
 
+/** The plate's widest measure, and what it keeps clear of the page's sides. */
+export const REPLAY_PLATE_MAX_WIDTH_PX = 320;
+export const REPLAY_PLATE_SIDES_PX = 24;
+
 export default function BackfillBar({ backfill, style }: {
   backfill: ActiveReplayProgress | null; style?: CSSProperties;
 }) {
@@ -30,7 +34,7 @@ export default function BackfillBar({ backfill, style }: {
         top: 40,
         left: '50%',
         transform: 'translateX(-50%)',
-        width: `min(320px, ${viewportMinusSafeArea('width', 24)})`,
+        width: `min(${REPLAY_PLATE_MAX_WIDTH_PX}px, ${viewportMinusSafeArea('width', REPLAY_PLATE_SIDES_PX)})`,
         boxSizing: 'border-box',
         padding: '9px 13px 10px',
         // A replay banner is a floating object — it arrives because something

@@ -1,8 +1,38 @@
-import type { ReactNode } from 'react';
+import { createContext, useContext, type CSSProperties, type ReactNode } from 'react';
 import { HUD_COLORS, HUD_FONTS, HUD_TYPE, rgba } from '@cknerv/ui';
+import type { StageBand } from './stage-view-offset';
 
 /** `data-*` hooks, so each notice keeps its own handle for tests and probes. */
 type DataHooks = Readonly<Record<`data-${string}`, string | boolean>>;
+
+/** The notice's widest measure, and what it keeps clear of a band's sides. */
+const STAGE_NOTICE_MAX_WIDTH_PX = 420;
+const STAGE_NOTICE_SIDE_PX = 24;
+
+/**
+ * WHERE THE NOTICE STANDS WHILE A PHONE'S SHEET COVERS PART OF THE STAGE: at
+ * the centre of the band the sheet leaves (`phoneSheetBand`, the band the
+ * picture slides into), no wider than that band less its sides. Without a band
+ * it stands where it always has — the centre of the page.
+ *
+ * The page's centre is not the stage's once a sheet stands beside it: on a
+ * phone on its side (852×393, a 360 px sheet at x 433) the centred notice
+ * stood across the sheet's edge, half of it under the sheet.
+ */
+export function stageNoticePlacement(band: StageBand): { left: number; top: number; maxWidth: number } {
+  return {
+    left: (band.left + band.right) / 2,
+    top: (band.top + band.bottom) / 2,
+    maxWidth: Math.max(0, Math.min(STAGE_NOTICE_MAX_WIDTH_PX, band.right - band.left - 2 * STAGE_NOTICE_SIDE_PX)),
+  };
+}
+
+/**
+ * The band of the stage a phone's open sheet leaves, handed down by the page
+ * that knows where its sheet stands (App); `null` — the default, and every
+ * page with no sheet open — is the whole page.
+ */
+export const StageNoticeBand = createContext<StageBand | null>(null);
 
 /**
  * The page's one frame for "the stage is not there": a system line in the
@@ -15,23 +45,30 @@ type DataHooks = Readonly<Record<`data-${string}`, string | boolean>>;
  * after the boot shell has left (`RenderFaultNotice`). `role="alert"`: either
  * one arrives unbidden, in the middle of a page the reader was watching.
  */
-export function StageNotice({ heading, children, frame, reload }: {
+export function StageNotice({ heading, children, frame, reload, band = null }: {
   heading: string;
   children: ReactNode;
   frame: DataHooks;
   reload: DataHooks;
+  /** The band of the stage a phone's sheet leaves, when one stands. */
+  band?: StageBand | null;
 }) {
+  // Off a phone's sheet the page's centre, as it always was; beside or over
+  // one, the centre of the band the sheet leaves.
+  const placed: CSSProperties = band === null
+    ? { left: '50%', top: '50%', maxWidth: 'min(420px, calc(100vw - 48px))' }
+    : stageNoticePlacement(band);
   return (
     <div
       {...frame}
       role="alert"
       style={{
         position: 'fixed',
-        left: '50%',
-        top: '50%',
+        left: placed.left,
+        top: placed.top,
         zIndex: 14,
         transform: 'translate(-50%, -50%)',
-        maxWidth: 'min(420px, calc(100vw - 48px))',
+        maxWidth: placed.maxWidth,
         padding: '13px 16px 14px',
         border: `1px solid ${rgba(HUD_COLORS.danger, 0.34)}`,
         background: rgba(HUD_COLORS.stageGround, 0.96),
@@ -78,11 +115,15 @@ export function StageNotice({ heading, children, frame, reload }: {
 /** The stage is gone and nothing else on the page can say so: the HUD is DOM
  *  and goes on reading the chain perfectly over a black canvas. */
 export function GlContextLostNotice() {
+  // A notice in the middle of a page the reader was watching: with a phone's
+  // sheet open, the middle of what the sheet leaves of the stage.
+  const band = useContext(StageNoticeBand);
   return (
     <StageNotice
       heading="THE GPU RECLAIMED THE STAGE"
       frame={{ 'data-gl-context': 'lost' }}
       reload={{ 'data-gl-context-reload': true }}
+      band={band}
     >
       The browser took this page's drawing context back — memory
       pressure, a long spell in the background, or another tab. The

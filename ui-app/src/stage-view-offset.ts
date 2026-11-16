@@ -22,20 +22,53 @@ export interface StageViewOffset {
 
 export const NO_STAGE_VIEW_OFFSET: StageViewOffset = Object.freeze({ x: 0, y: 0 });
 
+/** A band of the stage, in the canvas's coordinates. */
+export interface StageBand {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
 /**
- * THE STAGE FOLLOWS THE SHEET (the plan's T9, D-7): the offset that centres the
- * fitted hole in the band a phone's sheet leaves visible.
+ * THE BAND A PHONE'S SHEET LEAVES: the fitted hole — the stage between the bar
+ * and the tabs (`useHudCameraFrame`) — less what the sheet covers of it, along
+ * the one axis it docks on. Under the stage in portrait it is
+ * `[hole.top, sheet.top]`; beside it on its side `[hole.left, sheet.left]`. A
+ * sheet's edge outside the hole is held to it, so the band is never inverted.
  *
- * The camera was fitted to the hole — the stage between the bar and the tabs
- * (`useHudCameraFrame`) — and a sheet standing over part of it does not refit
- * anything. What it does is move the band the reader can see: under the stage
- * in portrait the band is `[hole.top, sheet.top]`, beside it on its side
- * `[hole.left, sheet.left]`. The picture slides by the distance between the
- * hole's centre and that band's, along the one axis the sheet docks on.
+ * The one band every reader of "where the stage still shows" takes its place
+ * from: the picture slides into it (`stageViewOffset`), and the stage's notice
+ * stands in it (`StageNotice`). No sheet is the whole hole.
  *
  * Everything is in the canvas's coordinates — the frame's, and the sheet box's
- * (`PhoneSheetBox`). No sheet, or a sheet that leaves the hole whole, is no
- * offset.
+ * (`PhoneSheetBox`).
+ */
+export function phoneSheetBand(
+  sheet: PhoneSheetBox | null,
+  viewport: { width: number; height: number },
+  hole: HudHole,
+): StageBand {
+  const top = hole.top ?? 0;
+  const bottom = hole.bottom ?? viewport.height;
+  const whole = { left: hole.left, top, right: hole.right, bottom };
+  if (sheet === null) return whole;
+  if (sheet.dock === 'bottom') {
+    return { ...whole, bottom: Math.min(bottom, Math.max(top, sheet.top)) };
+  }
+  return { ...whole, right: Math.min(hole.right, Math.max(hole.left, sheet.left)) };
+}
+
+/**
+ * THE STAGE FOLLOWS THE SHEET (the plan's T9, D-7): the offset that centres the
+ * fitted hole in the band a phone's sheet leaves visible (`phoneSheetBand`).
+ *
+ * The camera was fitted to the hole, and a sheet standing over part of it does
+ * not refit anything. What it does is move the band the reader can see. The
+ * picture slides by the distance between the hole's centre and that band's,
+ * along the one axis the sheet docks on.
+ *
+ * No sheet, or a sheet that leaves the hole whole, is no offset.
  */
 export function stageViewOffset(
   sheet: PhoneSheetBox | null,
@@ -43,15 +76,12 @@ export function stageViewOffset(
   hole: HudHole,
 ): StageViewOffset {
   if (sheet === null) return NO_STAGE_VIEW_OFFSET;
+  const band = phoneSheetBand(sheet, viewport, hole);
   if (sheet.dock === 'bottom') {
-    const top = hole.top ?? 0;
-    const bottom = hole.bottom ?? viewport.height;
-    const bandBottom = Math.min(bottom, Math.max(top, sheet.top));
-    const y = (bottom - bandBottom) / 2;
+    const y = ((hole.bottom ?? viewport.height) - band.bottom) / 2;
     return y > 0 ? { x: 0, y } : NO_STAGE_VIEW_OFFSET;
   }
-  const bandRight = Math.min(hole.right, Math.max(hole.left, sheet.left));
-  const x = (hole.right - bandRight) / 2;
+  const x = (hole.right - band.right) / 2;
   return x > 0 ? { x, y: 0 } : NO_STAGE_VIEW_OFFSET;
 }
 

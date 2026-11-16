@@ -155,7 +155,7 @@ import type {
 import Tweaks from './Tweaks';
 import Jukebox from './Jukebox';
 import TopBarSiteLink from './TopBarSiteLink';
-import { GlContextLostNotice } from './StageNotice';
+import { GlContextLostNotice, StageNoticeBand } from './StageNotice';
 // The view's face for a render error after the boot shell has left. The root
 // boundary in `startup.tsx` takes it from this chunk (`LoadedView.FaultNotice`)
 // so the bootstrap entry never loads the HUD theme the notice wears.
@@ -215,7 +215,7 @@ import {
 } from './runtime-config';
 import { restoreCellGalaxyFocus } from './cell-galaxy-focus';
 import CameraFraming, { useInitialStageCamera } from './CameraFraming';
-import { NO_STAGE_VIEW_OFFSET, stageViewOffset } from './stage-view-offset';
+import { NO_STAGE_VIEW_OFFSET, phoneSheetBand, stageViewOffset } from './stage-view-offset';
 import { useInspectionExit } from './inspection-exit';
 import { useTweaksPanel } from './tweaks-panel';
 
@@ -845,6 +845,15 @@ export default function App({
     () => (cameraFrame
       ? stageViewOffset(phoneSheetBox, cameraFrame, cameraFrame.hole)
       : NO_STAGE_VIEW_OFFSET),
+    [phoneSheetBox, cameraFrame],
+  );
+  // The same band, for what stands at the stage's centre (the GL-loss notice):
+  // with a sheet open, the centre of what the sheet leaves; with none, `null`,
+  // and the notice keeps the page's centre.
+  const stageNoticeBand = useMemo(
+    () => (phoneSheetBox && cameraFrame
+      ? phoneSheetBand(phoneSheetBox, cameraFrame, cameraFrame.hole)
+      : null),
     [phoneSheetBox, cameraFrame],
   );
   // …and the selection's slide (T12): the branch taken when no sheet is open.
@@ -2454,7 +2463,9 @@ export default function App({
           is DOM and goes on reading the chain perfectly over a black canvas.
           Above the empty-stage notice below, which would otherwise argue with
           it — there is no shortage of Cells here, there is no renderer. */}
-      {glContextLost ? <GlContextLostNotice /> : null}
+      <StageNoticeBand.Provider value={stageNoticeBand}>
+        {glContextLost ? <GlContextLostNotice /> : null}
+      </StageNoticeBand.Provider>
 
       {/* The other centre-stage system line, so it speaks in the same voice
           as the GL-loss notice's heading (`StageNotice.tsx`): the mono voice,

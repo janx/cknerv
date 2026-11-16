@@ -2580,4 +2580,43 @@ describe('HudOverlay — the rest of a phone\'s frame (T10)', () => {
     expect(px(alarm.style.top) + px(alarm.style.height)).toBeLessThan(tabsTop);
     expect(px(plate.style.top) + 80).toBeLessThan(tabsTop);
   });
+
+  it('stands the replay plate in the band a sheet beside the stage leaves, not across the sheet', () => {
+    phonePage(852, 393);
+    const { container } = render(
+      <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} backfill={{ done: 1234, total: 65_829, phase: 'catchup' }} />,
+    );
+    const plate = () => container.querySelector('[data-replay-phase="catchup"]') as HTMLElement;
+    // At rest the stage is the whole root, and the plate its centre.
+    expect(plate().style.left).toBe('50%');
+    const top = plate().style.top;
+    // A sheet beside the stage takes its 360 px off the root's right: the
+    // plate's centre is the band's (50% − 180 px) and it is no wider than the
+    // band less its sides. jsdom drops `calc()`, so the strings are read where
+    // the page reads them — the one rule that writes them.
+    const left = vi.spyOn(CSSStyleDeclaration.prototype, 'left', 'set');
+    const width = vi.spyOn(CSSStyleDeclaration.prototype, 'width', 'set');
+    try {
+      fireEvent.click(container.querySelector('[data-module-tab="chain"]') as HTMLElement);
+      expect(left.mock.calls.map(([value]) => value)).toContain('calc(50% - 180px)');
+      expect(width.mock.calls.map(([value]) => value)).toContain('min(320px, calc(100% - 384px))');
+    } finally {
+      left.mockRestore();
+      width.mockRestore();
+    }
+    expect(plate().style.top).toBe(top);
+    // …and the sheet gone, the plate is back at the root's centre.
+    fireEvent.click(container.querySelector('[data-phone-sheet-close] button') as HTMLElement);
+    expect(plate().style.left).toBe('50%');
+  });
+
+  it('leaves the replay plate where it stood under a sheet in portrait: that sheet takes the floor, not a side', () => {
+    phonePage(393, 659);
+    const { container } = render(
+      <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} backfill={{ done: 1234, total: 65_829, phase: 'catchup' }} />,
+    );
+    fireEvent.click(container.querySelector('[data-module-tab="chain"]') as HTMLElement);
+    expect(container.querySelector('[data-phone-sheet="chain"]')).not.toBeNull();
+    expect((container.querySelector('[data-replay-phase="catchup"]') as HTMLElement).style.left).toBe('50%');
+  });
 });

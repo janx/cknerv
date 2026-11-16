@@ -137,3 +137,31 @@ export function phoneSheetBoxInStage(
     bottom: top + sheet.offsetHeight,
   };
 }
+
+/**
+ * WHAT AN OPEN SHEET TAKES ACROSS THE HUD ROOT, on its right: beside the stage
+ * its own width; under the stage nothing (it takes the stage's floor, not a
+ * side). The band the stage keeps across the root is the root less this — the
+ * band the picture slides into (`stageViewOffset`), in the root's terms.
+ */
+export function phoneSheetTakesAcrossPx(dock: PhoneDock): number {
+  return dock === 'right' ? PHONE_SHEET_SIDE_WIDTH_PX : 0;
+}
+
+/**
+ * A plate that hangs centred over the stage (the replay plate), placed in the
+ * band an open sheet leaves across the HUD root: its centre is the band's, and
+ * it is no wider than the band less its sides. As CSS, because the root's
+ * width is the page's: `left` for a plate translated back by half its own
+ * width, and its `width`.
+ */
+export function phoneSheetBandPlate(
+  takeRightPx: number,
+  maxWidthPx: number,
+  sidesPx: number,
+): { left: string; width: string } {
+  return {
+    left: `calc(50% - ${takeRightPx / 2}px)`,
+    width: `min(${maxWidthPx}px, calc(100% - ${takeRightPx + sidesPx}px))`,
+  };
+}

@@ -9,8 +9,10 @@ import {
   PHONE_SHEET_SIDE_WIDTH_PX,
   phoneSheetBoxInStage,
   phoneSheetContentWidth,
+  phoneSheetBandPlate,
   phoneSheetPanelMeasure,
   phoneSheetPanelZoom,
+  phoneSheetTakesAcrossPx,
 } from '../../../src/components/hud/phoneSheet';
 import { CHAIN_PANEL_DENSE_WIDTH_PX } from '../../../src/components/hud/BlockchainReadout';
 
@@ -103,6 +105,27 @@ describe('every sheet reads at one scale (O-12)', () => {
       expect(new Set(zooms)).toEqual(new Set([common]));
       expect(phoneSheetPanelZoom(room, 302)).toBeLessThan(common);
     }
+  });
+});
+
+describe('the band an open sheet leaves across the HUD root', () => {
+  it('is the root less the sheet beside the stage, and the whole root under it', () => {
+    expect(phoneSheetTakesAcrossPx('right')).toBe(PHONE_SHEET_SIDE_WIDTH_PX);
+    expect(phoneSheetTakesAcrossPx('bottom')).toBe(0);
+  });
+
+  it('centres a plate in that band, no wider than the band less its sides', () => {
+    // 852×393 on its side: a 734 px root, a 360 px sheet — the band is 0…374,
+    // its centre 187 = 367 − 180, and a 320 px plate fits (374 − 24 = 350).
+    expect(phoneSheetBandPlate(360, 320, 24)).toEqual({
+      left: 'calc(50% - 180px)',
+      width: 'min(320px, calc(100% - 384px))',
+    });
+    // Nothing taken: the root's own centre and the plate's own measure.
+    expect(phoneSheetBandPlate(0, 320, 24)).toEqual({
+      left: 'calc(50% - 0px)',
+      width: 'min(320px, calc(100% - 24px))',
+    });
   });
 });
 
