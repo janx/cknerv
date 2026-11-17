@@ -315,9 +315,12 @@ profile seed, but the production bootstrap does not yet wire one through.
 
 The production Canvas uses:
 
-- camera position and target fitted to the HUD's horizontal rail reservation
-  before the first Canvas mount, using `fitCameraToHole` (the default view ray
-  remains `(110, 70, 110)` above `CELLS_Y`);
+- camera position and target fitted to the hole the HUD leaves, before the
+  first Canvas mount, using `fitCameraToHole` (the default view ray remains
+  `(110, 70, 110)` above `CELLS_Y`). The hole is the room between the rails
+  across and between the top bar and the stage's floor down. The vertical
+  bound can only stand the camera further back, so a short, wide stage no
+  longer crops the galaxy's near side;
 - FOV `50`, near `1`, and far `3000`;
 - WebGL antialiasing and an opaque drawing buffer (`alpha: false`);
 - scene background `#02030a`, with the same colour as CSS below the canvas for
@@ -331,13 +334,30 @@ Cell readability, network separation, picking density, and HUD occlusion.
 
 `HudOverlay` publishes a measured `HudCameraFrame` in its layout phase. A
 missing measurement holds the Canvas mount; deliberately disabled rails leave
-a valid full-width stage. Both the camera and OrbitControls start from the
-same fitted pose, without a temporary default or a dependency on boot/data
-readiness. Only viewport dimensions and user-selected panel layouts can update
-that frame. Boot banners, panel reveals, fonts, and enrichment arrival do not
-reposition the camera. Inspection still uses live occlusion rectangles to
-place its cards. A user orbit or a memory-route flight takes camera ownership
-for the session, including after the gesture or flight has ended.
+a valid full-width stage, and so do rails that leave less than
+`CAMERA_MIN_HOLE_PX` between them, because a hole of no width is not a hole to
+fit. The frame is in the Canvas's coordinates — the full-bleed box the Canvas
+fills — while the HUD root stands inside the safe area and still bounds the
+hole, so the galaxy is never fitted under a notch or a home indicator. Both
+the camera and OrbitControls start from the same fitted pose, without a
+temporary default or a dependency on boot/data readiness. Only viewport
+dimensions and user-selected panel layouts can update that frame. Boot
+banners, panel reveals, fonts, and enrichment arrival do not reposition the
+camera. Inspection still uses live occlusion rectangles to place its cards. A
+user orbit or a memory-route flight takes camera ownership for the session,
+including after the gesture or flight has ended.
+
+On the phone layout class (§5.4) the frame is the stage between the bar and
+the module tabs, and a sheet that opens over part of that stage does not refit
+the camera. It moves the picture instead. `stageViewOffset`
+(`ui-app/src/stage-view-offset.ts`) centres the fitted hole in the band the
+sheet leaves, and `CameraFraming`, the only caller of
+`PerspectiveCamera.setViewOffset`, eases the projection toward it. The window
+and the full view are the same size, so this is a pure shift: the projection's
+scale terms, the pose, the orbit target, and the ownership latch are
+untouched, and picking, anchors, and inspection cards all read the same
+shifted projection. A view offset is not a pose, and a user-owned camera keeps
+its pose through it.
 
 The startup layer covers rather than hides the App, and `#root` is inert until
 the layer finishes its 400 ms fade (or is removed immediately for reduced
@@ -369,7 +389,11 @@ cache and avoids the resource and compatibility costs of a second Canvas.
 The HUD and Cell inspection instruments remain DOM siblings. A small R3F
 anchor projects the selected Cell into screen space so the DOM inspector can
 stay tethered without turning text and controls into scene textures. Selection
-does not move the camera.
+does not move the camera's pose. On the phone layout class it may slide the
+picture, under the same view offset a sheet uses (§5.4).
+
+The rest of this section describes the rails layout class. A phone seats two
+instruments with the same solver and re-edits what they hold (§5.4).
 
 `CELL SCAN`, `SCAN·01`, `SCAN·02`, and the optional `SCAN·03` are independent
 plates with independent measured heights and close controls. A bounded pure
@@ -601,6 +625,96 @@ writer takes the DETACHED channel instead
 visible rather than waiting hidden for a writer that will never come. That is
 the channel the Labs and the component tests mount; the live channel is
 unchanged by it.
+
+### 5.4 Phone layout class
+
+A page at most 560 CSS px wide, or at most 500 CSS px tall, wears the phone
+layout instead of the rails (`HUD_PHONE_QUERY` in
+`packages/ui/src/components/hud/hudLayoutClass.ts`). It is one predicate, asked
+once by `HudOverlay`, and it is a threshold rather than a measurement: 560
+admits every phone in portrait, 500 admits every phone on its side and no
+tablet, and a desktop window dragged to 500 px tall or less is admitted with
+them. Above those bounds a page wears the `rails` class: the rails, the
+folding top bar, the constellation, and the entity cards described elsewhere
+in this document.
+
+The phone class shows the galaxy first and one instrument at a time:
+
+- **Bar.** One 44 px row: the brand, the enrichment source's one status
+  reading, and `MENU`. Every other top-bar control — quality, stage Cells, the
+  source chip and its link, the product link, the build — stands behind
+  `MENU`, which also opens `SND·06`, `STAGE·07`, and `GL·08`.
+- **Module tabs.** One row under the stage (`[data-module-tabs]`): `CKB·01`,
+  `PEER·02`, `CELL·03`, `ECG·04`, and `DAO·05` when its panel would stand at
+  all, each a code over the one value its panel opens with. A value is
+  truncated, never rounded, so a tab is never ahead of the chain it reads.
+- **Sheet.** One slot (`PanelSheet`). A tab or a `MENU` row opens its
+  instrument there and closes whatever the slot held; a tap on the stage
+  closes it. Opening a sheet clears a standing selection, so a sheet and a
+  selected Cell or entity never share the stage. The sheet docks under the
+  stage in portrait and beside it, on the right, when the page is at least as
+  wide as it is tall. A panel in the sheet is the rail's own collapsed panel
+  carried to the sheet's width by CSS `zoom`, at one scale for every panel no
+  wider than the common measure (`PHONE_SHEET_COMMON_MEASURE_PX`), so a panel
+  never learns it is on a phone. A phone does not write the rails'
+  panel-visibility state.
+
+The stage is the box between the bar and the tabs, inside the safe area, and
+every phone placement reads that one box. Three things stand in it.
+
+**The picture.** The camera is fitted to the stage as in §5.2. An open sheet
+and a selected Cell move the picture with a view offset and never with a pose.
+
+**A selected Cell.** Two instruments stand around the Cell on leaders, seated
+by the same solver and under the same validity rules as on the rails
+(`cellConstellation.derive.ts`): `CELL SCAN` at a compact measure, and one
+reading plate. The phone decides only what the solver is handed and where the
+Cell must be for both to seat. A phone's stage cannot promise that seat, so
+the picture slides until the Cell stands inside a band where the solver seats
+both (`phoneConstellation.ts`), and the walk waits for the slide to arrive.
+The reading plate is not a shrunken register. It is the register re-edited
+into pages that a row of tags turns (`cellReadingPages.derive.ts`): `FACTS`,
+`ASSET` when the type cluster has more evidence, `SCRIPTS`, `ORIGIN`, `BYTES`
+for a Cell that holds a byte, and `TRACE` while a trace is selected. Each page
+keeps the module code its content wears on the rails (`SCAN·01`, `SCAN·02`,
+`SCAN·03`), a fact is printed once across the pages, and `FACTS` fits its
+plate without scrolling for every kind of Cell. The wording of every reading
+is the dossier's own, so the two classes can disagree about where a fact
+stands and never about what it says.
+
+**An entity card.** The link probe, the self probe, the cohort card, and the
+sighted-node card are never docked on a phone. A card stands beside its entity
+when a side leaves it a readable measure and above or below it otherwise, on a
+short tether, and it is as tall as the room on that side. The seat — family,
+side, measure, and height — is decided at one anchor point and held while the
+entity drifts within `PHONE_CARD_SEAT_HOLD_PX` of it, so the card follows its
+entity without re-deciding on every frame. Its content is paged like the
+reading plate (`entityCardPages.derive.ts`): a head, a row of tags, and one
+page at a time, with every fact printed once on the card. The rails' cards are
+not edited by this.
+
+Two rules hold across every phone surface:
+
+- **Reach and type.** Controls are built to a 44 CSS px reach
+  (`TOUCH_TARGET_MIN_PX`): the bar, the tabs, `MENU`, page tags, closes, and a
+  card's pressable rows. A reading plate's fact rows are a third of their
+  page, between `PLATE_FACT_ROW_MIN_PX` and `PLATE_FACT_ROW_MAX_PX`. Nothing
+  on the bar, the tabs, `MENU`, the plates, or the cards reads under
+  `HUD_TYPE.section`. The panels inside a sheet are exempt, because they are
+  the rails' panels under `zoom`.
+- **Scrolling.** A page that fits does not scroll, and `PlatePage` declares
+  which it is (`data-plate-page-scroll`, `none` or `auto`). A page that must
+  scroll wears the one scroll gauge (`ScrollGauge.tsx`): edge fades where
+  there is more, a gutter line, and a diamond at the position, in the
+  surface's accent, with the native bar hidden under it. The gauge is written
+  from the scroll event onto the scroller's viewport (`data-scrollable`,
+  `data-scroll-before`, `data-scroll-after`, `--scroll-progress`) and never
+  through React state.
+
+`ui-app/index.html` pins `text-size-adjust` to 100% so a phone browser cannot
+inflate type the HUD has already sized. The capture contract for this class is
+in `ui-app/VISUAL_REVIEW.md` under "Phone Layout". This is browser-only
+layout; no wire shape, configuration key, or persisted state is involved.
 
 ## 6. Visual Language
 
@@ -2687,6 +2801,7 @@ Canvas results.
 | Network, carrier, commit, settled stages | Flood, carrier handoff, active route, terminal write, and retained evidence remain legible and correctly ordered |
 | Selection and orbit | Correct pick, no accidental deselect after drag, overlay visibility, stable nested portrait controls |
 | Cell inspection constellation | The capture contract in `ui-app/VISUAL_REVIEW.md` under "Production Cell Inspection Layout": seats, leaders (clean or degraded), the quiet `unavailable`, seat continuity under drift, grow-in-place, and the seat travel |
+| Phone layout class | The capture contract in `ui-app/VISUAL_REVIEW.md` under "Phone Layout", at its four geometries: nothing overlapping at rest, HUD coverage and stage reach, `MENU` whole and on screen, two seated Cell instruments, and an entity card inside the stage |
 | Memory and causal inspection | Exact retained endpoints, graph-bounded route, readable DOM evidence |
 | Reorg | Invalid pulses and recall disappear before real replacement births; echo shows only the prune witness |
 | Backfill | No live pulse storm and no adaptive-quality downgrade caused by replay |
@@ -3114,6 +3229,12 @@ Before merging a Canvas change, answer:
 | Simulation clock | `packages/ui/src/tweaks/simClock.ts`, `packages/ui/src/tweaks/SimClockTicker.tsx`, `packages/ui/src/tweaks/useSimFrame.ts` |
 | Portrait scissor pass | `packages/ui/src/components/hud/CellPortraitInset.tsx` |
 | Where the open instruments stand, how each reaches its Cell, and the frame that writes them | `packages/ui/src/derives/cellConstellation.derive.ts`, `packages/ui/src/components/hud/cellConstellationFrame.ts`, `packages/ui/src/components/hud/CellConstellationMarks.tsx`, `packages/ui/src/components/hud/ConstellationPanel.tsx`, `packages/ui/src/components/CellInspectionOverlay.tsx` |
+| The camera frame, the fit to its hole, and the view offset | `packages/ui/src/components/hud/useHudCameraFrame.ts`, `ui-app/src/camera-hole-fit.ts`, `ui-app/src/stage-view-offset.ts`, `ui-app/src/CameraFraming.tsx` |
+| Which layout class a page wears, and where a phone's sheet docks | `packages/ui/src/components/hud/hudLayoutClass.ts` |
+| The phone's bar, module tabs, and one sheet | `packages/ui/src/components/hud/StatusStrip.tsx`, `packages/ui/src/components/hud/ModuleTabs.tsx`, `packages/ui/src/derives/moduleTabs.derive.ts`, `packages/ui/src/components/hud/PanelSheet.tsx`, `packages/ui/src/components/hud/phoneSheet.ts` |
+| A phone's selected Cell: the seat bands, the slide, and the paged reading plate | `packages/ui/src/components/hud/phoneConstellation.ts`, `packages/ui/src/derives/cellReadingPages.derive.ts`, `packages/ui/src/components/hud/CellReadingPlate.tsx` |
+| A phone's entity cards: the held seat and the pages | `packages/ui/src/components/sceneInspection.tsx`, `packages/ui/src/derives/entityCardPages.derive.ts`, `packages/ui/src/components/hud/PhoneEntityCard.tsx` |
+| Paged plates and the scroll gauge | `packages/ui/src/components/hud/PlatePages.tsx`, `packages/ui/src/components/hud/ScrollGauge.tsx` |
 | HUD wall clock | `packages/ui/src/components/hud/hudClock.tsx` |
 | Render diagnostics | `packages/ui/src/tweaks/RenderStatsSampler.tsx`, `packages/ui/src/tweaks/performanceProbeStore.ts`, `packages/ui/src/tweaks/gpuTimerQuery.ts`, `packages/ui/src/tweaks/nonEmptyGpuProbeCallbacks.ts`, `packages/ui/src/tweaks/gpuUploadLedger.ts`, `packages/ui/src/components/hud/RenderStatsPanel.tsx` |
 | Always-on churn counters and their window hook | `packages/ui/src/nerve/fabricStats.ts`, `packages/ui/src/nerve/blockFrameStats.ts`, `packages/ui/src/nerve/bridgeStats.ts`, `packages/ui/src/geometry/neighborGraphBuilderStats.ts`, `packages/ui/src/derives/colonyStats.ts`, `packages/ui/src/geometry/cellPickStats.ts`, `packages/ui/src/derives/producerOriginStats.ts`, `packages/ui/src/nerve/pulseStats.ts`, `ui-app/src/pulse-stats-hook.ts` |
@@ -3142,3 +3263,5 @@ Before merging a Canvas change, answer:
 | Contact front | The one expanding wave a landed block releases in the tissue, read through three media: the annulus, the fibre flush, and the landing flashes |
 | Landing flash | A plain warm flash on a Cell the contact front passes; presentation, never the write seal |
 | Write seal | The protocol glyph a real write stamps on a Cell (`aFlashAt`, `cellFlareMaterial`); no landing may fire it |
+| Layout class | `rails` or `phone`: which HUD a page wears, decided by one media query on the page's size (§5.4) |
+| View offset | A pure shift of the projection that moves the picture without changing the camera's pose, its orbit target, or its ownership (§5.2) |

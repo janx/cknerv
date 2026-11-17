@@ -85,6 +85,17 @@ immediately to the right of CKB, while `ECG·04` is always anchored at the
 bottom-left. The upper panels scroll within the remaining height, so they
 cannot overlap the pulse panel.
 
+That is the rails layout. A page at most 560 CSS pixels wide, or at most 500
+CSS pixels tall, wears the phone layout instead: one 44-pixel bar with `MENU`,
+a row of module tabs under the stage, and one sheet holding a single panel at
+a time, docked under the stage in portrait and to its right in landscape. The
+bounds are thresholds on the page, not a device check, so a desktop window
+dragged to 500 pixels tall or less gets the phone layout too. `MENU` carries
+the controls the bar has no room for and opens `SND·06`, `STAGE·07`, and
+`GL·08`; a phone does not write the `PANELS` menu's choices. There is no
+`cknerv.toml` key for any of this. See
+[canvas-rendering.md §5.4](canvas-rendering.md#54-phone-layout-class).
+
 `recent_links_cap` retains authoritative causal evidence for inspection and
 memory recall. `pulses.link_ring_capacity` bounds only newly-arrived animation
 events; snapshot history is never replayed as live traffic.

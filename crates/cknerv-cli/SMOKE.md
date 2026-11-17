@@ -352,6 +352,22 @@ Open `http://localhost:7001` (or whatever `--port` you used):
       `DATA LIVE` without reloading the page
 - [ ] CKB node sync/IBD state remains visually separate from transport health
 
+On a phone, or a phone emulated at 393×659 and 852×393 (the contract and its
+four geometries are in `ui-app/VISUAL_REVIEW.md` under "Phone Layout"):
+
+- [ ] At rest the stage shows a 44 px bar with `MENU`, the galaxy whole
+      between the bar and the tabs, and a row of module tabs, with no panel
+      standing over the galaxy
+- [ ] A tab opens its panel in one sheet — under the stage in portrait, to its
+      right in landscape — and the galaxy moves into the band the sheet
+      leaves; a second tab replaces the first, and a tap on the stage closes it
+- [ ] `MENU` is whole and on screen, and opens `SND·06`, `STAGE·07`, and
+      `GL·08` in that same sheet
+- [ ] Tapping a Cell seats `CELL SCAN` and one reading plate inside the stage;
+      the page tags turn the plate, and `FACTS` does not scroll
+- [ ] Tapping a peer stands its card beside, above, or below the peer and
+      inside the stage, never over the peer it points at
+
 With a local ckbadger service configured:
 
 - [ ] The top strip shows `CKBADGER` with ready/syncing/stale state and lag

@@ -335,7 +335,9 @@ The scan field displays the exact raw token amount with validated decimals,
 name, and symbol when available. A source-neutral **INDEX LAYER** inside the
 same scan window reports availability and lag; source health remains in the
 global status strip. Cell inspection is not docked in a fixed HUD rail and has
-no tab or popup shell. A physical cage, moving scan plane, and semantic orbits
+no popup shell, and on the rails layout it has no tab either (a phone's one
+reading plate is paged, as described below). A physical cage, moving scan
+plane, and semantic orbits
 surround the selected canonical Cell. A larger **CELL SCAN** reuses the same
 code-native Cell artwork with its flowing-light scan and supports pointer-drag
 orbiting for inspection from different angles. That nested gesture owns the
@@ -386,6 +388,16 @@ here that waits on the scan: they light at the instant the reading finishes
 decoding, because a dump lit before the line that says what its bytes mean would
 be read as noise. Hex only: a payload the chain stores as bytes is read as
 bytes, never guessed into text or an image.
+
+On the phone layout class the same record reads through fewer plates. `CELL
+SCAN` stands at a compact measure with one reading plate, and a row of page
+tags turns that plate through `FACTS`, `ASSET`, `SCRIPTS`, `ORIGIN`, `BYTES`,
+and `TRACE`, each present only when the Cell has something to put on it. The
+pages hold the same readings in the same words as the plates above, with each
+fact printed once, and each keeps the `SCAN·01`, `SCAN·02`, or `SCAN·03` code
+its content wears on the rails. `BYTES` holds the dump at eight bytes to a row
+instead of sixteen. The layout rules are in
+[canvas-rendering.md §5.4](canvas-rendering.md#54-phone-layout-class).
 
 **CONSENSUS MEMORY** retains a one-glance causal provenance line;
 activating recall temporarily opens **MEMORY TRACE** as a separate evidence
@@ -454,7 +466,9 @@ independent panel holding everything true of this dashboard's local slice:
 retained capacity, the rendered→retained→observed population funnel, the
 stage-versus-chain composition disclosure, the asset/lock taxonomy, and the
 medium legend. It is hidden by default and docks beside `CKB·01` when
-summoned from the panel menu, as does the `RENDER STATS` (`GL·08`) panel.
+summoned from the panel menu, as does the `RENDER STATS` (`GL·08`) panel. On
+the phone layout class neither docks: each opens in the one sheet, from
+`MENU`.
 Every CKB quantity on the HUD reads in one `K/M/G·CKB` family (`12.5 K·CKB`,
 `57.86 G·CKB` — byte prefixes, since 1 CKB buys exactly 1 CKByte of state),
 with exact figures on value tooltips. The magnitude binds to the unit with
@@ -492,6 +506,8 @@ as the independent `DAO·05` **NERVOS DAO** panel immediately to the right of
 reinterpret the values as retained Galaxy counts or invent a gauge denominator.
 The panel is absent with unusable proof, dims after three missed minute
 refreshes, and can be controlled independently from the top-bar `PANELS` menu.
+On the phone layout class it is the fifth module tab, present under the same
+proof rule and absent without it.
 
 ### Protocol Era
 

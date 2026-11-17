@@ -13,6 +13,8 @@ length, binary-to-JSON fallback, and request failure with browser interception.
 At 8 s without activity the shell must say `STILL WAITING FOR DATA`; at 30 s it
 must expose `RELOAD`. A new chunk withdraws the waiting copy. Capture widths
 1440, 768, 390, and 320 px plus narrow landscape, and repeat with reduced motion.
+The 390 and 320 px widths, and any landscape at most 500 px tall, wear the
+phone layout class, so the pose they must hold is the phone stage's.
 The App must remain at its fitted camera pose across handoff and resize, while a
 user-owned orbit remains unchanged after the startup layer is gone.
 
@@ -139,6 +141,9 @@ about a frame a second, which is neither a frame budget nor a damping tail.
 
 ## Production Cell Inspection Layout
 
+This section covers the rails layout class. A phone seats two instruments and
+has its own contract under [Phone Layout](#phone-layout).
+
 Review this behavior on the production dashboard route with a real snapshot;
 the proof Labs do not mount the production constellation. Wait for
 `#cknerv-startup` to disappear and `document.fonts.ready`, select a real Cell,
@@ -223,3 +228,70 @@ frame a second, which is not enough to resolve a 240 ms journey or to let
 OrbitControls' per-frame damping tail come to rest. Record the measured frame
 interval with every per-frame capture, and read the counters rather than the
 frames where the two disagree.
+
+## Phone Layout
+
+Review this on the production dashboard route with a real snapshot. The class
+and its rules are in
+[`docs/canvas-rendering.md` §5.4](../docs/canvas-rendering.md#54-phone-layout-class).
+
+Emulate a phone, not a narrow desktop window: device metrics with
+`mobile: true`, touch input with a coarse pointer, and the safe-area insets
+below. Emulation set over the DevTools protocol ends with the session that set
+it, so a second script attaching to the same page must apply it again before
+it measures, or it reads the bare window. The repository ships no driver for
+this contract; the signals and criteria below are what a driver reads.
+
+| Geometry | CSS px | Safe-area insets (top, right, bottom, left) |
+|---|---|---|
+| Tall portrait | 393 × 852 | 59, 0, 34, 0 |
+| Portrait under browser chrome | 393 × 659 | 0, 0, 0, 0 |
+| Small portrait | 360 × 668 | 0, 0, 0, 0 |
+| Landscape | 852 × 393 | 0, 59, 21, 59 |
+
+Wait for `#cknerv-startup` to disappear and `document.fonts.ready`, then let
+the stage settle before measuring. The stage is the box from the bar's bottom
+edge to the tab row's top edge, inside the safe area; every "inside the stage"
+below means that box.
+
+### The signals a capture reads
+
+| Signal | Where | Says |
+|---|---|---|
+| `data-status-layout` | `.cknerv-status-strip` | `phone` while the page wears the phone class |
+| `data-module-tabs`, `data-module-tabs-dock` | the tab row | present on the phone class only; `bottom` or `right` is where the sheet docks |
+| `data-module-tab`, `data-module-tab-open` | each tab | the module id (`chain`, `peers`, `cells`, `pulse`, `dao`), and `true` on the tab whose panel is the open sheet |
+| `data-phone-menu-toggle` | the bar | the `MENU` button; `aria-expanded` says whether it is open |
+| `data-phone-menu` | inside the sheet | the menu's content |
+| `data-phone-sheet` | the sheet host | the id of what the slot holds; absent at rest |
+| `data-phone-sheet-state` | same | `open`, `leaving`, or `closed` |
+| `data-phone-sheet-dock` | same | `bottom` or `right` |
+| `data-phone-sheet-zoom` | inside the sheet | the enlargement applied to the panel |
+| `data-cell-reading-plate` | the reading plate | the id of its open page; present with a selected Cell |
+| `data-plate-page-tag`, `data-plate-page-tag-state` | a page tag | the page it opens, and `open`, `pending`, or `closed` |
+| `data-plate-page`, `data-plate-page-scroll` | a page body | the page id, and `none` or `auto` |
+| `data-entity-card-phone`, `data-entity-card-page` | an entity card | the phone edit is worn, and the id of its open page |
+| `data-scrollable`, `data-scroll-before`, `data-scroll-after`, `--scroll-progress` | `[data-scroll-gauge-viewport]` | whether the scroller can scroll, whether there is more on either side, and how far along it is |
+
+The rails signals for a selected Cell still apply:
+`data-cell-constellation-status` and the plate rectangles under
+`[data-cell-constellation-panel]` are read the same way.
+
+### Capture contract
+
+Run every scenario at all four geometries.
+
+| # | Scenario | Pass criterion |
+|---|---|---|
+| 1 | At rest: no sheet, nothing selected | No two HUD panels overlap. HUD surfaces cover at most 20 % of the viewport. On a regular grid of viewport points, at least 80 % hit the Canvas rather than a HUD element |
+| 2 | `MENU` opened | The menu's box is inside the viewport and the safe area on every side, and its content does not scroll |
+| 3 | A Cell tapped. Tap Canvas points outward from the stage's centre until one opens; a run that opens none is unobserved, not passed | Two instruments are seated, visible, and inside the stage |
+| 4 | A connected peer tapped | The card is inside the stage. A card taller than its room passes only if the box that holds it is inside the stage and scrolls |
+
+Record per capture: geometry, insets, the stage box, the tap point, every
+panel and card rectangle, the coverage and reach percentages, and the console.
+
+A headless capture cannot judge the following, and a real phone must: frame
+rate on a phone GPU, a browser's collapsing toolbars and its text inflation,
+how the sheet and a selection feel under a thumb, and momentum scrolling under
+the scroll gauge.

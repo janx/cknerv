@@ -1,7 +1,8 @@
 # Optional Jukebox
 
 The dashboard ships an optional SoundCloud Jukebox: four tracks behind a small
-floating `SND·06` chip in the bottom-right corner. It is a decoration, not part
+floating `SND·06` chip in the bottom-right corner (on a phone, a `MENU` row;
+see [On a phone](#on-a-phone)). It is a decoration, not part
 of the visualization — playback is independent of chain events and visual
 timing, and nothing about it is contacted or loaded until you click. The
 implementation lives in [`ui-app/src/Jukebox.tsx`](../ui-app/src/Jukebox.tsx).
@@ -38,6 +39,16 @@ SoundCloud attribution remain intact.
 
 Closing the Jukebox removes the player, stops playback, and restores the
 floating chip.
+
+## On a phone
+
+On the phone layout class
+([canvas-rendering.md §5.4](canvas-rendering.md#54-phone-layout-class)) there
+is no floating chip: the corner it would stand in belongs to the module tabs.
+`SND·06` is a row in `MENU` and opens in the one sheet, where the same
+sequence runs — the chip first, then the player on a tap. Closing the sheet
+puts the surface away and does not stop the music; the player's own `STOP`
+control does. Escape belongs to the sheet there, not to the player.
 
 ## Playback modes
 
