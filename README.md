@@ -55,6 +55,7 @@ Useful run options:
 
 - `cknerv.toml`: local config.
 - `data/`: derived dashboard state, including `cknerv-state.json`.
+- `logs/`: the service log, `cknerv.log` — everything the terminal shows.
 
 Config priority is **CLI args > `cknerv.toml` > built-in defaults**. Historical
 hydration targets the built-in live-cell reservoir (50,000 — not a config
@@ -95,21 +96,24 @@ never submits transactions.
 ## Work Directory Structure
 
 `cknerv init -C <workdir>` creates `cknerv.toml` and `data/`. Running cknerv
-adds the derived state files:
+adds the derived state files and the service log:
 
 ```text
 <workdir>/
 ├── cknerv.toml                     # Sole local config file
-└── data/
-    ├── cknerv-state.json           # Derived chain/projection checkpoint
-    └── galaxy-composition.json     # With ckbadger only: the curated stage, remembered across runs
+├── data/
+│   ├── cknerv-state.json           # Derived chain/projection checkpoint
+│   └── galaxy-composition.json     # With ckbadger only: the curated stage, remembered across runs
+└── logs/
+    ├── cknerv.log                  # Service log: every line the terminal shows
+    └── cknerv.log.1                # The file before it, once the live one reaches 8 MiB
 ```
 
 `cknerv-state.json` is written when boot replay completes and on graceful
 shutdown (SIGINT or SIGTERM). Unreadable, corrupt, or older-schema state is
 rebuilt automatically on the next launch. To force a fresh hydration, stop
 cknerv and run `cknerv purge -C <workdir> --confirm`; this clears all derived
-`data/` contents while preserving `cknerv.toml`. See
+`data/` contents while preserving `cknerv.toml` and `logs/`. See
 [persistence and local state](docs/development.md#persistence-and-local-state)
 for restore eligibility and the current limitations on backups when running
 an older binary.

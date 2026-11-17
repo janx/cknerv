@@ -5,11 +5,12 @@
 //!
 //! Derived state lives under `<workdir>/data/`; the server is handed that
 //! data dir as its workdir, so `cknerv-server` persistence writes
-//! `cknerv-state.json` there. The chain-generic API routes plus an axum
-//! SPA fallback share a single port.
+//! `cknerv-state.json` there. The run's log lives beside it, under
+//! `<workdir>/logs/`. The chain-generic API routes plus an axum SPA fallback
+//! share a single port.
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::Result;
@@ -23,14 +24,63 @@ use cknerv_server::{BrowserAccessPolicy, EnrichmentSource, ServerBuilder};
 
 use axum::routing::get;
 
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
+
 use crate::assets::{runtime_config_response, serve_spa, BUILD_VERSION};
 use crate::config::ResolvedConfig;
+use crate::log_file::{ServiceLog, LOG_DIR, LOG_FILE};
 
-pub async fn run(workdir: PathBuf, cfg: ResolvedConfig) -> Result<()> {
-    // tracing init — `RUST_LOG` env var picks granularity, default INFO.
+/// One filter, two sinks: the terminal, as before, and the service log at
+/// `<workdir>/logs/cknerv.log` (see [`crate::log_file`]). `RUST_LOG` picks
+/// the granularity for both, default INFO.
+///
+/// A workdir that cannot hold a log does not stop the dashboard — the run
+/// goes on with the terminal alone and says so, once, where it can be read.
+fn init_logging(workdir: &Path) {
     let env_filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
-    tracing_subscriber::fmt().with_env_filter(env_filter).init();
+    let (service_log, unavailable) = match ServiceLog::open(workdir) {
+        Ok(log) => (Some(log), None),
+        Err(error) => (None, Some(error)),
+    };
+    let log_path = service_log.as_ref().map(ServiceLog::path);
+    tracing_subscriber::registry()
+        .with(env_filter)
+        .with(tracing_subscriber::fmt::layer())
+        .with(service_log.map(|log| {
+            tracing_subscriber::fmt::layer()
+                .with_ansi(false)
+                .with_writer(log)
+        }))
+        .init();
+
+    log_panics();
+
+    match (log_path, unavailable) {
+        (Some(path), _) => tracing::info!("service log at {}", path.display()),
+        (None, Some(error)) => tracing::warn!(
+            "no service log on disk: {} could not be opened ({error}); logging to the terminal only",
+            workdir.join(LOG_DIR).join(LOG_FILE).display()
+        ),
+        (None, None) => {}
+    }
+}
+
+/// A panic is printed to stderr by the default hook and nowhere else, and a
+/// panic inside a task does not even end the process. It is the one line a
+/// log read after the fact most needs, so it is logged first and then
+/// printed as it always was.
+fn log_panics() {
+    let print_panic = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        tracing::error!(target: "cknerv::panic", "{panic}");
+        print_panic(panic);
+    }));
+}
+
+pub async fn run(workdir: PathBuf, cfg: ResolvedConfig) -> Result<()> {
+    init_logging(&workdir);
 
     // Derived state goes under <workdir>/data/. Hand the server that dir as
     // its workdir; persistence writes cknerv-state.json there.
@@ -247,4 +297,41 @@ async fn wait_for_stop() -> Result<&'static str> {
 async fn wait_for_stop() -> Result<&'static str> {
     tokio::signal::ctrl_c().await?;
     Ok("Ctrl-C")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The hook is process-wide, so this is the only test that installs it;
+    /// it chains to the hook before it, which is what every other test's
+    /// panic still reaches.
+    #[test]
+    fn a_panic_is_logged_before_it_is_printed() {
+        let mut workdir = std::env::temp_dir();
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        workdir.push(format!("cknerv-panic-log-{nanos}"));
+        let log = ServiceLog::open(&workdir).unwrap();
+        let path = log.path();
+        let subscriber = tracing_subscriber::registry().with(
+            tracing_subscriber::fmt::layer()
+                .with_ansi(false)
+                .with_writer(log),
+        );
+
+        log_panics();
+        tracing::subscriber::with_default(subscriber, || {
+            let caught = std::panic::catch_unwind(|| panic!("the reducer lost its channel"));
+            assert!(caught.is_err());
+        });
+
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("ERROR cknerv::panic: panicked at "), "{text}");
+        assert!(text.contains("server.rs"), "the line names where: {text}");
+        assert!(text.contains("the reducer lost its channel"), "{text}");
+        let _ = std::fs::remove_dir_all(&workdir);
+    }
 }

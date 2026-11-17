@@ -1,6 +1,7 @@
 //! `cknerv` — standalone CLI: subcommands `run` / `init` / `purge` under a
 //! global `-C/--workdir`. Bare `cknerv` ⇒ `run`. See [`cli`] for flags,
-//! [`config`] for cknerv.toml, [`commands`] for init/purge, [`server`] for run.
+//! [`config`] for cknerv.toml, [`commands`] for init/purge, [`server`] for
+//! run, [`log_file`] for the service log a run writes under the workdir.
 
 mod assets;
 #[cfg(test)]
@@ -8,6 +9,7 @@ mod build_version_format;
 mod cli;
 mod commands;
 mod config;
+mod log_file;
 mod open_browser;
 mod server;
 

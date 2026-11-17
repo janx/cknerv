@@ -13,7 +13,7 @@ use url::Url;
     about = "Local-first CKB visualization: cells, blocks, transactions, peers"
 )]
 pub struct Cli {
-    /// Work directory (holds cknerv.toml + data/). Default: current directory.
+    /// Work directory (holds cknerv.toml, data/ and logs/). Default: current directory.
     #[arg(short = 'C', long, value_name = "PATH", global = true)]
     pub workdir: Option<PathBuf>,
 
@@ -27,7 +27,7 @@ pub enum Command {
     Run(RunArgs),
     /// Scaffold the work directory (cknerv.toml + data/).
     Init,
-    /// Delete derived data (data/), keep cknerv.toml.
+    /// Delete derived data (data/), keep cknerv.toml and logs/.
     Purge(PurgeArgs),
 }
 

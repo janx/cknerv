@@ -1360,6 +1360,8 @@ publishes node telemetry through the operator's HTTPS proxy. Source probes
 publish diagnostic summaries and log underlying exceptions at their source;
 lazy detail routes do the same, so private upstream URLs do not become public
 error text. The source trait documents this requirement for future adapters.
+That log is the terminal and `<workdir>/logs/cknerv.log` on the service
+machine, with the whole cause chain; neither is served over HTTP.
 
 ## 15. Cross-language and Cross-layer Contracts
 
@@ -1484,6 +1486,7 @@ routes, tip advancement, Ctrl-C persistence, and port release.
 | Script registry entries | 256 | Core wire contract |
 | Curated composition candidates | 10,800 (the curated field) | ckbadger source |
 | Composition top-up | 256 per class per tick | ckbadger source |
+| Service log | 2 files × 8 MiB (`logs/cknerv.log`, `.1`) | CLI |
 | Top-up rounds run back-to-back | 64 per burst | Enrichment supervisor |
 | Entity/projection replay ring | 4,096 entries | Server |
 | One-frame reconnect replay budget | 2,048 entries | Server |

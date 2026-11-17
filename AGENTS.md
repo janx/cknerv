@@ -155,6 +155,8 @@ Then verify:
   `snapshot.cells`.
 - The chain tip advances when the node advances.
 - Ctrl-C persists `<workdir>/data/cknerv-state.json` and releases the port.
+- `<workdir>/logs/cknerv.log` holds every line the run logged. Read it for
+  warnings and errors; it does not depend on stdout having been redirected.
 
 The longer manual checklist lives in `crates/cknerv-cli/SMOKE.md`.
 

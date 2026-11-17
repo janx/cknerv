@@ -27,8 +27,10 @@ pub fn cmd_init(workdir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Delete derived data (`data/`), keep `cknerv.toml`. Requires the workdir
-/// to be initialized and `--confirm`.
+/// Delete derived data (`data/`), keep `cknerv.toml` and the service log
+/// under `logs/` — a purge clears what can be rebuilt from the node, and the
+/// log is the record of why it was cleared. Requires the workdir to be
+/// initialized and `--confirm`.
 pub fn cmd_purge(workdir: &Path, confirm: bool) -> Result<()> {
     let config_path = workdir.join("cknerv.toml");
     if !config_path.exists() {
@@ -50,6 +52,10 @@ pub fn cmd_purge(workdir: &Path, confirm: bool) -> Result<()> {
         println!("Nothing to purge.");
     }
     println!("Preserved: {}", config_path.display());
+    let log_dir = workdir.join(crate::log_file::LOG_DIR);
+    if log_dir.is_dir() {
+        println!("Preserved: {}/", log_dir.display());
+    }
     Ok(())
 }
 
@@ -114,6 +120,23 @@ mod tests {
         assert!(!state.exists(), "data file removed");
         assert!(dir.join("data").is_dir(), "data dir recreated");
         assert!(dir.join("cknerv.toml").exists(), "config preserved");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The log is not derived state: it is what says why the state was
+    /// purged, so a purge leaves it where it is.
+    #[test]
+    fn purge_keeps_the_service_log() {
+        let dir = tmpdir();
+        cmd_init(&dir).unwrap();
+        let log = dir.join("logs").join("cknerv.log");
+        std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+        std::fs::write(&log, "WARN something went wrong\n").unwrap();
+        cmd_purge(&dir, true).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&log).unwrap(),
+            "WARN something went wrong\n"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

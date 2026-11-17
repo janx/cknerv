@@ -325,6 +325,8 @@ Pass criteria:
 - persisted `projections.cells.hydrated_cell_target` is `50000`
 - after boot replay completes, `data/cknerv-state.json` exists before shutdown
 - no panics in cknerv's stdout (`grep -iE "panic|error|fatal" /tmp/cknerv_smoke.log`)
+- `logs/cknerv.log` in the workdir holds the same events as that stdout
+  capture, without colour codes, and a second run appends to it
 - clean SIGINT shutdown persists a non-empty state file, exits, frees the port,
   and leaves no orphan process
 - restart logs the restored tip, skips boot backfill, and serves a tip greater

@@ -256,7 +256,7 @@ Persistence is best-effort: unreadable, corrupt, or schema-incompatible state
 is skipped and the server starts empty. The next successful checkpoint or
 shutdown save replaces that state. To force a rebuild, stop cknerv and run
 `cknerv purge -C <workdir> --confirm`; it deletes all derived `data/` contents
-while preserving `cknerv.toml`.
+while preserving `cknerv.toml` and `logs/`.
 
 The current schema is v5, which added canonical per-component Cell morphology
 seeds and the complete output-data byte length. Schema-v4 state is incompatible
@@ -286,6 +286,29 @@ canonical state. Later writes can therefore overwrite newer-schema files
 without a backup. Before running an older binary against an existing workdir,
 stop cknerv and copy `data/` outside that directory. The exact paths and
 conditions are in [Design and Architecture §12.3](architecture.md#123-restore-eligibility-and-bad-files).
+
+### Service log
+
+`cknerv run` writes every log line to two places under one filter: the
+terminal it was started from, and
+
+```text
+<workdir>/logs/cknerv.log
+```
+
+`RUST_LOG` picks the level for both (default `info`), so the file holds every
+event the terminal showed, without colour codes; each sink reads its own
+clock, so the two timestamps of one event can differ by microseconds. Each
+event is written straight through, unbuffered, and a panic is logged as an
+`ERROR cknerv::panic` line before the default hook prints it, so what was
+logged before a crash is on disk after it. A restart appends to the same file.
+
+The log is bounded at two files: when the next event would take `cknerv.log`
+past 8 MiB it becomes `cknerv.log.1`, replacing the one before it. It is not
+derived state — `cknerv purge` leaves `logs/` alone. A workdir that cannot hold
+the file does not stop the dashboard: the run logs to the terminal only and
+says so in its first lines. To diagnose a run, read this file; there is no
+need to have redirected stdout in advance.
 
 ## Known Limits
 
