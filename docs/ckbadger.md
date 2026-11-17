@@ -331,6 +331,15 @@ and a bounded set of source heuristics. A deterministic `udt_amount` decode can
 trigger one parallel token-identity lookup for that outpoint. Ordinary, DAO,
 dep-group, and code Cells do not trigger that token lookup.
 
+`commonKnowledgeSize` — occupied shannons on the Cell detail, occupied bytes on
+each output of the transaction detail — is read in either spelling ckbadger has
+served it in: a JSON number through v0.8.3, a decimal string since ckbadger
+`ec83f651` (2026-10-25). Both are one exact integer; a fraction, a padded or
+`+`-prefixed string, or any other type is a decode failure. A detail route
+that cannot decode its upstream answers `503 enrichment_unavailable`, and the
+service log carries the whole cause chain — the field and the type, not only
+the step that failed.
+
 The scan field displays the exact raw token amount with validated decimals,
 name, and symbol when available. A source-neutral **INDEX LAYER** inside the
 same scan window reports availability and lag; source health remains in the
@@ -440,6 +449,14 @@ With `asset_ecosystem`, cknerv refreshes one bounded aggregate response at most
 once every 30 seconds after a usable source probe. The semantics stream carries
 exact capacities normalized to shannons, whole-byte knowledge size,
 basis-point category shares, and a bounded list of top indexed assets.
+
+A category's share is computed by the adapter, to the nearest basis point, from
+the category's exact capacity over the exact total; the one proof the record
+has to pass is that the categories do not outgrow that total. Upstream's own
+`percentage` is not read: it rounds each category to two places separately, so
+mainnet's four have printed 14.00 + 0.05 + 0.04 + 85.92 = 100.01 over
+capacities that sum to the total to the shannon. Rounded shares of an exact
+partition need not sum to 10,000, and the record does not claim they do.
 
 Chain-scope and stage-scope readings live on two surfaces, and they are a
 census and a sample of one population. **CELL CENSUS** is a fused readout
@@ -555,7 +572,11 @@ With `activity_feed`, cknerv reads ckbadger's seven filtered global feeds —
 `activities?filter=<ckb|dao|token|object|identity|protocol|script>` — once
 every 60 seconds, under one anchor revalidated after the last request.
 The adapter validates newest-first block order, anchor bounds, transaction
-hashes, timestamps, and participant and nested-item limits on every page. Each
+hashes, timestamps, and participant and nested-item limits on every page. The
+participant limit is what a block can carry — 13,568, the 44-byte inputs that
+fit in 597,000 bytes — so it refuses an index fault and never a large
+transaction: mainnet's Godwoken withdrawal batches run to 774 participants.
+One refused row fails the round for all seven kinds. Each
 kind reaches the wire as a summary: how many canonical, anchor-bounded events
 of that kind fall inside the last hour, whether a full page ran out inside that
 hour (making the count a floor), and the newest event of that kind at any age

@@ -126,7 +126,22 @@ const ACTIVITY_KINDS: [(&str, &str); 7] = [
     ("protocol", "protocol"),
     ("script", "script"),
 ];
-const MAX_ACTIVITY_PARTICIPANTS: usize = 512;
+/// The most participants one transaction can have. A participant is a lock
+/// among the transaction's inputs and outputs; an input is 44 serialized
+/// bytes (an 8-byte `since` and a 36-byte out point), an output is larger,
+/// and a transaction has to fit in a block of 597,000 (`max_block_bytes`,
+/// mainnet and testnet alike). So this refuses only what the chain could not
+/// have carried — an index fault — and never a transaction for being large.
+///
+/// It was 512, a guess mainnet refuted: a Godwoken withdrawal batch settles
+/// some 400 withdrawal locks to some 370 owners in one transaction, and
+/// seventeen of them (blocks 21,026,484–21,026,490, 758–774 participants
+/// each) sat at the head of the `token` page. One over-bound row fails the
+/// whole seven-kind round, and `token` rows are hours apart, so the readout
+/// went dark for as long as those stayed among the newest ten.
+/// `MAX_PARTICIPANTS` in `packages/ui/src/derives/activityFeed.derive.ts` is
+/// this bound's twin and moves with it.
+const MAX_ACTIVITY_PARTICIPANTS: usize = 597_000 / 44;
 const MAX_ACTIVITY_NESTED_ITEMS: usize = 512;
 const MAX_ACTIVITY_LABEL_CHARS: usize = 96;
 const MAX_TRANSACTION_HOURLY_BUCKETS: usize = 24;
@@ -4545,8 +4560,7 @@ fn map_asset_ecosystem(
 
     let mut category_keys = HashSet::<String>::new();
     let mut category_capacity_sum = 0u128;
-    let mut category_share_sum = 0u32;
-    let mut capacity_breakdown = Vec::with_capacity(ecosystem.capacity_breakdown.len());
+    let mut categories = Vec::with_capacity(ecosystem.capacity_breakdown.len());
     for category in ecosystem.capacity_breakdown {
         let key = nonempty(category.category)
             .ok_or_else(|| anyhow!("ckbadger asset ecosystem returned an empty category"))?;
@@ -4562,27 +4576,25 @@ fn map_asset_ecosystem(
         category_capacity_sum = category_capacity_sum
             .checked_add(capacity)
             .ok_or_else(|| anyhow!("ckbadger asset ecosystem category capacity overflows"))?;
-        let share_bps =
-            percentage_to_bps(&category.percentage, "asset ecosystem category percentage")?;
-        category_share_sum = category_share_sum
-            .checked_add(u32::from(share_bps))
-            .ok_or_else(|| anyhow!("ckbadger asset ecosystem category share overflows"))?;
-        capacity_breakdown.push(AssetEcosystemCategory {
-            category: key,
-            capacity_shannons: capacity.to_string(),
-            share_bps,
-        });
+        categories.push((key, capacity));
     }
+    // The one proof a share needs: the categories fit inside the total they
+    // are shares of. Every share below is then at most 100% on its own.
     if category_capacity_sum > total_live_capacity {
         return Err(anyhow!(
             "ckbadger asset ecosystem categories exceed total live capacity"
         ));
     }
-    if category_share_sum > 10_000 {
-        return Err(anyhow!(
-            "ckbadger asset ecosystem category shares exceed 100%"
-        ));
-    }
+    let capacity_breakdown = categories
+        .into_iter()
+        .map(|(category, capacity)| {
+            Ok(AssetEcosystemCategory {
+                category,
+                capacity_shannons: capacity.to_string(),
+                share_bps: capacity_share_bps(capacity, total_live_capacity)?,
+            })
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
 
     let mut asset_hashes = HashSet::<String>::new();
     let mut top_assets = Vec::with_capacity(ecosystem.top_tokens.len());
@@ -4959,6 +4971,32 @@ fn signed_fixed_decimal_to_scaled(value: &str, scale: usize, field: &str) -> any
 
 fn signed_ckb_decimal_to_shannons(value: &str, field: &str) -> anyhow::Result<i128> {
     signed_fixed_decimal_to_scaled(value, 8, field)
+}
+
+/// A category's share of the total, to the nearest basis point, from the two
+/// exact shannon figures the record already carries.
+///
+/// ckbadger sends a `percentage` beside each capacity and it is not read. It
+/// rounds each category to two places on its own, so the four mainnet
+/// categories have printed 14.00 + 0.05 + 0.04 + 85.92 = 100.01 over
+/// capacities that sum to the total exactly; a record was refused for a sum
+/// of rounding, every thirty seconds, for as long as the remainders fell that
+/// way. Rounded shares of an exact partition are each right and need not sum
+/// to 10,000 — so the sum is no longer a claim this record makes, and the
+/// proof that stands in its place is the capacity one in the caller.
+///
+/// The caller has shown `capacity <= total`, so the result is at most 10,000.
+/// An empty chain has no shares: zero of zero is zero.
+fn capacity_share_bps(capacity: u128, total: u128) -> anyhow::Result<u16> {
+    if total == 0 {
+        return Ok(0);
+    }
+    let bps = capacity
+        .checked_mul(10_000)
+        .and_then(|scaled| scaled.checked_add(total / 2))
+        .ok_or_else(|| anyhow!("ckbadger asset ecosystem category share overflows"))?
+        / total;
+    u16::try_from(bps).context("ckbadger asset ecosystem category share is outside 100%")
 }
 
 fn percentage_to_bps(value: &str, field: &str) -> anyhow::Result<u16> {
@@ -6425,7 +6463,9 @@ mod tests {
                             },
                             {
                                 "capacity": "15000000000",
-                                "commonKnowledgeSize": 80,
+                                // The string a ckbadger past `ec83f651`
+                                // sends, beside the number v0.8.3 does.
+                                "commonKnowledgeSize": "80",
                                 "address": "ckt1carol"
                             }
                         ]
@@ -7087,7 +7127,16 @@ mod tests {
         assert_eq!(ecosystem.as_of.block, 100);
         assert_eq!(ecosystem.total_live_capacity_shannons, "100000000000000");
         assert_eq!(ecosystem.total_knowledge_bytes, 12_345);
-        assert_eq!(ecosystem.capacity_breakdown[0].share_bps, 2_500);
+        // 250,000 / 10,000.5 / 739,999.5 of 1,000,000 CKB, each to the
+        // nearest basis point of the exact figure.
+        assert_eq!(
+            ecosystem
+                .capacity_breakdown
+                .iter()
+                .map(|category| (category.category.as_str(), category.share_bps))
+                .collect::<Vec<_>>(),
+            vec![("dao", 2_500), ("tokens", 100), ("other", 7_400)]
+        );
         assert_eq!(ecosystem.top_assets[0].holders_count, 42);
         assert_eq!(
             ecosystem.top_assets[0].total_capacity_shannons,
@@ -10596,6 +10645,96 @@ mod tests {
         );
     }
 
+    /// ckbadger `ec83f651` (2026-10-25) turned `commonKnowledgeSize` from a
+    /// JSON number into a decimal string, and the DTO that named the number
+    /// failed every Cell detail that build served: `invalid type: string
+    /// "6100000000", expected i64`. The tagged releases still send the
+    /// number. Both are the same integer and both are read.
+    #[test]
+    fn cell_detail_reads_the_occupied_capacity_in_either_spelling() {
+        let decode = |spelling: serde_json::Value| {
+            let mut body = cell_detail_body(&format!("0x{}", "0c".repeat(32)));
+            body["commonKnowledgeSize"] = spelling;
+            serde_json::from_value::<CellDetailResponse>(body)
+        };
+
+        for spelling in [
+            serde_json::json!(6_100_000_000_i64),
+            serde_json::json!("6100000000"),
+        ] {
+            let cell = decode(spelling).expect("either spelling is the same figure");
+            assert_eq!(cell.common_knowledge_size, Some(6_100_000_000));
+        }
+        assert_eq!(
+            decode(serde_json::Value::Null)
+                .expect("a null is an absence")
+                .common_knowledge_size,
+            None
+        );
+
+        // Two spellings of one integer, and nothing wider than that.
+        for not_an_integer in [
+            serde_json::json!("61.5"),
+            serde_json::json!("+61"),
+            serde_json::json!(" 61"),
+            serde_json::json!(""),
+            serde_json::json!("0x3d"),
+            serde_json::json!("9223372036854775808"),
+            serde_json::json!(61.5),
+            serde_json::json!(true),
+        ] {
+            assert!(
+                decode(not_an_integer.clone()).is_err(),
+                "{not_an_integer} is not an exact integer"
+            );
+        }
+
+        // A negative figure still reaches the mapper's refusal by name.
+        let negative = decode(serde_json::json!("-1")).expect("a sign is read");
+        let error = map_common_knowledge(
+            negative.common_knowledge_size_breakdown,
+            negative.common_knowledge_size,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("negative commonKnowledgeSize"));
+    }
+
+    /// The same change reached every output of the transaction detail, where
+    /// the figure is occupied BYTES: `"61"`, beside `outputsCommonKnowledgeSize`
+    /// which was always a string.
+    #[test]
+    fn transaction_detail_reads_each_output_size_in_either_spelling() {
+        let decode = |first: serde_json::Value, second: serde_json::Value| {
+            serde_json::from_value::<TransactionDetailResponse>(serde_json::json!({
+                "hash": format!("0x{}", "0d".repeat(32)),
+                "status": "committed",
+                "inputsCount": 1,
+                "outputsCount": 2,
+                "fee": "1000",
+                "isCellbase": false,
+                "outputsCommonKnowledgeSize": "122",
+                "outputs": [
+                    { "capacity": "6100000000", "commonKnowledgeSize": first },
+                    { "capacity": "6100000000", "commonKnowledgeSize": second }
+                ]
+            }))
+        };
+
+        let transaction = decode(serde_json::json!(61), serde_json::json!("61"))
+            .expect("a number and a string are one figure");
+        assert_eq!(
+            transaction
+                .outputs
+                .iter()
+                .map(|output| output.common_knowledge_size)
+                .collect::<Vec<_>>(),
+            vec![61, 61]
+        );
+        // Unlike the Cell's, an output's size is not optional in any build.
+        assert!(decode(serde_json::json!("61"), serde_json::Value::Null).is_err());
+        assert!(decode(serde_json::json!("61"), serde_json::json!("61.0")).is_err());
+    }
+
     #[test]
     fn cell_content_keeps_exact_decode_ranges_and_bounds_raw_preview() {
         let total = MAX_CELL_CONTENT_PREVIEW_BYTES + 2;
@@ -10699,6 +10838,113 @@ mod tests {
         assert!(ckb_decimal_to_shannons("1.000000001", "capacity").is_err());
         assert!(signed_ckb_decimal_to_shannons("-1.000000001", "delta").is_err());
         assert!(percentage_to_bps("100.01", "share").is_err());
+    }
+
+    fn ecosystem_of(
+        total_ckb: &str,
+        categories: &[(&str, &str, &str)],
+    ) -> anyhow::Result<AssetEcosystemRecord> {
+        let response: AssetEcosystemResponse = serde_json::from_value(serde_json::json!({
+            "topTokens": [],
+            "capacityBreakdown": categories
+                .iter()
+                .map(|(category, capacity_ckb, percentage)| serde_json::json!({
+                    "category": category,
+                    "capacityCkb": capacity_ckb,
+                    "percentage": percentage,
+                }))
+                .collect::<Vec<_>>(),
+            "totalLiveCapacityCkb": total_ckb,
+            "totalKnowledgeSizeCkb": "148642905",
+        }))
+        .expect("decode asset ecosystem fixture");
+        map_asset_ecosystem(
+            response,
+            ChainAnchor {
+                block: 100,
+                hash: "0xblock100".to_string(),
+            },
+        )
+    }
+
+    /// The payload mainnet served on 2026-11-17, verbatim. The capacities sum
+    /// to the total to the shannon; the `percentage` beside each is rounded
+    /// on its own and the four sum to 100.01 — which the old check read as a
+    /// broken record and refused, every thirty seconds.
+    #[test]
+    fn asset_ecosystem_shares_come_from_the_capacities_not_the_rounded_percentages() {
+        let record = ecosystem_of(
+            "58418007017.78456454",
+            &[
+                ("dao", "8176817685.60420522", "14.00"),
+                ("tokens", "26574955.48122615", "0.05"),
+                ("objects", "20534891.35457925", "0.04"),
+                ("other", "50194079485.34455392", "85.92"),
+            ],
+        )
+        .expect("an exact partition is not refused for how its shares round");
+
+        assert_eq!(
+            record
+                .capacity_breakdown
+                .iter()
+                .map(|category| (category.category.as_str(), category.share_bps))
+                .collect::<Vec<_>>(),
+            // 13.9971 %, 0.0455 %, 0.0352 %, 85.9223 % — each to the nearest
+            // basis point, which is why four of them make 10,001.
+            vec![
+                ("dao", 1_400),
+                ("tokens", 5),
+                ("objects", 4),
+                ("other", 8_592)
+            ]
+        );
+        assert_eq!(
+            record.capacity_breakdown[0].capacity_shannons,
+            "817681768560420522"
+        );
+    }
+
+    /// What upstream prints as a percentage is not evidence either way: a
+    /// share that contradicts its capacity changes nothing, and the proof
+    /// that still refuses a record is the one about the capacities.
+    #[test]
+    fn asset_ecosystem_still_refuses_categories_that_outgrow_the_total() {
+        let record = ecosystem_of(
+            "1000000000.00000000",
+            &[
+                ("dao", "250000000.00000000", "99.99"),
+                ("other", "750000000.00000000", "nonsense"),
+            ],
+        )
+        .expect("the percentage is not read");
+        assert_eq!(record.capacity_breakdown[0].share_bps, 2_500);
+        assert_eq!(record.capacity_breakdown[1].share_bps, 7_500);
+
+        let refused = ecosystem_of(
+            "1000000000.00000000",
+            &[
+                ("dao", "250000000.00000000", "25.00"),
+                ("other", "750000000.00000001", "75.00"),
+            ],
+        );
+        assert!(refused
+            .unwrap_err()
+            .to_string()
+            .contains("categories exceed total live capacity"));
+    }
+
+    #[test]
+    fn a_capacity_share_rounds_to_the_nearest_basis_point() {
+        assert_eq!(capacity_share_bps(0, 0).unwrap(), 0, "an empty chain");
+        assert_eq!(capacity_share_bps(0, 7).unwrap(), 0);
+        assert_eq!(capacity_share_bps(7, 7).unwrap(), 10_000);
+        assert_eq!(capacity_share_bps(1, 3).unwrap(), 3_333);
+        assert_eq!(capacity_share_bps(2, 3).unwrap(), 6_667);
+        // Half a basis point rounds up; just under it does not.
+        assert_eq!(capacity_share_bps(1, 20_000).unwrap(), 1);
+        assert_eq!(capacity_share_bps(1, 20_001).unwrap(), 0);
+        assert!(capacity_share_bps(u128::MAX, u128::MAX).is_err());
     }
 
     #[test]
@@ -11627,6 +11873,76 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("unsupported item kind"));
+    }
+
+    fn activity_row_with_participants(count: usize) -> serde_json::Value {
+        serde_json::json!({
+            "participants": (0..count)
+                .map(|_| serde_json::json!({ "ckbDelta": "0" }))
+                .collect::<Vec<_>>()
+        })
+    }
+
+    /// Mainnet, blocks 21,026,484–21,026,490: Godwoken withdrawal batches of
+    /// 758–774 participants each stood at the head of the `token` page, and
+    /// under the old bound of 512 one of them failed all seven kinds. A large
+    /// transaction is a row like any other, and its count is what it is.
+    #[tokio::test]
+    async fn activity_counts_a_transaction_with_hundreds_of_participants() {
+        let record = activity_feed_over(vec![
+            ("ckb", vec![(1, 100, serde_json::json!({}))]),
+            ("token", vec![(5, 99, activity_row_with_participants(774))]),
+        ])
+        .await
+        .expect("a batch transaction does not fail the round");
+
+        let token = activity_summary(&record, "token");
+        assert_eq!(token.in_window, 1);
+        assert_eq!(token.latest.as_ref().unwrap().participant_count, 774);
+        assert!(
+            activity_summary(&record, "transfer").latest.is_some(),
+            "and the other kinds keep their rows"
+        );
+    }
+
+    /// The bound is what a block can carry, so it is reachable only by an
+    /// index fault: 597,000 bytes hold 13,568 inputs of 44 bytes and no more.
+    #[tokio::test]
+    async fn activity_refuses_more_participants_than_a_block_can_hold() {
+        assert_eq!(MAX_ACTIVITY_PARTICIPANTS, 13_568);
+
+        let at_the_bound = activity_feed_over(vec![(
+            "token",
+            vec![(
+                1,
+                100,
+                activity_row_with_participants(MAX_ACTIVITY_PARTICIPANTS),
+            )],
+        )])
+        .await
+        .expect("the bound itself is a transaction the chain can carry");
+        assert_eq!(
+            activity_summary(&at_the_bound, "token")
+                .latest
+                .as_ref()
+                .unwrap()
+                .participant_count,
+            13_568
+        );
+
+        let refused = activity_feed_over(vec![(
+            "token",
+            vec![(
+                1,
+                100,
+                activity_row_with_participants(MAX_ACTIVITY_PARTICIPANTS + 1),
+            )],
+        )])
+        .await;
+        assert!(refused
+            .unwrap_err()
+            .to_string()
+            .contains("too many participants"));
     }
 
     /// A CKB peer id is a multihash the RPC prints in base58; the crawler

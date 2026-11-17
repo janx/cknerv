@@ -1,6 +1,69 @@
 use std::collections::HashMap;
+use std::fmt;
 
-use serde::{de::IgnoredAny, Deserialize, Serialize};
+use serde::{
+    de::{self, IgnoredAny, Unexpected, Visitor},
+    Deserialize, Deserializer, Serialize,
+};
+
+/// One exact integer, in either spelling ckbadger has served it in.
+///
+/// `commonKnowledgeSize` was a JSON number through ckbadger v0.8.3 and has
+/// been a decimal string since its `ec83f651` (2026-10-25, "preserve exact API
+/// values") — on the Cell detail and on every transaction-detail output
+/// alike. Both spell the same integer, so both decode to it; the tagged
+/// releases still send the number, and a DTO that names one spelling fails
+/// every Cell and every transaction the other build serves.
+///
+/// Nothing else is admitted: a fraction, a padded or `+`-prefixed string, a
+/// figure outside `i64`, or any other JSON type is still a decode failure. A
+/// leading `-` is read, so that a negative figure reaches the mapper's own
+/// refusal by name in either spelling.
+fn exact_i64<'de, D>(deserializer: D) -> Result<i64, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    struct ExactI64;
+
+    impl Visitor<'_> for ExactI64 {
+        type Value = i64;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+            formatter.write_str("an integer, as a JSON number or a decimal string")
+        }
+
+        fn visit_i64<E: de::Error>(self, value: i64) -> Result<i64, E> {
+            Ok(value)
+        }
+
+        fn visit_u64<E: de::Error>(self, value: u64) -> Result<i64, E> {
+            i64::try_from(value).map_err(|_| E::invalid_value(Unexpected::Unsigned(value), &self))
+        }
+
+        fn visit_str<E: de::Error>(self, value: &str) -> Result<i64, E> {
+            let digits = value.strip_prefix('-').unwrap_or(value);
+            if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+                return Err(E::invalid_value(Unexpected::Str(value), &self));
+            }
+            value
+                .parse::<i64>()
+                .map_err(|_| E::invalid_value(Unexpected::Str(value), &self))
+        }
+    }
+
+    deserializer.deserialize_any(ExactI64)
+}
+
+/// [`exact_i64`] for a field older builds omit and newer ones may null.
+fn optional_exact_i64<'de, D>(deserializer: D) -> Result<Option<i64>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    struct Exact(#[serde(deserialize_with = "exact_i64")] i64);
+
+    Ok(Option::<Exact>::deserialize(deserializer)?.map(|exact| exact.0))
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -583,12 +646,15 @@ pub(crate) struct AssetEcosystemToken {
     pub total_capacity_ckb: String,
 }
 
+/// Upstream also sends `percentage`, and it is not declared: each category's
+/// is rounded to two places on its own, so four of them have summed to 100.01
+/// on mainnet. A share is computed here, from the exact capacities, against
+/// the total they are a share of.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AssetEcosystemCategory {
     pub category: String,
     pub capacity_ckb: String,
-    pub percentage: String,
 }
 
 /// ckbadger's whole-chain live-Cell summary. The source maintains this as a
@@ -921,8 +987,9 @@ pub(crate) struct CellDetailResponse {
     pub type_script: Option<ScriptResponse>,
     /// Occupied capacity in shannons, computed upstream from the Cell's stored
     /// occupied capacity rather than from the itemized byte breakdown beside
-    /// it — the two are allowed to disagree.
-    #[serde(default)]
+    /// it — the two are allowed to disagree. A number or a decimal string,
+    /// by the build that serves it: see [`exact_i64`].
+    #[serde(default, deserialize_with = "optional_exact_i64")]
     pub common_knowledge_size: Option<i64>,
     pub common_knowledge_size_breakdown: CommonKnowledgeSizeBreakdown,
     #[serde(default)]
@@ -1253,7 +1320,9 @@ pub(crate) struct TransactionInputResponse {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TransactionOutputResponse {
     pub capacity: String,
-    #[serde(rename = "commonKnowledgeSize")]
+    /// Occupied bytes — the unit `outputsCommonKnowledgeSize` sums — as a
+    /// number or a decimal string, by the build: see [`exact_i64`].
+    #[serde(rename = "commonKnowledgeSize", deserialize_with = "exact_i64")]
     pub common_knowledge_size: i64,
     pub address: Option<String>,
 }

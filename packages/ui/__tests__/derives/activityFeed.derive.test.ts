@@ -240,7 +240,8 @@ describe('a record this browser does not understand draws nothing', () => {
       .toBeNull();
     expect(deriveActivityRows(broken(0, { latest: { ...latest, tx_hash: '0xshort' } }), NOW))
       .toBeNull();
-    expect(deriveActivityRows(broken(0, { latest: { ...latest, participant_count: 513 } }), NOW))
+    // More parties than a block can hold inputs for: 597,000 / 44 bytes.
+    expect(deriveActivityRows(broken(0, { latest: { ...latest, participant_count: 13_569 } }), NOW))
       .toBeNull();
     // The item's category and the summary carrying it are one word.
     expect(deriveActivityRows(broken(0, { latest: { ...latest, category: 'dao' } }), NOW))
@@ -251,6 +252,20 @@ describe('a record this browser does not understand draws nothing', () => {
     // BigInt, and a string that is not a decimal integer throws inside it.
     expect(deriveActivityRows(broken(0, { latest: { ...latest, amount_shannons: '1.5' } }), NOW))
       .toBeNull();
+  });
+
+  it('draws a transaction as large as the chain can carry', () => {
+    const latest = record.kinds[0].latest!;
+    // Mainnet's Godwoken withdrawal batches: 774 parties in one transaction.
+    // Under the old bound of 512 this record — all seven rows — drew nothing.
+    for (const participant_count of [774, 13_568]) {
+      const rows = deriveActivityRows(
+        broken(0, { latest: { ...latest, participant_count } }),
+        NOW,
+      );
+      expect(rows).not.toBeNull();
+      expect(rows![0].latest!.participant_count).toBe(participant_count);
+    }
   });
 });
 

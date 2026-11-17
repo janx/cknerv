@@ -124,7 +124,13 @@ const DECIMAL = /^\d+$/;
 const MAX_IN_WINDOW = 100;
 
 const MAX_LABEL_CHARS = 96;
-const MAX_PARTICIPANTS = 512;
+/** The most participants one transaction can have: a participant is a lock
+ *  among its inputs and outputs, an input is 44 serialized bytes, and a
+ *  transaction fits in a 597,000-byte block. The twin of the adapter's
+ *  `MAX_ACTIVITY_PARTICIPANTS` (`cknerv-adapter-ckbadger/src/source.rs`), and
+ *  it moves with it. It was 512, which mainnet's Godwoken withdrawal batches
+ *  (758–774 participants) are not under. */
+const MAX_PARTICIPANTS = Math.floor(597_000 / 44);
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;

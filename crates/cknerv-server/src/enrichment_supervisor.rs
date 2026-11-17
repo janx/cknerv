@@ -886,7 +886,7 @@ async fn run(
                             Err(error) => tracing::warn!(
                                 target: "cknerv-server",
                                 capability = kind.capability(),
-                                "optional enrichment refresh failed: {error}"
+                                "optional enrichment refresh failed: {error:#}"
                             ),
                         }
                         if kind == RefreshKind::GalaxyTopUp

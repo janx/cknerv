@@ -33,8 +33,15 @@ const SNAPSHOT_COMPRESSION_IN_FLIGHT: usize = 2;
 
 /// Upstream exceptions can contain private endpoints or credentials. Keep
 /// them in the operator's log; every detail route shares this public reply.
+///
+/// The log carries the whole cause chain (`{:#}`), not the outermost context
+/// alone: `decode ckbadger Cell detail` names the step that failed, and only
+/// the cause under it — which field, which type — says what to fix.
 fn enrichment_unavailable(error: anyhow::Error) -> Response {
-    tracing::warn!(error = %error, "enrichment detail request failed");
+    tracing::warn!(
+        error = %format_args!("{error:#}"),
+        "enrichment detail request failed"
+    );
     (
         StatusCode::SERVICE_UNAVAILABLE,
         Json(serde_json::json!({
