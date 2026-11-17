@@ -1056,6 +1056,16 @@ export interface PlateFactProps {
   children?: ReactNode;
 }
 
+/** Focus a reader can see — a keyboard's, not a tap's (`:focus-visible`). An
+ *  engine that cannot answer the question is taken at its word: lit. */
+function focusIsVisible(element: Element): boolean {
+  try {
+    return element.matches(':focus-visible');
+  } catch {
+    return true;
+  }
+}
+
 /**
  * Label over value — a phone page's fact.
  *
@@ -1209,9 +1219,12 @@ export function PlateFact({
       aria-pressed={selected}
       aria-label={ariaLabel}
       disabled={disabled}
-      onPointerEnter={() => setHot(true)}
+      // Hover belongs to a pointer that hovers: a finger's tap enters, focuses
+      // and never leaves, and its wash used to stay on the tapped fact until
+      // something else was pressed. A keyboard's focus still lights it.
+      onPointerEnter={(event) => { if (event.pointerType === 'mouse') setHot(true); }}
       onPointerLeave={() => setHot(false)}
-      onFocus={() => setHot(true)}
+      onFocus={(event) => { if (focusIsVisible(event.currentTarget)) setHot(true); }}
       onBlur={() => setHot(false)}
       onClick={onActivate}
       style={{

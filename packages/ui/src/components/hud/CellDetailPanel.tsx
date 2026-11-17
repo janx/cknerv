@@ -2975,6 +2975,7 @@ function CellDetailPanel({
         closeTitle="Close CELL SCAN"
         windowed
         width={phone?.specimenWidth}
+        closeAbove={phone != null}
         attributes={{ 'data-cell-detail-module': 'specimen' }}
       >
       <section

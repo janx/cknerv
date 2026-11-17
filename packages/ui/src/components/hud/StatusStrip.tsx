@@ -98,11 +98,15 @@ const PANEL_MENU_WIDTH_PX = 244;
 /** `named`: the BUILD label always stands. A bar on a narrow page drops it
  *  (`.cknerv-build-label`, `hudTheme.ts`) for want of room; MENU has the room,
  *  and a version with no name beside it is a string of digits. */
-function BuildChip({ build, compact = false, named = false }: {
+function BuildChip({ build, compact = false, named = false, reach = 'bar' }: {
   build: BuildInfo;
   compact?: boolean;
   named?: boolean;
+  /** `hand`: MENU on a phone, where nothing reads under the plates' floor
+   *  (`HUD_TYPE.section`, D-11) — the bar's own chip keeps its rungs. */
+  reach?: 'bar' | 'hand';
 }) {
+  const hand = reach === 'hand';
   const [hot, setHot] = useState(false);
   return (
     <a
@@ -126,12 +130,12 @@ function BuildChip({ build, compact = false, named = false }: {
         borderBottom: `1px solid ${rgba(HUD_COLORS.orange, hot ? 0.34 : 0.1)}`,
         background: `linear-gradient(90deg,${rgba(HUD_COLORS.orange, hot ? 0.09 : 0.035)},transparent)`,
         boxShadow: hot ? `inset 0 -1px 8px ${rgba(HUD_COLORS.orange, 0.1)}` : 'none',
-        fontFamily: HUD_FONTS.mono, fontSize: HUD_TYPE.label, letterSpacing: 0.6, lineHeight: 1,
+        fontFamily: HUD_FONTS.mono, fontSize: hand ? HUD_TYPE.section : HUD_TYPE.label, letterSpacing: 0.6, lineHeight: 1,
         textDecoration: 'none', pointerEvents: 'auto',
         transition: `border-color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}, background ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}, box-shadow ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`,
       }}
     >
-      <span className={named ? undefined : 'cknerv-build-label'} style={{ color: HUD_COLORS.dim, fontSize: HUD_TYPE.micro, letterSpacing: 0.9 }}>BUILD</span>
+      <span className={named ? undefined : 'cknerv-build-label'} style={{ color: HUD_COLORS.dim, fontSize: hand ? HUD_TYPE.section : HUD_TYPE.micro, letterSpacing: 0.9 }}>BUILD</span>
       <span style={{ color: hot ? HUD_COLORS.orange : HUD_COLORS.ink, whiteSpace: 'nowrap', textShadow: hot ? `0 0 6px ${rgba(HUD_COLORS.orange, 0.5)}` : 'none', transition: `color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}, text-shadow ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}` }}>{build.version}</span>
     </a>
   );
@@ -523,7 +527,7 @@ function PhoneMenuModuleRow({ panel, word }: { panel: HudPanelControl; word: str
       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', letterSpacing: 0.9 }}>
         {panel.label}
       </span>
-      <span style={{ fontSize: HUD_TYPE.label, letterSpacing: 0.6 }}>{word}</span>
+      <span style={{ letterSpacing: 0.6 }}>{word}</span>
     </>
   );
 }
@@ -556,12 +560,12 @@ export function PhoneMenuContent({
       </div>
       {stageCellsStands ? (
         <div data-phone-menu-row="stage-cells" style={PHONE_MENU_ROW_STYLE}>
-          <CellDisplayControl availableCells={cellCount} capacity={cellCapacity} named />
+          <CellDisplayControl availableCells={cellCount} capacity={cellCapacity} named reach="hand" />
         </div>
       ) : null}
       {enrichmentSource || actions ? (
         <div data-phone-menu-row="source" style={PHONE_MENU_ROW_STYLE}>
-          {enrichmentSource ? <EnrichmentChip source={enrichmentSource} /> : null}
+          {enrichmentSource ? <EnrichmentChip source={enrichmentSource} reach="hand" /> : null}
           {actions ? (
             <div
               data-status-actions
@@ -569,7 +573,7 @@ export function PhoneMenuContent({
                 ...NAV_MODULE_STYLE,
                 padding: '0 9px',
                 fontFamily: HUD_FONTS.mono,
-                fontSize: HUD_TYPE.tech,
+                fontSize: HUD_TYPE.section,
                 letterSpacing: 0.6,
                 whiteSpace: 'nowrap',
                 pointerEvents: 'auto',
@@ -582,7 +586,7 @@ export function PhoneMenuContent({
       ) : null}
       {build ? (
         <div data-phone-menu-row="build" style={PHONE_MENU_ROW_STYLE}>
-          <BuildChip build={build} named />
+          <BuildChip build={build} named reach="hand" />
         </div>
       ) : null}
       {onOpenInstrument ? modules.map((panel) => (
@@ -673,10 +677,14 @@ const ENRICHMENT_COLOR: Record<EnrichmentSourceStatus['status'], string> = {
   error: HUD_COLORS.danger,
 };
 
-function EnrichmentChip({ source, compact = false }: {
+function EnrichmentChip({ source, compact = false, reach = 'bar' }: {
   source: EnrichmentSourceStatus;
   compact?: boolean;
+  /** `hand`: MENU on a phone — the plates' type floor, and a link a finger
+   *  can take whole (44 px wide as well as tall). */
+  reach?: 'bar' | 'hand';
 }) {
+  const hand = reach === 'hand';
   const color = ENRICHMENT_COLOR[source.status];
   // ⚠️ `LAG n`, NOT `n↓`. `CKBADGER READY 0↓` reads as "zero, down" — an arrow
   // is a DIRECTION mark in this HUD (`DirectionMark`, the flow rows, the
@@ -701,7 +709,7 @@ function EnrichmentChip({ source, compact = false }: {
         padding: compact ? '0 7px' : '0 9px',
         borderLeftColor: rgba(color, 0.25),
         fontFamily: HUD_FONTS.mono,
-        fontSize: HUD_TYPE.tech,
+        fontSize: hand ? HUD_TYPE.section : HUD_TYPE.tech,
         letterSpacing: 0.6,
         whiteSpace: 'nowrap',
       }}
@@ -716,7 +724,13 @@ function EnrichmentChip({ source, compact = false }: {
           title="Open ckbadger.web5.info in a new tab"
           onClick={(event) => event.stopPropagation()}
           onPointerDown={(event) => event.stopPropagation()}
-          style={{ display: 'inline-flex', alignItems: 'center', height: '100%', pointerEvents: 'auto' }}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            height: '100%',
+            pointerEvents: 'auto',
+            ...(hand ? { justifyContent: 'center', minWidth: TOUCH_TARGET_MIN_PX } : null),
+          }}
         >
           CKBADGER
         </a>
@@ -806,6 +820,7 @@ function CellDisplayControl({
   capacity = CELL_DISPLAY_MAX,
   compact = false,
   named = false,
+  reach = 'bar',
 }: {
   availableCells?: number;
   capacity?: number;
@@ -813,7 +828,11 @@ function CellDisplayControl({
   /** The STAGE CELLS label always stands — MENU's row has the room a narrow
    *  bar did not (`.cknerv-cell-display-label`, `hudTheme.ts`). */
   named?: boolean;
+  /** `hand`: MENU on a phone — the plates' type floor, and AUTO a finger's
+   *  width as well as its height. */
+  reach?: 'bar' | 'hand';
 }) {
+  const hand = reach === 'hand';
   const quality = useQualityRuntime();
   const display = useCellDisplayRuntime();
   const asked = useStageCellsDisclosed();
@@ -890,7 +909,7 @@ function CellDisplayControl({
         className={named ? undefined : 'cknerv-cell-display-label'}
         style={{
           color: HUD_COLORS.dim,
-          fontSize: HUD_TYPE.tech,
+          fontSize: hand ? HUD_TYPE.section : HUD_TYPE.tech,
           letterSpacing: 1.2,
           lineHeight: 1,
         }}
@@ -933,10 +952,11 @@ function CellDisplayControl({
           gap: 4,
           height: 18,
           padding: '0 1px',
+          ...(hand ? { justifyContent: 'center', minWidth: TOUCH_TARGET_MIN_PX } : null),
           border: 0,
           background: 'transparent',
           color: accent,
-          font: `400 ${HUD_TYPE.tech}px/18px ${HUD_FONTS.mono}`,
+          font: `400 ${hand ? HUD_TYPE.section : HUD_TYPE.tech}px/18px ${HUD_FONTS.mono}`,
           letterSpacing: 0.6,
           textShadow: `0 0 7px ${rgba(accent, 0.45)}`,
           cursor: 'pointer',
@@ -1109,7 +1129,7 @@ function CellDisplayControl({
           aria-hidden="true"
           style={{
             color: HUD_COLORS.dim,
-            fontSize: HUD_TYPE.micro,
+            fontSize: hand ? HUD_TYPE.section : HUD_TYPE.micro,
             letterSpacing: 0.9,
           }}
         >
@@ -1118,7 +1138,7 @@ function CellDisplayControl({
         <span
           style={{
             color: accent,
-            fontSize: HUD_TYPE.label,
+            fontSize: hand ? HUD_TYPE.section : HUD_TYPE.label,
             letterSpacing: 0.6,
             textShadow: `0 0 6px ${rgba(accent, 0.38)}`,
           }}

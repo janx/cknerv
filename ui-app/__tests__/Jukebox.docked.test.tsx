@@ -3,6 +3,7 @@
 // never stops the music.
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { HUD_TYPE } from '@cknerv/ui';
 import Jukebox, { JUKEBOX_DOCKED_CHIP_HEIGHT_PX } from '../src/Jukebox';
 
 afterEach(cleanup);
@@ -77,5 +78,71 @@ describe('Jukebox, docked in a phone\'s sheet', () => {
     act(() => { window.dispatchEvent(escape); });
     expect(escape.defaultPrevented).toBe(true);
     expect(container.querySelector('[data-jukebox-panel]')).toBeNull();
+  });
+});
+
+// T17 (D-11, F11): docked, SND·06 is a phone surface — nothing under the
+// plates' floor, every control a hand's reach. The floating module keeps its
+// rungs and its measures.
+function statedSizes(root: HTMLElement): Array<{ text: string; px: number }> {
+  const out: Array<{ text: string; px: number }> = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node.textContent?.trim() ?? '';
+    if (text === '') continue;
+    let px = 0;
+    for (let el: HTMLElement | null = node.parentElement; el && el !== root.parentElement; el = el.parentElement) {
+      const stated = el.style.fontSize || (/(\d+(?:\.\d+)?)px/.exec(el.style.font)?.[1] ?? '');
+      if (stated) { px = Number.parseFloat(stated); break; }
+    }
+    out.push({ text, px });
+  }
+  return out;
+}
+const reachPx = (value: string) => Number.parseFloat(value) || 0;
+
+describe('Jukebox, docked: the phone\'s type floor and reach (T17)', () => {
+  it('reads its chip at the floor: the code and the word', () => {
+    const host = slot();
+    render(<Jukebox docked slot={host} />);
+    const chip = host.querySelector('[data-jukebox-trigger]') as HTMLElement;
+    expect(statedSizes(chip).map((entry) => [entry.text, entry.px])).toEqual([
+      ['SND·06', HUD_TYPE.section],
+      ['BGM', HUD_TYPE.section],
+    ]);
+    host.remove();
+  });
+
+  it('opens a player whose every word is at the floor and every control a hand\'s reach', () => {
+    const host = slot();
+    render(<Jukebox docked slot={host} />);
+    fireEvent.click(host.querySelector('[data-jukebox-trigger]') as HTMLElement);
+    const panel = host.querySelector('[data-jukebox-panel]') as HTMLElement;
+    expect(statedSizes(panel).filter((entry) => entry.px < HUD_TYPE.section)).toEqual([]);
+    const controls = Array.from(panel.querySelectorAll<HTMLElement>('button, a[href]'));
+    expect(controls.length).toBeGreaterThanOrEqual(4);
+    for (const control of controls) {
+      const tall = reachPx(control.style.height) >= 44 || reachPx(control.style.minHeight) >= 44;
+      expect(tall, control.getAttribute('aria-label') ?? control.textContent ?? '').toBe(true);
+    }
+    const stop = panel.querySelector('button[aria-label="Stop the Jukebox"]') as HTMLElement;
+    // Its row stands clear of the 8 px the sheet's × hangs into the body.
+    expect((stop.parentElement as HTMLElement).style.paddingTop).toBe('8px');
+    expect(stop.style.minWidth).toBe('44px');
+    expect(stop.style.height).toBe('44px');
+    host.remove();
+  });
+
+  it('keeps the floating chip and player at their own rungs', () => {
+    const { container } = render(<Jukebox />);
+    const chip = container.querySelector('[data-jukebox-trigger]') as HTMLElement;
+    expect(statedSizes(chip).map((entry) => [entry.text, entry.px])).toEqual([
+      ['SND·06', HUD_TYPE.micro],
+      ['BGM', HUD_TYPE.tech],
+    ]);
+    fireEvent.click(chip);
+    const close = container.querySelector('button[aria-label="Close Jukebox player"]') as HTMLElement;
+    expect(close.style.width).toBe('20px');
+    expect(close.style.height).toBe('18px');
   });
 });

@@ -267,14 +267,22 @@ const playerCloseStyle: CSSProperties = {
   font: `400 ${HUD_TYPE.emphasis}px/16px ${HUD_FONTS.mono}`,
   cursor: 'pointer',
 };
-/** …and docked, the word for what it does. */
+/** …and docked, the word for what it does, a hand's reach on every side. */
 const playerStopStyle: CSSProperties = {
   ...playerCloseStyle,
   width: 'auto',
-  padding: '0 6px',
-  font: `400 ${HUD_TYPE.tech}px/16px ${HUD_FONTS.mono}`,
+  minWidth: JUKEBOX_DOCKED_CHIP_HEIGHT_PX,
+  height: JUKEBOX_DOCKED_CHIP_HEIGHT_PX,
+  padding: '0 10px',
+  font: `400 ${HUD_TYPE.section}px/16px ${HUD_FONTS.mono}`,
   letterSpacing: 1.05,
 };
+/** Docked, SND·06 is a phone surface like any other: nothing reads under the
+ *  plates' floor (`HUD_TYPE.section`, D-11) and every control is a hand's
+ *  reach (44 px, the docked chip's own height). The floating player keeps
+ *  its rungs and its measures. */
+const dockedType = (docked: boolean, floating: number) => (docked ? HUD_TYPE.section : floating);
+const dockedReach = (docked: boolean, floating: number) => (docked ? JUKEBOX_DOCKED_CHIP_HEIGHT_PX : floating);
 
 function getTrack(trackId: JukeboxTrackId) {
   return JUKEBOX_TRACKS.find((track) => track.id === trackId)
@@ -814,7 +822,7 @@ export default function Jukebox({ blockPulseAtMs, docked = false, slot = null }:
               + `inset 0 0 16px ${rgba(HUD_COLORS.cyanWire, 0.05)}, `
               + `0 0 20px 9px ${rgba(HUD_COLORS.stageGround, 0.6)}`,
             color: CYAN,
-            font: `400 ${HUD_TYPE.tech}px/1 ${HUD_FONTS.mono}`,
+            font: `400 ${dockedType(docked, HUD_TYPE.tech)}px/1 ${HUD_FONTS.mono}`,
             letterSpacing: 1.05,
             cursor: 'pointer',
           }}
@@ -832,6 +840,7 @@ export default function Jukebox({ blockPulseAtMs, docked = false, slot = null }:
               color: DIM,
               // The HUD's legibility floor; below it the code is mush.
               fontSize: HUD_TYPE.micro,
+              ...(docked ? { top: -6, fontSize: HUD_TYPE.section } : null),
               letterSpacing: 1,
             }}
           >
@@ -873,6 +882,9 @@ export default function Jukebox({ blockPulseAtMs, docked = false, slot = null }:
               fontSize: HUD_TYPE.tech,
               letterSpacing: 1.05,
               color: DIM,
+              // Docked, the head stands clear of the sheet's own ×, whose reach hangs
+              // 8 px into the sheet's body above every other row.
+              ...(docked ? { flexWrap: 'wrap' as const, columnGap: 7, paddingTop: 8, fontSize: HUD_TYPE.section } : null),
             }}
           >
             <span style={{ color: ORANGE, letterSpacing: 1.4 }}>JUKEBOX</span>
@@ -898,6 +910,13 @@ export default function Jukebox({ blockPulseAtMs, docked = false, slot = null }:
                 color: INK,
                 textDecoration: 'none',
                 whiteSpace: 'nowrap',
+                ...(docked ? {
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  minWidth: JUKEBOX_DOCKED_CHIP_HEIGHT_PX,
+                  minHeight: JUKEBOX_DOCKED_CHIP_HEIGHT_PX,
+                } : null),
               }}
             >
               SOUNDCLOUD ↗
@@ -944,7 +963,7 @@ export default function Jukebox({ blockPulseAtMs, docked = false, slot = null }:
                   }}
                   style={{
                     appearance: 'none',
-                    minHeight: 23,
+                    minHeight: dockedReach(docked, 23),
                     padding: '3px 7px',
                     border: selected
                       ? `1px solid ${rgba(HUD_COLORS.orange, 0.5)}`
@@ -956,7 +975,7 @@ export default function Jukebox({ blockPulseAtMs, docked = false, slot = null }:
                       ? `inset 0 0 15px ${rgba(HUD_COLORS.orange, 0.04)}`
                       : 'none',
                     color: selected ? ORANGE : DIM,
-                    font: `400 ${HUD_TYPE.tech}px/15px ${HUD_FONTS.mono}`,
+                    font: `400 ${dockedType(docked, HUD_TYPE.tech)}px/15px ${HUD_FONTS.mono}`,
                     letterSpacing: 1,
                     cursor: 'pointer',
                   }}
@@ -997,7 +1016,7 @@ export default function Jukebox({ blockPulseAtMs, docked = false, slot = null }:
                     gridTemplateColumns: '1fr auto',
                     alignItems: 'center',
                     minWidth: 0,
-                    minHeight: 29,
+                    minHeight: dockedReach(docked, 29),
                     padding: '4px 7px',
                     border: selected
                       ? `1px solid ${rgba(HUD_COLORS.cyanWire, 0.52)}`
@@ -1009,7 +1028,7 @@ export default function Jukebox({ blockPulseAtMs, docked = false, slot = null }:
                       ? `inset 0 0 15px ${rgba(HUD_COLORS.cyanWire, 0.04)}`
                       : 'none',
                     color: selected ? CYAN : DIM,
-                    font: `400 ${HUD_TYPE.tech}px/15px ${HUD_FONTS.mono}`,
+                    font: `400 ${dockedType(docked, HUD_TYPE.tech)}px/15px ${HUD_FONTS.mono}`,
                     letterSpacing: .9,
                     textAlign: 'left',
                     cursor: 'pointer',

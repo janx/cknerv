@@ -43,6 +43,7 @@ export default function ConstellationPanel({
   windowed = false,
   width,
   sizedBy = 'content',
+  closeAbove = false,
   pageTags,
   attributes,
   bodyStyle,
@@ -80,6 +81,11 @@ export default function ConstellationPanel({
    *  leaves (`phoneReadingPlateHeight`, written by the frame loop that knows
    *  the stage): it measures nothing, and its content scrolls inside it. */
   sizedBy?: 'content' | 'stage';
+  /** The close stands above the plate's body. Its 44 px reach hangs from the
+   *  head into the body, and on a phone's compact braid the specimen square
+   *  (the orbit grab) took all but its top 12 px. Off, the stacking is what
+   *  it always was. */
+  closeAbove?: boolean;
   /** A PAGED plate's head (a phone's reading plate, T13): the tag row that
    *  turns its pages, standing where the title bar stands — not under it.
    *  Given, the head is the row and nothing else (no title, no route tag, no
@@ -249,7 +255,7 @@ export default function ConstellationPanel({
             * 「三个panel相互分开」). A reader who does not care about bytes closes
             * SCAN·02 and keeps the register — which is not a thing three tracks of
             * one grid can offer. The chip under the reticle closes all of them. */}
-          <span style={{ marginLeft: 'auto', position: 'relative', width: 0, height: 0 }}>
+          <span style={{ marginLeft: 'auto', position: 'relative', width: 0, height: 0, zIndex: closeAbove ? 2 : undefined }}>
             <CloseButton onClose={onClose} title={closeTitle} />
           </span>
         </div>

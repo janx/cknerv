@@ -7032,3 +7032,64 @@ describe('one scroll affordance on a phone', () => {
     expect(worn.join('\n')).not.toMatch(/scrollbar-color|scrollbar-width:thin/);
   });
 });
+
+// ——— T17 (F9, D-11): a phone's type floor ——————————————————————————————————
+//
+// The phone's own presentations — the bar, the tabs, the sheet's chrome, MENU,
+// the plates' pages, the cards, the docked SND·06 — read at nothing under
+// `HUD_TYPE.section` (10.5). The panels a sheet holds are zoomed collapsed
+// desktop panels (D-6) and are not phone presentations; they are not read here.
+describe('a phone reads at the plates\' floor', () => {
+  const rungsIn = (text: string): string[] => [
+    ...Array.from(text.matchAll(/fontSize:\s*HUD_TYPE\.(\w+)/g), (m) => m[1]),
+    ...Array.from(text.matchAll(/\$\{HUD_TYPE\.(\w+)\}px/g), (m) => m[1]),
+  ];
+  const under = (rungs: readonly string[]) => rungs.filter(
+    (rung) => HUD_TYPE[rung as keyof typeof HUD_TYPE] < HUD_TYPE.section,
+  );
+  const slice = (name: string, from: string, to: string, sources = SOURCES): string => {
+    const text = code(sources.find((source) => source.name === name)?.text ?? '');
+    const start = text.indexOf(from);
+    const end = text.indexOf(to, start + from.length);
+    expect(start, `${name}: ${from}`).toBeGreaterThan(-1);
+    expect(end, `${name}: ${to}`).toBeGreaterThan(start);
+    return text.slice(start, end);
+  };
+
+  it('every phone-only file sizes its type at the floor or above', () => {
+    for (const name of ['PhoneHud.tsx', 'ModuleTabs.tsx', 'PanelSheet.tsx', 'PlatePages.tsx', 'PhoneEntityCard.tsx', 'CellReadingPlate.tsx', 'ScrollGauge.tsx']) {
+      const text = code(SOURCES.find((source) => source.name === name)?.text ?? '');
+      expect(under(rungsIn(text)), name).toEqual([]);
+    }
+  });
+
+  it('MENU\'s rows and their hand dress size their type at the floor or above', () => {
+    const menu = slice('StatusStrip.tsx', 'export function PhoneMenuContent(', 'function PhoneMenuControl(');
+    expect(under(rungsIn(menu)), 'PhoneMenuContent').toEqual([]);
+    const row = slice('StatusStrip.tsx', 'const PHONE_MENU_MODULE_ROW_STYLE', 'export function PhoneMenuContent(');
+    expect(under(rungsIn(row)), 'the module rows').toEqual([]);
+    // Every control MENU borrows from the bar wears its `hand` dress, and every
+    // size that dress chooses is at the floor.
+    const strip = code(SOURCES.find((source) => source.name === 'StatusStrip.tsx')?.text ?? '');
+    const hand = Array.from(strip.matchAll(/hand \? HUD_TYPE\.(\w+)/g), (m) => m[1]);
+    expect(hand.length).toBeGreaterThanOrEqual(7);
+    expect(under(hand)).toEqual([]);
+    expect(menu).toContain('<BuildChip build={build} named reach="hand" />');
+    expect(menu).toMatch(/<EnrichmentChip source=\{enrichmentSource\} reach="hand" \/>/);
+    expect(menu).toMatch(/<CellDisplayControl [^>]*reach="hand" \/>/);
+    expect(menu).toContain('<RenderQualityControl reach="hand" />');
+  });
+
+  it('the name chip a phone fits, and the docked SND·06, size theirs at the floor', () => {
+    const chip = code(SOURCES.find((source) => source.name === 'CellConstellationMarks.tsx')?.text ?? '');
+    const fitted = Array.from(chip.matchAll(/fitted \? (?:\{ fontSize: )?HUD_TYPE\.(\w+)/g), (m) => m[1]);
+    expect(fitted.length).toBeGreaterThanOrEqual(2);
+    expect(under(fitted)).toEqual([]);
+    const jukebox = code(APP_SOURCES.find((source) => source.name === 'Jukebox.tsx')?.text ?? '');
+    expect(jukebox).toMatch(/const dockedType = \(docked: boolean, floating: number\) => \(docked \? HUD_TYPE\.section : floating\)/);
+    const docked = Array.from(jukebox.matchAll(/docked \? \{[^}]*fontSize: HUD_TYPE\.(\w+)/g), (m) => m[1]);
+    expect(docked.length).toBeGreaterThanOrEqual(2);
+    expect(under(docked)).toEqual([]);
+    expect(under(Array.from(jukebox.matchAll(/const playerStopStyle[^;]*?\$\{HUD_TYPE\.(\w+)\}px/gs), (m) => m[1]))).toEqual([]);
+  });
+});

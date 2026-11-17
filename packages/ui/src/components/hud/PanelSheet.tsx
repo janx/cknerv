@@ -309,13 +309,18 @@ export default function PanelSheet({
           />
         )}
         {/* The × hangs off the head's corner by the gutter, so its 44 px reach
-            ends at the sheet's own edge rather than inside it. */}
+            ends at the sheet's own edge rather than inside it — and stands
+            ABOVE the body it hangs into, or the body's first row takes the
+            reach's lower part (measured: 36 of 44 px). On its side the sheet
+            starts at the bar's floor, so the reach starts there too: hung
+            above it, the bar took its top 4 px. */}
         <span
           data-phone-sheet-close
           style={{
             position: 'absolute',
+            zIndex: 4,
             right: -PHONE_SHEET_GUTTER_PX,
-            top: side ? (PHONE_SHEET_HEAD_PX.right - 44) / 2 : -PHONE_SHEET_GUTTER_PX,
+            top: side ? 0 : -PHONE_SHEET_GUTTER_PX,
             width: 44,
             height: 44,
           }}

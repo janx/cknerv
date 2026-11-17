@@ -244,6 +244,9 @@ export function CellNameChip({
           fontFamily: HUD_FONTS.cjk,
           fontWeight: 400,
           fontSize: HUD_TYPE.label,
+          // A phone's chip reads at the plates' floor (D-11); its outpoint
+          // gives way first, so the chip still fits the stage (O-21).
+          ...(fitted ? { fontSize: HUD_TYPE.section } : null),
           color: CELL_CARD_ACCENT,
           opacity: COMPANION_OPACITY,
         }}
@@ -253,7 +256,7 @@ export function CellNameChip({
       <span
         title={outpoint}
         style={{
-          fontSize: HUD_TYPE.label,
+          fontSize: fitted ? HUD_TYPE.section : HUD_TYPE.label,
           letterSpacing: 0.9,
           color: HUD_COLORS.dim,
           // The only item that may shrink: everything else keeps its text.
