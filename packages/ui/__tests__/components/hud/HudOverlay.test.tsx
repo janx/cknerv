@@ -358,6 +358,62 @@ describe('HudOverlay', () => {
     expect(onCameraFrame).toHaveBeenLastCalledWith({ width: 1920, height: 1080, hole: { left: 384, right: 1574 } });
   });
 
+  it('measures nothing again when a rail panel leaves because its data went, and still does when the reader switches it off (I-a3)', () => {
+    // DAO·05 stands only while its record validates, so it can leave by DATA.
+    // The camera's frame answers the viewport and the reader's own panel
+    // layout, never data (`docs/canvas-rendering.md`): a panel that leaves
+    // because its record went is no input, as one that arrives by data never
+    // was. Here it is the left rail's last panel, so a re-measure would empty
+    // the rail out of the camera's frame.
+    vi.useFakeTimers();
+    viewport(1920);
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      const root = this.hasAttribute('data-hud-boot');
+      const leftRail = this.hasAttribute('data-hud-left-rail');
+      const rightRail = this.classList.contains('cknerv-mesh-rail');
+      if (!root && !leftRail && !rightRail) return RECT_ORIGINAL.call(this);
+      const left = root ? 0 : leftRail ? 14 : 1574;
+      const width = root ? 1920 : leftRail ? 370 : 332;
+      const height = root ? 1080 : 500;
+      return { x: left, y: 48, left, top: 48, width, height, right: left + width, bottom: 48 + height, toJSON() {} };
+    };
+    const onCameraFrame = vi.fn();
+    const props = { chain, peers, localNode, cellsStats, onCameraFrame };
+    const { container, getByRole, rerender } = render(
+      <HudOverlay {...props} enrichmentSource={enrichmentSource} daoState={daoState} />,
+    );
+    tick(BOOT_SETTLED_MS);
+    const leftRail = () => container.querySelector('[data-hud-left-rail]');
+    // The reader leaves DAO·05 alone in the left rail.
+    fireEvent.click(getByRole('button', { name: /^Configure HUD panels,/ }));
+    fireEvent.click(getByRole('menuitemcheckbox', { name: 'COMMON KNOWLEDGE BASE panel' }));
+    fireEvent.click(getByRole('menuitemcheckbox', { name: 'PULSE panel' }));
+    act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
+    expect(wrapper(container, 'dao')).not.toBeNull();
+    expect(onCameraFrame).toHaveBeenLastCalledWith({ width: 1920, height: 1080, hole: { left: 384, right: 1574 } });
+    const measured = onCameraFrame.mock.calls.length;
+
+    // The record goes: DAO·05 leaves by data and the left rail empties — and
+    // the camera's frame is not read again, during the exit or after it.
+    rerender(<HudOverlay {...props} />);
+    expect(wrapper(container, 'dao').getAttribute('data-presence')).toBe('leaving');
+    act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
+    expect(leftRail()).toBeNull();
+    expect(onCameraFrame).toHaveBeenCalledTimes(measured);
+    // …nor when it comes back by data.
+    rerender(<HudOverlay {...props} enrichmentSource={enrichmentSource} daoState={daoState} />);
+    act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
+    expect(leftRail()).not.toBeNull();
+    expect(onCameraFrame).toHaveBeenCalledTimes(measured);
+
+    // The reader switches it off: once it has left, the camera is told.
+    fireEvent.click(getByRole('menuitemcheckbox', { name: 'NERVOS DAO panel' }));
+    expect(wrapper(container, 'dao').getAttribute('data-presence')).toBe('leaving');
+    act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
+    expect(leftRail()).toBeNull();
+    expect(onCameraFrame).toHaveBeenLastCalledWith({ width: 1920, height: 1080, hole: { left: 0, right: 1574 } });
+  });
+
   it('mounts a non-interactive overlay containing every panel', () => {
     // Past the boot count-off: this test is about the HUD the user settles
     // into, not the half-second in which it lights itself up.

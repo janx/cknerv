@@ -1048,13 +1048,16 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
   const stripRef = useRef<HTMLDivElement>(null);
   // …and on a phone, the module tabs: their top is the hole's floor, and the
   // ribbon's height is the dock's, so the dock is part of the layout too.
-  // …and whether a rail panel is still LEAVING (T27): a panel switched off
-  // stands in its rail for its `flip` exit, so the frame measured when the
+  // …and whether a rail panel the READER switched off is still LEAVING (T27):
+  // it stands in its rail for its `flip` exit, so the frame measured when the
   // reader's choice changes is the rail it is leaving; the frame is read again
   // when the leaving is over, so a rail that empties re-fits the camera (T42).
   // An arrival is laid out in the render that asks for it (`usePresence`), so
-  // it needs no second reading — and data that brings a panel in is no input.
-  const railLeaving = Object.values(railPresence).some((phase) => phase === 'leaving');
+  // it needs no second reading. Only the reader's own choice counts (I-a3): a
+  // panel that leaves because its data went — DAO·05 stands only while its
+  // record validates — is no input, as data that brings a panel in is none.
+  const railLeaving = (Object.keys(railPresence) as (keyof typeof railPresence)[])
+    .some((id) => railPresence[id] === 'leaving' && !panelVisibility[id]);
   const cameraLayoutKey = `${layoutClass}${phone ? `:${phoneDock}` : ''}:${railsCollapsed}:${topBarHeight}:${HUD_PANEL_IDS.filter((id) => panelVisibility[id]).join(',')}:${railLeaving ? 'leaving' : 'standing'}`;
   useHudCameraFrame(rootRef, leftRailRef, railRef, cameraLayoutKey, onCameraFrame, stripRef, stageRef, moduleTabsRef);
   const prevCond = useRef<EcgCondition>('FINE');
