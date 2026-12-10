@@ -7,6 +7,7 @@ import {
   PanelHeader,
   PlateFact,
   PlateReadoutRow,
+  PLATE_ROW_GAP_PX,
   PLATE_ROW_HOT_WASH_ALPHA,
   PLATE_ROW_SELECTED_WASH_ALPHA,
   ReadoutHeader,
@@ -390,5 +391,64 @@ describe('a value a reader can take away (B-2)', () => {
     const bare = render(<CopyText value={undefined} what="peer id">Whole012</CopyText>);
     expect(bare.container.firstElementChild?.getAttribute('role')).toBeNull();
     expect(bare.container.textContent).toBe('Whole012');
+  });
+});
+
+// U-42 (batch H, G-b): a copy row's label cell is as wide as `BLOCKED`, so the
+// answer moves nothing — and a mark set after the CELL stood further off a
+// short word than on the rows beside it (KEY 25 px, PAYOUT 7 px). The mark
+// rides inside the cell, after its word, one row gap off it on every row; it
+// crosses with the word under the answer.
+describe('a mark stands by its word (U-42)', () => {
+  const MARK = <span data-test-mark>◇</span>;
+  afterEach(() => { vi.useRealTimers(); });
+
+  /** The mark's wrapper, and the text it follows. */
+  function markOf(row: Element) {
+    const mark = row.querySelector<HTMLElement>('[data-test-mark]')!.parentElement!;
+    return { mark, before: mark.previousSibling };
+  }
+
+  it('stands one row gap after its word, on a plain row and on a copy row alike', () => {
+    const plain = render(<PlateReadoutRow accent="#1ad1ff" label="HASHRATE" value="≈ 85.69 PH/s" mark={MARK} rowAttributes={{ 'data-row': 'plain' }} />);
+    const copy = render(<PlateReadoutRow accent="#1ad1ff" label="KEY" value="0xfc20…dfd9" copy="0xfc20a8c8" mark={MARK} rowAttributes={{ 'data-row': 'copy' }} />);
+    for (const [view, word] of [[plain, 'HASHRATE'], [copy, 'KEY']] as const) {
+      const row = view.container.firstElementChild!;
+      const { mark, before } = markOf(row);
+      // Directly after the word's own text — nothing between them but the gap.
+      expect(before?.nodeType).toBe(Node.TEXT_NODE);
+      expect(before?.textContent).toBe(word);
+      expect(mark.style.marginLeft).toBe(`${PLATE_ROW_GAP_PX}px`);
+      // Inside the label's cell, never after it.
+      const label = row.firstElementChild!.firstElementChild!;
+      expect(label.contains(mark)).toBe(true);
+      expect(label.nextElementSibling?.contains(mark) ?? false).toBe(false);
+    }
+    // On the copy row the cell that reserves the answer holds the word AND the
+    // mark: the reservation stands after both, not between them.
+    const copyRow = copy.container.firstElementChild!;
+    const cell = copyRow.querySelector<HTMLElement>('[data-hud-copy-word]')!;
+    expect(cell.contains(markOf(copyRow).mark)).toBe(true);
+  });
+
+  it('crosses with its word under the answer, and the row moves nothing', async () => {
+    vi.useFakeTimers();
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const { container } = render(<PlateReadoutRow accent="#1ad1ff" label="KEY" value="0xfc20…dfd9" copy="0xfc20a8c8" mark={MARK} rowAttributes={{ 'data-row': 'copy' }} />);
+    const row = container.firstElementChild as HTMLElement;
+    const { mark } = markOf(row);
+    const restWord = mark.parentElement as HTMLElement;
+    const value = row.firstElementChild!.lastElementChild;
+    expect(restWord.style.opacity).toBe('1');
+    await act(async () => { fireEvent.click(row); });
+    expect(writeText).toHaveBeenCalledWith('0xfc20a8c8');
+    expect(row.querySelector('[data-hud-copy-said]')?.textContent).toBe('COPIED');
+    // The word and its mark fade together; nothing is re-mounted or re-laid.
+    expect(restWord.style.opacity).toBe('0');
+    expect(markOf(row).mark).toBe(mark);
+    expect(row.firstElementChild!.lastElementChild).toBe(value);
+    act(() => { vi.advanceTimersByTime(HUD_MOTION.hold); });
+    expect(restWord.style.opacity).toBe('1');
   });
 });

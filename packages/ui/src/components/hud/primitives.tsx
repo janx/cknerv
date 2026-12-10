@@ -712,11 +712,15 @@ export function CopyText({ value, what, clip = false, style, attributes, childre
  * `clip`: the word is the one item allowed to give way (the name chip's
  * outpoint on a phone) — it keeps its ellipsis inside the cell. `active`
  * false is a word that answers no copy: printed as it is, with no cell.
+ * `after` stands after the word inside the cell (a row's gloss mark, U-42) and
+ * crosses with it.
  */
-export function AcknowledgedWord({ said, clip = false, active = true, children: word }: {
+export function AcknowledgedWord({ said, clip = false, active = true, after, children: word }: {
   said: CopyAcknowledgement | null;
   clip?: boolean;
   active?: boolean;
+  /** What follows the word in its cell, standing and going with it. */
+  after?: ReactNode;
   /** The word itself, as the surface prints it at rest. */
   children: ReactNode;
 }) {
@@ -724,7 +728,7 @@ export function AcknowledgedWord({ said, clip = false, active = true, children: 
   // fades as the way in did; before the first press there is none at all.
   const shown = useRef<CopyAcknowledgement | null>(null);
   if (said !== null) shown.current = said;
-  if (!active) return <>{word}</>;
+  if (!active) return <>{word}{after}</>;
   const fade = `opacity ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`;
   return (
     <span
@@ -741,6 +745,7 @@ export function AcknowledgedWord({ said, clip = false, active = true, children: 
         }}
       >
         {word}
+        {after}
       </span>
       {shown.current !== null ? (
         <span
@@ -1154,13 +1159,19 @@ export interface PlateReadoutRowProps {
   /** What the copy control's accessible name calls the value; the label by
    *  default. */
   copyName?: string;
-  /** A mark beside the label — a row that carries a gloss wears its `◇`. */
+  /** A mark after the label's word, inside the label's cell (U-42) — a row
+   *  that carries a gloss wears its `◇`. */
   mark?: ReactNode;
   /** What a row that answers a pointer with a gloss spreads (`useGlossRows`,
    *  `glossLine.tsx`): joined with the row's own handlers, never in place of
    *  them. */
   answer?: object;
 }
+
+/** The gap a readout row keeps between its label, its mark, its badge and its
+ *  value — one number, so a mark that rides inside the label's cell stands
+ *  exactly as far off its word as the next item stands off it. */
+export const PLATE_ROW_GAP_PX = 8;
 
 /** Several sets of props on one element, a handler in two sets called in
  *  turn — so a row that both copies and glosses answers both ways. */
@@ -1214,9 +1225,21 @@ export function PlateReadoutRow({
   const lit = (onActivate !== undefined && (selected || hot)) || (armed && copyHot);
   const answers = onActivate !== undefined || copyRow;
   const plainText = typeof value === 'string' ? value : text;
+  // A MARK RIDES INSIDE THE LABEL'S CELL (U-42), one row gap after its word.
+  // A copy row's label cell is as wide as `BLOCKED` so the answer moves
+  // nothing — and a mark set after the CELL stood that much further off a
+  // short word (KEY's `◇` 25 px further than its neighbours'). Inside the cell,
+  // after the word, it stands one gap off every word; the cell reserves the
+  // wider of the word-and-mark and the answers, so the answer still moves
+  // nothing. It crosses WITH the word under `COPIED`: the answer is written
+  // from the cell's start, over the place the mark stands, and a mark left
+  // standing would sit in the answer's letters or have to move.
+  const markAfter = mark === undefined ? undefined : (
+    <span data-hud-fact-mark="true" style={{ marginLeft: PLATE_ROW_GAP_PX, letterSpacing: 0 }}>{mark}</span>
+  );
   const body = (
     <>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: PLATE_ROW_GAP_PX, minWidth: 0 }}>
         <span
           data-hud-fact-label={answers ? 'true' : undefined}
           style={{
@@ -1228,9 +1251,8 @@ export function PlateReadoutRow({
             transition: answers ? `color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}` : undefined,
           }}
         >
-          <AcknowledgedWord said={said} active={copyRow}>{label}</AcknowledgedWord>
+          <AcknowledgedWord said={said} active={copyRow} after={markAfter}>{label}</AcknowledgedWord>
         </span>
-        {mark}
         {badge}
         <span
           {...valueAttributes}
