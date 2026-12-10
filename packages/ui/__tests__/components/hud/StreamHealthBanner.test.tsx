@@ -5,7 +5,7 @@ import StreamHealthBanner, {
   streamHealthPresentation,
 } from '../../../src/components/hud/StreamHealthBanner';
 import type { StreamHealthSummary } from '../../../src/derives/streamHealth.derive';
-import { HUD_COLORS } from '../../../src/components/hud/hudTheme';
+import { HUD_COLORS, HUD_MOTION } from '../../../src/components/hud/hudTheme';
 
 afterEach(cleanup);
 
@@ -147,5 +147,24 @@ describe('StreamHealthBanner', () => {
     expect(animation('stale', false)).toContain('cknerv-hud-breathe');
     expect(animation('stale', true)).toBe('');
     expect(animation('retrying', false)).toBe('');
+  });
+
+  // C-6: a frozen band that takes the slot after the page arrives AND breathes —
+  // the arrival runs beside the breathe instead of replacing it — and the
+  // frozen frame around the page comes and goes with the band.
+  it('arrives beside its breathe, and takes the frozen frame in and out with it', () => {
+    const { container, rerender } = render(
+      <StreamHealthBanner summary={summary({ phase: 'stale' })} presence="entering" />,
+    );
+    const band = () => container.querySelector('[data-stream-health-banner]') as HTMLElement;
+    const frame = () => container.querySelector('[data-stream-stale-frame]') as HTMLElement;
+    expect(band().style.animation).toBe(
+      `cknerv-hud-arrive ${HUD_MOTION.reveal}ms ${HUD_MOTION.enterEase}, cknerv-hud-breathe ${HUD_MOTION.grow}ms ${HUD_MOTION.loopEase} infinite`,
+    );
+    expect(frame().style.animation).toBe(`cknerv-hud-arrive ${HUD_MOTION.reveal}ms ${HUD_MOTION.enterEase}`);
+    rerender(<StreamHealthBanner summary={summary({ phase: 'stale' })} presence="leaving" />);
+    expect(band().style.opacity).toBe('0');
+    expect(frame().style.opacity).toBe('0');
+    expect(frame().style.transition).toBe(`opacity ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`);
   });
 });

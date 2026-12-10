@@ -463,6 +463,16 @@ export function barFillStyle(edge: BarFillEdge, reducedMotion: boolean): CSSProp
   return { transition: reducedMotion ? 'none' : `${edge} ${HUD_MOTION.enter}ms ${HUD_MOTION.enterEase}` };
 }
 
+/** Something already standing moves DOWN OR UP because something above it
+ *  claimed or gave back room — the rails under a raised alarm, the alarm under
+ *  a band, the replay plate under both (report A, 10 · C-6). It is the ladder's
+ *  `seat`, "a thing already here moving", on `enterEase`; under reduced motion
+ *  it has no transition at all (a travel shows its end), and `undefined` rather
+ *  than `none` so it can stand in a transition LIST beside a fade. */
+export function topSeatTransition(reducedMotion: boolean): string | undefined {
+  return reducedMotion ? undefined : `top ${HUD_MOTION.seat}ms ${HUD_MOTION.enterEase}`;
+}
+
 /** The track is derived from the fill, so a REORG-red or rebuild-violet gauge
  *  stops sitting inside a green frame — the hardcoded surround was a second,
  *  contradictory reading of the same bar. */

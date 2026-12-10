@@ -21,6 +21,7 @@ import { fleetConsensus } from '../../derives/fleetTelemetry';
 import { ecgCondition, expectedBlockMs, windowMeanMs, ECG_WINDOW, type EcgCondition } from '../../derives/ecgCondition';
 import { alertLevel, reorgAlertStanding } from '../../derives/alertLevel';
 import { useHeldAlert } from '../../hooks/useHeldAlert';
+import { presenceMounted, usePresenceSlot, type PresencePhase } from '../../hooks/usePresence';
 import type { CellsStats } from '../../derives/cellsStats.derive';
 import type { CellPopulationFieldModel } from '../../derives/cellPopulationField.derive';
 import type { BlockProducerView } from '../../derives/blockProducers.derive';
@@ -34,7 +35,7 @@ import {
   rgba,
   viewportMinusSafeArea,
 } from './hudTheme';
-import { revealStageStyle, STAT_ROW_LIFTED_HEIGHT_PX } from './primitives';
+import { revealStageStyle, STAT_ROW_LIFTED_HEIGHT_PX, topSeatTransition } from './primitives';
 import { stageCellsControlStands, useStageCellsDisclosed } from './stageCellsDisclosure';
 import { useCellDisplayRuntime } from '../../tweaks/cellDisplay';
 import StatusStrip, {
@@ -345,17 +346,23 @@ export {
  *  — it returned null there — so mounting it anyway bought a session-long
  *  subscription to the second: a leaf render, a whole summary derived and a
  *  banner rendered every tick, for a page that is well. */
-function LiveStreamHealthBanner({ channels, reducedMotion, top }: {
+function LiveStreamHealthBanner({ channels, reducedMotion, top, presence }: {
   channels: StreamHealthChannels;
   reducedMotion: boolean;
   top: number;
+  presence: PresencePhase;
 }) {
   const nowMs = useHudClockMs();
   const summary = useMemo(
     () => deriveStreamHealthSummary(channels, nowMs),
     [channels, nowMs],
   );
-  return <StreamHealthBanner summary={summary} reducedMotion={reducedMotion} top={top} />;
+  // The band on its way out (C-6) says what it said last: the channel that let
+  // it go is live, and the banner prints nothing on `live`, so a band that
+  // read the live summary while it faded would empty first and leave by a cut.
+  const said = useRef(summary);
+  if (presence !== 'leaving' || said.current.phase === 'live') said.current = summary;
+  return <StreamHealthBanner summary={said.current} reducedMotion={reducedMotion} top={top} presence={presence} />;
 }
 
 // ⚠️ `sound` IS IN THE REGISTRY AND IS NOT A HUD PANEL. SND·06 is the app-side
@@ -1124,6 +1131,19 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
    *  rails no longer ask — but the alarm does, because it is the second band in
    *  a stack of two and has to sit under whichever one is there. */
   const topBandVisible = bootReadoutVisible || stageComposingVisible;
+  /** …and who has it. One voice, on the ladder (C-6): a tenant that takes the
+   *  slot after the page lights in place on `reveal`, one let go fades on
+   *  `flip`, and the next waits for it, so two titles never cross on the
+   *  centre line. The boot record standing at the first frame arrives with
+   *  the page — the band is not re-staged on a boot. */
+  const band = usePresenceSlot<'boot' | 'composing' | 'stream'>(
+    bootReadoutVisible
+      ? 'boot'
+      : stageComposingVisible
+        ? 'composing'
+        : streamHealth && streamInterrupted && !topBandVisible ? 'stream' : null,
+  );
+  const bandDrawn = presenceMounted(band.phase);
   /** Where the alarm stands: on the band's shoulders when one is speaking, on
    *  the strip's when none is. One expression, read by the bar that draws there
    *  and by the rails that clear it, so the two can never disagree. */
@@ -1134,9 +1154,22 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
   const contentTop = alarmStanding
     ? alarmTop + WARNING_BAR_HEIGHT + 12
     : topBarHeight + 12;
+  /** The alarm moves what is already standing, so the rails get there on
+   *  `seat` — "a thing already here moving" — and land at once under reduced
+   *  motion, where a travel shows its end. The alarm itself still arrives in a
+   *  frame: it is the news. */
+  const railTravel = topSeatTransition(reduced);
   const railStyle: CSSProperties = narrowRail
-    ? { ...MESH_RAIL_STYLE, top: contentTop, maxHeight: viewportMinusSafeArea('height', contentTop + 14), overflowX: 'hidden', overflowY: 'auto', pointerEvents: railScrolls ? 'auto' : 'none', scrollbarWidth: 'thin', scrollbarColor: `${rgba(HUD_COLORS.orange, 0.35)} transparent` }
-    : { ...MESH_RAIL_STYLE, top: contentTop };
+    ? { ...MESH_RAIL_STYLE, top: contentTop, maxHeight: viewportMinusSafeArea('height', contentTop + 14), overflowX: 'hidden', overflowY: 'auto', pointerEvents: railScrolls ? 'auto' : 'none', scrollbarWidth: 'thin', scrollbarColor: `${rgba(HUD_COLORS.orange, 0.35)} transparent`, transition: railTravel }
+    : { ...MESH_RAIL_STYLE, top: contentTop, transition: railTravel };
+  // The rails' boxes are the walk's obstacles, and a travel ends a seat after
+  // the commit that started it: measured on the next frame they would be read
+  // where the travel began. Asked again once it has landed.
+  useEffect(() => {
+    if (reduced) return undefined;
+    const id = setTimeout(invalidateHudOcclusionRects, HUD_MOTION.seat);
+    return () => clearTimeout(id);
+  }, [contentTop, reduced]);
 
   // SND·06's flag out to the app that mounts it. An effect and not a render
   // call, because publishing during a render is a write to somebody else's
@@ -1435,12 +1468,13 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
           application even when first-light smoothness is still pending. Like
           the chrome above it this band is exempt from the count-off — it
           reports a state, and nothing that reports a state is dimmed for style. */}
-      {bootReadoutVisible ? (
+      {bandDrawn && band.tenant === 'boot' ? (
         <BootSequenceBanner
           boot={boot}
           top={topBarHeight}
           dense={compactTopBar}
           reducedMotion={reduced}
+          presence={band.phase}
         />
       ) : null}
       {/* The record's second chapter, and the reason it is a chapter rather
@@ -1448,20 +1482,22 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
           the boot lines were telling, told one step further on. It waits for
           the boot chapter to finish — including its held last frame — so the
           band never changes its mind about which of the two it is. */}
-      {stageComposingVisible ? (
+      {bandDrawn && band.tenant === 'composing' ? (
         <StageComposingBanner
           staged={stagedLive}
           budget={stageBudget}
           curated={stageCurated}
           composed={stageComposed}
           top={topBarHeight}
+          presence={band.phase}
         />
       ) : null}
-      {streamHealth && streamInterrupted && !topBandVisible ? (
+      {bandDrawn && band.tenant === 'stream' && streamHealth ? (
         <LiveStreamHealthBanner
           channels={streamHealth}
           reducedMotion={reduced}
           top={topBarHeight}
+          presence={band.phase}
         />
       ) : null}
       {/* One band, one shift, and the shift is the ALARM's: whichever tenant is
@@ -1480,7 +1516,7 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
         <div
           ref={leftRailRef}
           data-hud-left-rail
-          style={{ ...LEFT_HUD_STYLE, top: contentTop, maxWidth: viewportMinusSafeArea('width', 28) }}
+          style={{ ...LEFT_HUD_STYLE, top: contentTop, maxWidth: viewportMinusSafeArea('width', 28), transition: railTravel }}
         >
           {chainPanelVisible || panelVisibility.stage || panelVisibility.render ? (
             <div
@@ -1621,13 +1657,14 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
       ) : null}
       {/* Held while the boot readout is up: the same replay is already the
           sequence's `seeding` line, with the same done/total off the same
-          mirror. */}
-      {bootReadoutVisible ? null : (
-        <BackfillBar
-          backfill={backfill ?? null}
-          style={{ top: topBarHeight + (streamInterrupted ? 40 : 10) + alarmBandHeight, ...replayPlateAcross }}
-        />
-      )}
+          mirror. Always mounted, and it comes and goes on its own presence
+          (C-6): the end of the boot record lets a running replay light in
+          place on `reveal` rather than cut in, and the end of a replay fades
+          the plate on `flip`. */}
+      <BackfillBar
+        backfill={bootReadoutVisible ? null : backfill ?? null}
+        style={{ top: topBarHeight + (streamInterrupted ? 40 : 10) + alarmBandHeight, ...replayPlateAcross }}
+      />
     </div>
   );
 }

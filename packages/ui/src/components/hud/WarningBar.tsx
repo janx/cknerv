@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react';
 import type { AlertLevel } from '../../derives/alertLevel';
 import { HUD_COLORS, HUD_FONTS, HUD_MOTION, HUD_TYPE, rgba } from './hudTheme';
-import { severityChip } from './primitives';
+import { severityChip, topSeatTransition } from './primitives';
 
 const SHOWN: AlertLevel[] = ['warning', 'danger', 'crit'];
 
@@ -112,7 +112,10 @@ export default function WarningBar({ level, trigger, reducedMotion = false, top 
   if (!warningBarStanding(level)) return null;
   const color = level === 'warning' ? HUD_COLORS.warning : HUD_COLORS.danger;
   return (
-    <div data-warning-bar={level} style={{ position: 'absolute', top, left: 0, right: 0, height: WARNING_BAR_HEIGHT, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 14, background: rgba(level === 'crit' ? HUD_COLORS.crit : HUD_COLORS.ground, level === 'crit' ? 0.35 : 0.5), borderTop: `1px solid ${color}`, borderBottom: `1px solid ${color}`, animation: alarmAnimation(level, reducedMotion) }}>
+    // It ARRIVES in a frame — it is the news, and an alarm that faded in would
+    // be asking to be noticed slowly — but once standing it is a thing already
+    // here, and a band appearing or leaving above it moves it on `seat`.
+    <div data-warning-bar={level} style={{ position: 'absolute', top, left: 0, right: 0, height: WARNING_BAR_HEIGHT, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 14, background: rgba(level === 'crit' ? HUD_COLORS.crit : HUD_COLORS.ground, level === 'crit' ? 0.35 : 0.5), borderTop: `1px solid ${color}`, borderBottom: `1px solid ${color}`, animation: alarmAnimation(level, reducedMotion), transition: topSeatTransition(reducedMotion) }}>
       {level === 'crit' ? (
         <>
           <span aria-hidden data-hazard-band="top" style={hazardBand(color, 'top')} />

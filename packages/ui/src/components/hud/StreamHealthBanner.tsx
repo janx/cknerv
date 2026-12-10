@@ -6,6 +6,7 @@ import {
 } from '../../derives/streamHealth.derive';
 import { HUD_COLORS, HUD_FONTS, HUD_MOTION, HUD_TYPE, rgba } from './hudTheme';
 import TopBand from './TopBand';
+import { presenceStyle, type PresencePhase } from '../../hooks/usePresence';
 
 const PRESENTATION: Record<
   Exclude<StreamHealthPhase, 'live'>,
@@ -79,10 +80,13 @@ export default function StreamHealthBanner({
   summary,
   reducedMotion = false,
   top = 30,
+  presence,
 }: {
   summary: StreamHealthSummary;
   reducedMotion?: boolean;
   top?: number;
+  /** The slot's presence (`TopBand`); the stale frame comes and goes with it. */
+  presence?: PresencePhase;
 }) {
   const visual = streamHealthPresentation(summary);
   if (!visual) return null;
@@ -108,6 +112,7 @@ export default function StreamHealthBanner({
         accent={visual.color}
         title={visual.title}
         top={top}
+        presence={presence}
         animation={reducedMotion || summary.phase !== 'stale'
           ? undefined
           : `cknerv-hud-breathe ${HUD_MOTION.grow}ms ${HUD_MOTION.loopEase} infinite`}
@@ -142,6 +147,7 @@ export default function StreamHealthBanner({
             border: `1px solid ${rgba(visual.color, 0.32)}`,
             boxShadow: `inset 0 0 42px ${rgba(visual.color, 0.07)}`,
             pointerEvents: 'none',
+            ...presenceStyle(presence ?? 'standing'),
           }}
         />
       ) : null}

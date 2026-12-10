@@ -255,6 +255,7 @@ export {
   presenceStyle,
   presenceTransition,
   usePresence,
+  usePresenceSlot,
   type PresencePhase,
 } from './hooks/usePresence';
 // The app's own two motion decisions read it — drei's star drift and the

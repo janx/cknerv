@@ -1573,6 +1573,8 @@ describe('HudOverlay — the boot readout owns the top slot', () => {
     expect(container.querySelector('[data-stream-health-banner]')).toBeNull();
 
     act(() => { vi.advanceTimersByTime(BOOT_LINGER_SETTLED_MS); });
+    // The band leaves on the exit's rung before the slot changes hands (C-6).
+    act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
     expect(container.querySelector('[data-boot-banner]')).toBeNull();
     expect(container.querySelector('[data-stream-health-banner]')).not.toBeNull();
     expect(container.textContent).toContain('CONNECTING DATA PLANE');
@@ -1590,7 +1592,10 @@ describe('HudOverlay — the boot readout owns the top slot', () => {
     expect(container.querySelector('[data-boot-banner]')).not.toBeNull();
 
     act(() => { finishBootRecord(); });
-    // No held frame at all: the sequence is over, so it is gone.
+    // No held frame at all: the sequence is over, so it goes — on the exit's
+    // fade, which reduced motion keeps (a DOM surface may fade, C-6).
+    expect(container.querySelector('[data-boot-banner]')?.getAttribute('data-presence')).toBe('leaving');
+    act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
     expect(container.querySelector('[data-boot-banner]')).toBeNull();
     expect(container.querySelector('[data-stream-health-banner]')).not.toBeNull();
     act(() => { vi.advanceTimersByTime(BOOT_LINGER_SETTLED_MS); });
@@ -1645,6 +1650,8 @@ describe('HudOverlay — the boot readout owns the top slot', () => {
 
     act(() => { finishBootRecord(); });
     act(() => { vi.advanceTimersByTime(BOOT_LINGER_SETTLED_MS); });
+    // The band leaves on the exit's rung before the slot changes hands (C-6).
+    act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
     // Handed back: the stream banner is the tenant now, at the same offset.
     expect(container.querySelector('[data-stream-health-banner]')).not.toBeNull();
     expect(warningBar(container).style.top).toBe('66px');
@@ -1706,6 +1713,8 @@ describe('HudOverlay — the boot readout owns the top slot', () => {
 
     // …and it is still a linger, not a band that forgot to leave.
     act(() => { vi.advanceTimersByTime(BOOT_LINGER_SETTLED_MS); });
+    // The band leaves on the exit's rung before the slot changes hands (C-6).
+    act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
     expect(container.querySelector('[data-boot-banner]')).toBeNull();
   });
 
@@ -1904,6 +1913,8 @@ describe('HudOverlay — the stage composing chapter', () => {
 
     // Nothing moves for a settle window: the world on screen IS the world.
     act(() => { vi.advanceTimersByTime(STAGE_COMPOSE_SETTLE_MS); });
+    // The band leaves on the exit's rung before the slot changes hands (C-6).
+    act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
     expect(composingBand(container)).toBeNull();
 
     // …and a later per-block dip is churn, not composing: the watch is
@@ -2874,5 +2885,118 @@ describe('HudOverlay — the rest of a phone\'s frame (T10)', () => {
     turn(1280, 800);
     expect(container.querySelector('[data-phone-menu-toggle]')).toBeNull();
     expect(mounted).toHaveBeenLastCalledWith(false);
+  });
+});
+
+// ——— Bands, the plate and the rails on the ladder (C-6) ———————————————
+//
+// The band's tenants and the replay plate arrived and left in a frame, and a
+// raised alarm shoved both rails down by its height in one and back in another
+// (report A, 10). A tenant that takes the slot after the page lights in place
+// on `reveal` and leaves on `flip`; the boot record standing at the first
+// frame is not re-staged; the alarm itself still arrives in a frame, and what
+// it moves — the rails, and itself under a band — travels on `seat`.
+describe('HudOverlay — bands, the plate and the rails on the ladder (C-6)', () => {
+  const live = (now = Date.now()): StreamHealthChannels => ({
+    chain: { phase: 'live', attempt: 0, lastMessageAtMs: now - 1_000, reason: null },
+    cells: { phase: 'live', attempt: 0, lastMessageAtMs: now - 1_000, reason: null },
+  });
+  const retrying = (now = Date.now()): StreamHealthChannels => ({
+    chain: { phase: 'live', attempt: 0, lastMessageAtMs: now - 1_000, reason: null },
+    cells: { phase: 'retrying', attempt: 2, lastMessageAtMs: now - 9_000, reason: 'closed' },
+  });
+
+  it('does not re-stage the boot record: the band standing at the first frame wears no entrance', () => {
+    resetBootSequenceForTest();
+    const { container } = render(
+      <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} streamHealth={connectingStreams} />,
+    );
+    const band = container.querySelector<HTMLElement>('[data-boot-banner]')!;
+    expect(band.dataset.presence).toBe('standing');
+    expect(band.style.animation).toBe('');
+    expect(band.style.opacity).toBe('');
+  });
+
+  it('lights a stream fault that comes after the page in place, and fades it out on its last reading', () => {
+    vi.useFakeTimers();
+    try {
+      const props = { chain, peers, localNode, cellsStats };
+      const { container, rerender } = render(<HudOverlay {...props} streamHealth={live()} />);
+      const band = () => container.querySelector<HTMLElement>('[data-stream-health-banner]');
+      expect(band()).toBeNull();
+
+      rerender(<HudOverlay {...props} streamHealth={retrying()} />);
+      expect(band()?.dataset.presence).toBe('entering');
+      expect(band()?.style.animation).toBe(`cknerv-hud-arrive ${HUD_MOTION.reveal}ms ${HUD_MOTION.enterEase}`);
+      expect(band()?.textContent).toContain('STREAM INTERRUPTED');
+
+      rerender(<HudOverlay {...props} streamHealth={live()} />);
+      // On its way out it says what it said last, at the exit's rung.
+      expect(band()?.dataset.presence).toBe('leaving');
+      expect(band()?.textContent).toContain('STREAM INTERRUPTED');
+      expect(band()?.style.opacity).toBe('0');
+      expect(band()?.style.transition).toBe(`opacity ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`);
+      act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
+      expect(band()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('lights a replay that starts after the page in place, and lets the plate go on its last count', () => {
+    vi.useFakeTimers();
+    try {
+      const props = { chain, peers, localNode, cellsStats };
+      const { container, rerender } = render(<HudOverlay {...props} backfill={null} />);
+      const plate = () => container.querySelector<HTMLElement>('[data-replay-phase]');
+      expect(plate()).toBeNull();
+      rerender(<HudOverlay {...props} backfill={{ done: 40, total: 400, phase: 'catchup' }} />);
+      expect(plate()?.dataset.presence).toBe('entering');
+      expect(plate()?.style.animation).toBe(`cknerv-hud-arrive ${HUD_MOTION.reveal}ms ${HUD_MOTION.enterEase}`);
+      rerender(<HudOverlay {...props} backfill={null} />);
+      expect(plate()?.dataset.presence).toBe('leaving');
+      expect(plate()?.textContent).toContain('40 / 400 blocks');
+      expect(plate()?.style.transition).toContain(`opacity ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`);
+      act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
+      expect(plate()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('moves the rails, the alarm and the plate on seat when room above them changes, and lands them under reduced motion', () => {
+    const seat = `top ${HUD_MOTION.seat}ms ${HUD_MOTION.enterEase}`;
+    const stalledChain: ChainEntry = {
+      ...chain,
+      recent_block_intervals_ms: Array.from({ length: 60 }, () => 8000),
+      last_block_ts_ms: Date.now() - 600_000,
+    };
+    const view = render(
+      <HudOverlay chain={stalledChain} peers={peers} localNode={localNode} cellsStats={cellsStats} backfill={{ done: 1, total: 9, phase: 'catchup' }} />,
+    );
+    const left = view.container.querySelector<HTMLElement>('[data-hud-left-rail]')!;
+    const alarm = view.container.querySelector('[data-warning-trigger]')!.parentElement as HTMLElement;
+    const plate = view.container.querySelector<HTMLElement>('[data-replay-phase]')!;
+    expect(left.style.transition).toBe(seat);
+    expect(alarm.style.transition).toBe(seat);
+    expect(plate.style.transition).toBe(seat);
+    view.unmount();
+
+    publishReducedMotion(true);
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('prefers-reduced-motion'),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    try {
+      const still = render(
+        <HudOverlay chain={stalledChain} peers={peers} localNode={localNode} cellsStats={cellsStats} />,
+      );
+      expect(still.container.querySelector<HTMLElement>('[data-hud-left-rail]')!.style.transition).toBe('');
+      expect((still.container.querySelector('[data-warning-trigger]')!.parentElement as HTMLElement).style.transition).toBe('');
+    } finally {
+      vi.unstubAllGlobals();
+      publishReducedMotion(false);
+    }
   });
 });

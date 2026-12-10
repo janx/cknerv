@@ -10,6 +10,7 @@ import {
   presenceStyle,
   presenceTransition,
   usePresence,
+  usePresenceSlot,
   type PresencePhase,
 } from '../../src/hooks/usePresence';
 import { HUD_MOTION, HUD_THEME_STYLE_ID, injectHudTheme } from '../../src/components/hud/hudTheme';
@@ -109,5 +110,48 @@ describe('usePresence', () => {
     // The exit's timer was called off with it.
     act(() => { vi.advanceTimersByTime(HUD_MOTION.flip * 4); });
     expect(surface()?.dataset.surface).toBe('returning');
+  });
+});
+
+describe('usePresenceSlot — one slot, one voice', () => {
+  function Slot({ wanted }: { wanted: 'a' | 'b' | null }) {
+    const { tenant, phase } = usePresenceSlot(wanted, HUD_MOTION.flip);
+    return presenceMounted(phase) ? <div data-tenant={tenant} data-phase={phase} /> : null;
+  }
+
+  it('lets the tenant standing finish its exit before the next one enters', () => {
+    vi.useFakeTimers();
+    const view = render(<Slot wanted="a" />);
+    const read = () => {
+      const el = view.container.querySelector<HTMLElement>('[data-tenant]');
+      return el ? `${el.dataset.tenant}:${el.dataset.phase}` : null;
+    };
+    // At the first frame: standing, no entrance owed.
+    expect(read()).toBe('a:standing');
+    view.rerender(<Slot wanted="b" />);
+    // The outgoing tenant fades; the incoming one is not drawn beside it.
+    expect(read()).toBe('a:leaving');
+    expect(view.container.querySelectorAll('[data-tenant]')).toHaveLength(1);
+    act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
+    expect(read()).toBe('b:entering');
+    view.rerender(<Slot wanted={null} />);
+    expect(read()).toBe('b:leaving');
+    act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
+    expect(read()).toBeNull();
+  });
+
+  it('brings the tenant wanted back mid-exit back from where it was, and keeps the other waiting', () => {
+    vi.useFakeTimers();
+    const view = render(<Slot wanted="a" />);
+    const read = () => {
+      const el = view.container.querySelector<HTMLElement>('[data-tenant]');
+      return el ? `${el.dataset.tenant}:${el.dataset.phase}` : null;
+    };
+    view.rerender(<Slot wanted="b" />);
+    act(() => { vi.advanceTimersByTime(HUD_MOTION.flip / 2); });
+    view.rerender(<Slot wanted="a" />);
+    expect(read()).toBe('a:returning');
+    act(() => { vi.advanceTimersByTime(HUD_MOTION.flip * 4); });
+    expect(read()).toBe('a:returning');
   });
 });

@@ -2,6 +2,7 @@ import { Fragment } from 'react';
 import type { BootSequenceSnapshot } from '../../boot/bootSequence';
 import { HUD_COLORS, HUD_FONTS, HUD_TYPE } from './hudTheme';
 import TopBand from './TopBand';
+import type { PresencePhase } from '../../hooks/usePresence';
 import {
   BOOT_SEQUENCE_TITLE,
   bootPhaseLine,
@@ -36,11 +37,14 @@ export default function BootSequenceBanner({
   // readout that started breathing the moment React arrived would be the
   // regression, not the feature.
   reducedMotion: _reducedMotion = false,
+  presence,
 }: {
   boot: BootSequenceSnapshot;
   top: number;
   dense?: boolean;
   reducedMotion?: boolean;
+  /** The slot's presence (`TopBand`). */
+  presence?: PresencePhase;
 }) {
   const accent = bootSequenceAccent(boot);
   const densePhase = dense ? denseBootPhase(boot) : null;
@@ -50,6 +54,7 @@ export default function BootSequenceBanner({
       accent={accent}
       title={BOOT_SEQUENCE_TITLE}
       top={top}
+      presence={presence}
       attrs={{
         'data-boot-banner': 'true',
         'data-boot-dense': dense ? 'true' : undefined,

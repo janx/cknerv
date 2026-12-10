@@ -112,3 +112,28 @@ export function usePresence(open: boolean, exitMs: number = HUD_MOTION.flip): Pr
   }, [next, exitMs]);
   return next;
 }
+
+/**
+ * ONE SLOT, ONE VOICE: the presence of a slot whose tenant can change — the
+ * top band, where the boot record, the composing chapter and the data plane's
+ * health take turns and are never two at a time.
+ *
+ * `wanted` is the tenant that should be speaking (or `null`). A change of
+ * tenant lets the one standing finish its exit before the next one enters, so
+ * two titles never cross-fade on one centre line; the tenant wanted back
+ * mid-exit comes back from where its fade got to. The answer is the tenant on
+ * stage — the one to draw — and its phase.
+ */
+export function usePresenceSlot<T extends string>(
+  wanted: T | null,
+  exitMs: number = HUD_MOTION.flip,
+): { tenant: T | null; phase: PresencePhase } {
+  const [held, setHeld] = useState<T | null>(wanted);
+  const phase = usePresence(held !== null && wanted === held, exitMs);
+  useLayoutEffect(() => {
+    // The slot is free — nothing held, or the held tenant has finished
+    // leaving — and somebody else is wanted: they take it.
+    if (held !== wanted && (held === null || phase === 'absent')) setHeld(wanted);
+  }, [held, wanted, phase]);
+  return { tenant: held, phase };
+}

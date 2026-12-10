@@ -1,14 +1,22 @@
-import type { CSSProperties } from 'react';
+import { useRef, type CSSProperties } from 'react';
 import type { ActiveReplayProgress } from '@cknerv/cache';
 import {
   HUD_COLORS,
   HUD_FONTS,
+  HUD_MOTION,
   HUD_TYPE,
   rgba,
   viewportMinusSafeArea,
 } from './hudTheme';
-import { Gauge, PLATE_CUT_CLIP, plateStateChip } from './primitives';
+import { Gauge, PLATE_CUT_CLIP, plateStateChip, topSeatTransition } from './primitives';
 import { replayPresentation } from './replayPresentation';
+import { useReducedMotion } from './useReducedMotion';
+import {
+  presenceMounted,
+  presenceStyle,
+  presenceTransition,
+  usePresence,
+} from '../../hooks/usePresence';
 
 const fmt = (n: number) => n.toLocaleString('en-US');
 
@@ -19,8 +27,17 @@ export const REPLAY_PLATE_SIDES_PX = 24;
 export default function BackfillBar({ backfill, style }: {
   backfill: ActiveReplayProgress | null; style?: CSSProperties;
 }) {
-  if (!backfill) return null;
-  const { done, total, phase } = backfill;
+  const reduced = useReducedMotion();
+  // The plate comes and goes on the ladder (C-6): a replay that starts after
+  // the page lights it in place on `reveal`, and the end of one fades it on
+  // `flip` — showing the last count it had, because the replay that let it go
+  // has none.
+  const presence = usePresence(backfill !== null, HUD_MOTION.flip);
+  const last = useRef(backfill);
+  if (backfill) last.current = backfill;
+  const shown = last.current;
+  if (!presenceMounted(presence) || !shown) return null;
+  const { done, total, phase } = shown;
   const visual = replayPresentation(phase);
   const waiting = total <= 0;
   const ratio = waiting ? 0 : done / total;
@@ -54,7 +71,11 @@ export default function BackfillBar({ backfill, style }: {
         boxShadow: `inset 0 0 18px ${rgba(visual.color, 0.05)}`,
         clipPath: PLATE_CUT_CLIP,
         ...style,
+        // Under a band or the alarm it stands lower; the move is a `seat`.
+        ...presenceStyle(presence),
+        transition: presenceTransition(topSeatTransition(reduced), presence),
       }}
+      data-presence={presence}
     >
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 6 }}>
         <span aria-hidden style={{ color: visual.color, fontSize: HUD_TYPE.section }}>◇</span>

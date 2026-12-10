@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { HUD_COLORS, HUD_FONTS, HUD_TYPE, rgba } from './hudTheme';
 import { barFillStyle } from './primitives';
 import { useReducedMotion } from './useReducedMotion';
+import { presenceStyle, type PresencePhase } from '../../hooks/usePresence';
 
 /** The band's height. Exported because `HudOverlay` stacks the alarm on top of
  *  a band and both numbers have to be the same 30.
@@ -112,6 +113,7 @@ export default function TopBand({
   top,
   fill = null,
   animation,
+  presence = 'standing',
   attrs,
   children,
 }: {
@@ -131,6 +133,11 @@ export default function TopBand({
   /** Reserved for the one tenant that escalates (a frozen data plane), so the
    *  breathing lives with the band it belongs to rather than with the shape. */
   animation?: string;
+  /** Where the band is in its life (`usePresenceSlot` in `HudOverlay`): a
+   *  tenant that takes the slot after the page lights in place on `reveal`
+   *  and leaves on `flip` (C-6), and one standing at the first frame arrives
+   *  with the page. The breathing above, if any, runs beside the arrival. */
+  presence?: PresencePhase;
   /** The tenant's own hooks — `data-boot-banner`, `data-stream-phase`. Spread
    *  rather than enumerated: the shape has no opinion about what a tenant
    *  needs to be found by. */
@@ -138,6 +145,7 @@ export default function TopBand({
   children?: ReactNode;
 }) {
   const reduced = useReducedMotion();
+  const arrival = presenceStyle(presence);
   const bar: CSSProperties | null = fill === null ? null : {
     position: 'absolute',
     left: 0,
@@ -174,8 +182,10 @@ export default function TopBand({
         boxSizing: 'border-box',
         overflow: 'hidden',
         color: accent,
-        animation,
+        ...arrival,
+        animation: [arrival.animation, animation].filter(Boolean).join(', ') || undefined,
       }}
+      data-presence={presence}
     >
       {/* The band's ground — the frame's half. Full bleed, so the viewport
           really is what ends it, and BLACK ONLY, so what it lays over the top

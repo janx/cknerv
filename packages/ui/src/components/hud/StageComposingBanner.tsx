@@ -1,5 +1,7 @@
+import { useRef } from 'react';
 import { HUD_COLORS, HUD_FONTS, HUD_TYPE } from './hudTheme';
 import TopBand from './TopBand';
+import type { PresencePhase } from '../../hooks/usePresence';
 import {
   STAGE_COMPOSING_TITLE,
   stageComposingLine,
@@ -26,20 +28,30 @@ export default function StageComposingBanner({
   curated,
   composed,
   top,
+  presence,
 }: {
   staged: number | null;
   budget: number | null;
   curated: number | null;
   composed: boolean;
   top: number;
+  /** The slot's presence (`TopBand`). */
+  presence?: PresencePhase;
 }) {
-  const line = stageComposingLine({ staged, budget, curated, composed });
+  // A chapter on its way out says what it said last: the reading that made
+  // the overlay let it go may have no line of its own, and a band that
+  // emptied before it faded would leave by a cut after all.
+  const said = useRef<ReturnType<typeof stageComposingLine>>(null);
+  const reading = stageComposingLine({ staged, budget, curated, composed });
+  if (presence !== 'leaving' || said.current === null) said.current = reading;
+  const line = said.current;
   if (!line) return null;
   return (
     <TopBand
       accent={HUD_COLORS.cyanWire}
       title={STAGE_COMPOSING_TITLE}
       top={top}
+      presence={presence}
       fill={line.fill}
       attrs={{ 'data-stage-composing-banner': 'true' }}
     >
