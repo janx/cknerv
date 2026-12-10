@@ -34,6 +34,7 @@ import {
 } from '../tweaks/qualityPresets';
 import { blendQualityMul, qualityCrossfade } from '../tweaks/adaptiveQuality';
 import { LIVE } from '../tweaks/liveTweaks';
+import { HUD_MOTION } from './hud/hudTheme';
 import { haloThreadViewLevel } from '../nerve/fabricLuminance';
 import { PERFORMANCE_PROBE_LABELS } from '../tweaks/performanceProbeStore';
 import { createGpuProbeCallbacks } from '../tweaks/gpuTimerQuery';
@@ -280,6 +281,29 @@ export function neverRaycast(): false {
  * brightening an aggregate would claim that unknown Cells participated in it.
  * It states an amount and a shape, and nothing else.
  */
+
+/**
+ * The corona's ARRIVAL (C-8): its level, from the first frame it is drawn, as
+ * a share of the level its amount states. Pure.
+ *
+ * The field is absent until its worker's placement lands — absence is a legal
+ * state for this layer (below) — and then it was there COMPLETELY: measured on
+ * two cold boots, the halo went from nothing to full level between two frames
+ * ~560 ms after the startup layer had gone (shots/T28), the largest luminous
+ * thing on the stage and the only one with no arrival, beside Cells that ease
+ * in over 900 ms and nerves that grow over 1,200. So it grows in: a smoothstep
+ * over `grow` from the frame it is first drawn — the curve this file's own
+ * tier crossfade already draws (`qualityCrossfade`). The placement is not
+ * touched; only the light is. Under reduced motion a stage event shows its end
+ * state: 1 at once.
+ */
+export function populationArrival(elapsedMs: number, reduced: boolean): number {
+  if (reduced) return 1;
+  if (!Number.isFinite(elapsedMs) || elapsedMs <= 0) return 0;
+  const t = Math.min(1, elapsedMs / HUD_MOTION.grow);
+  return t * t * (3 - 2 * t);
+}
+
 export default function CellPopulationField({
   gainRef,
   active,
@@ -325,6 +349,9 @@ export default function CellPopulationField({
   // ⟨D-3⟩ The live sprite multiplier from the last tier crossfade step, held so
   // the capsule width can take the per-frame device-pixel fill budget below.
   const spriteMulRef = useRef(1);
+  // The frame the field was first drawn on, for its arrival (`populationArrival`);
+  // null until it is drawn, and again for each placement adopted.
+  const arrivalStartRef = useRef<number | null>(null);
   // ⟨D-2⟩ The buffer density the last trim was cut for. The frame loop is the
   // only place this layer can read a DPR, and the trim runs inside it, so the
   // ratio arrives by ref rather than as an argument — `applyTrim` stays a
@@ -588,6 +615,7 @@ export default function CellPopulationField({
     capApplied.current = -1;
     denseApplied.current = null;
     focusApplied.current = -1;
+    arrivalStartRef.current = null;
   }, [placed]);
 
   useEffect(() => () => { material.dispose(); }, [material]);
@@ -715,10 +743,18 @@ export default function CellPopulationField({
     // ⟨ruling 22⟩ The galaxy's radiance rides the amount curve, because this
     // layer states its level in ONE place and all three of its passes read it.
     // Default 1 = today's picture.
+    // The arrival rides all three emissions, stamped on the first frame the
+    // field is drawn: that frame is dark, and the light grows from it.
+    if (placed !== null && arrivalStartRef.current === null) {
+      arrivalStartRef.current = performance.now();
+    }
+    const arrival = arrivalStartRef.current === null
+      ? 0
+      : populationArrival(performance.now() - arrivalStartRef.current, LIVE.time.reduced);
     material.uniforms.uEmission.value = populationEmissionForGain(
       gain,
       LIVE.cell.galaxyRadiance,
-    );
+    ) * arrival;
     // ⟨D-10 · knob c⟩ The far half's spend, on the beads only: the strokes
     // are a fixed index buffer whose light is already governed by the tissue
     // taper, and the reading D-4 measured is an ACCUMULATION artefact of a
@@ -749,7 +785,7 @@ export default function CellPopulationField({
     const fibreEmission = populationFibreEmissionForGain(
       gain,
       LIVE.cell.galaxyRadiance,
-    ) * threadLevel;
+    ) * threadLevel * arrival;
     fibreMaterial.uniforms.uEmission.value = fibreEmission;
     // The SAME value, not a scaled one. The two classes are one partition of
     // one set of strokes, and the only thing that separates them is width.

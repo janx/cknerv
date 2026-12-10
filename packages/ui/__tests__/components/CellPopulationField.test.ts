@@ -5,7 +5,8 @@ import * as THREE from 'three';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 
-import { neverRaycast } from '../../src/components/CellPopulationField';
+import { neverRaycast, populationArrival } from '../../src/components/CellPopulationField';
+import { HUD_MOTION } from '../../src/components/hud/hudTheme';
 import { makeScreenSpaceCapsuleGeometry } from '../../src/geometry/screenSpaceCapsuleLine';
 import {
   populationFibreTaper,
@@ -326,12 +327,16 @@ describe('two static buffers and three draws', () => {
     // quality crossfade reads one now (a fade is a wall-clock ramp and cannot
     // be anything else), so what is banned is the word ON A LINE THAT TIMES A
     // DRAW. Every read is named, and a fourth has to come and argue here.
+    //
+    // The fourth and fifth are the corona's ARRIVAL (C-8, T28): the frame the
+    // field is first drawn on, and the ramp from it — a fade is a wall-clock
+    // ramp, the crossfade's own argument, and neither times a draw.
     const clockReads = FIELD_CODE.split('\n')
       .filter((line) => line.includes('performance.now'));
-    expect(clockReads).toHaveLength(3);
+    expect(clockReads).toHaveLength(5);
     for (const line of clockReads) {
-      expect(line, `a clock read outside the crossfade: ${line.trim()}`)
-        .toMatch(/qualityCrossfade\(|ramp\.startedAt = /);
+      expect(line, `a clock read outside the crossfade and the arrival: ${line.trim()}`)
+        .toMatch(/qualityCrossfade\(|ramp\.startedAt = |arrivalStartRef\.current = performance\.now\(\)|populationArrival\(performance\.now\(\) - arrivalStartRef\.current/);
       expect(line).not.toMatch(/GpuProbe|probe|draw|render/i);
     }
   });
@@ -611,5 +616,36 @@ describe('a tier arrives over a linger, not between two frames', () => {
     // Two switches inside one fade — a machine walking high → med → low —
     // must not snap back to the tier before last.
     expect(FIELD_CODE).toMatch(/ramp\.from = blendQualityMul\(\s*ramp\.from,\s*ramp\.to,/);
+  });
+});
+
+// C-8 (T28): measured on two cold boots, the corona went from nothing to full
+// level between two frames ~560 ms after the startup layer had gone.
+describe('the corona arrives (C-8)', () => {
+  it('grows from dark to its level over grow, on the tier crossfade\'s curve, and is whole under reduced motion', () => {
+    expect(populationArrival(0, false)).toBe(0);
+    expect(populationArrival(-16, false)).toBe(0);
+    expect(populationArrival(Number.NaN, false)).toBe(0);
+    expect(populationArrival(HUD_MOTION.grow / 2, false)).toBeCloseTo(0.5, 10);
+    expect(populationArrival(HUD_MOTION.grow, false)).toBe(1);
+    expect(populationArrival(HUD_MOTION.grow * 5, false)).toBe(1);
+    // No step: the first frame after the dark one is a sliver of the light.
+    expect(populationArrival(16, false)).toBeLessThan(0.001);
+    let last = 0;
+    for (let ms = 0; ms <= HUD_MOTION.grow; ms += 16) {
+      const level = populationArrival(ms, false);
+      expect(level).toBeGreaterThanOrEqual(last);
+      last = level;
+    }
+    expect(populationArrival(0, true)).toBe(1);
+  });
+
+  it('rides all three emissions, stamped on the frame the field is first drawn and again for each placement', () => {
+    expect(FIELD_CODE).toMatch(/material\.uniforms\.uEmission\.value = populationEmissionForGain\(\s*gain,\s*LIVE\.cell\.galaxyRadiance,\s*\) \* arrival;/);
+    expect(FIELD_CODE).toMatch(/\* threadLevel \* arrival;/);
+    expect(FIELD_CODE).toContain('backboneMaterial.uniforms.uEmission.value = fibreEmission;');
+    expect(FIELD_CODE).toMatch(/if \(placed !== null && arrivalStartRef\.current === null\) \{\s*arrivalStartRef\.current = performance\.now\(\);/);
+    expect(FIELD_CODE).toContain('populationArrival(performance.now() - arrivalStartRef.current, LIVE.time.reduced)');
+    expect(FIELD_CODE).toMatch(/focusApplied\.current = -1;\s*arrivalStartRef\.current = null;/);
   });
 });
