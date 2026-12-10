@@ -1119,9 +1119,9 @@ pub(crate) struct ScriptFamilyResponse {
 }
 
 /// One page of the token registry, read for the families that mint tokens:
-/// every UDT the index knows carries the code hash of its contract, so the
-/// distinct hashes of the whole registry ARE the token families, and the
-/// script lookup turns them into the catalogue's names.
+/// every UDT the index knows carries the `(code_hash, hash_type)` pair of its
+/// contract, so the distinct pairs of the whole registry ARE the token
+/// families, and the script lookup turns them into the catalogue's names.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TokenCatalogueResponse {
@@ -1137,6 +1137,10 @@ pub(crate) struct TokenCatalogueResponse {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TokenCatalogueItemResponse {
     pub type_code_hash: String,
+    /// The other half of the contract's pair. Since ckbadger v1.0 the lookup
+    /// is asked by pair, because a code hash under another hash type is
+    /// another script: the hash alone asks about nothing.
+    pub type_hash_type: String,
 }
 
 /// One page of the catalogue. The index caps a page at 100 and mainnet's
@@ -1153,11 +1157,26 @@ pub(crate) struct ScriptCatalogueResponse {
     pub next_cursor: Option<String>,
 }
 
+/// The body of `POST scripts/lookup` since ckbadger v1.0. Upstream denies
+/// unknown fields (the old `codeHashes` is a 400), refuses more than 100
+/// pairs and a pair asked twice, so one request carries one deduplicated
+/// chunk. `txHash` is optional: with it, upstream resolves each pair through
+/// that transaction's cell deps; without it, through the index alone.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LookupScriptsRequest<'a> {
-    pub code_hashes: Vec<&'a str>,
-    pub tx_hash: &'a str,
+    pub scripts: &'a [LookupScriptPair],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tx_hash: Option<&'a str>,
+}
+
+/// One script asked of the lookup, by the pair CKB identifies a script by.
+/// `hash_type` is CKB's own word: `data`, `type`, `data1` or `data2`.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LookupScriptPair {
+    pub code_hash: String,
+    pub hash_type: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1170,6 +1189,8 @@ pub(crate) struct ScriptLookupInfo {
     pub resolution_state: String,
 }
 
+/// The lookup's answer, keyed `"<code hash lowercased>:<hash type>"` (see
+/// `script_lookup_key`). A pair the index does not know has no entry.
 pub(crate) type ScriptLookupResponse = HashMap<String, ScriptLookupInfo>;
 
 #[derive(Debug, Deserialize)]

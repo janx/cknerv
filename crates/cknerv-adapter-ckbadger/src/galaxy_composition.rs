@@ -1949,9 +1949,11 @@ fn identity_standard_name(standard: IdentityStandard) -> &'static str {
 ///
 /// Pure, and pure on purpose — the census and the name lookup both live in
 /// `source.rs`, and this is the only part of the question worth testing.
-/// `name_of` answers for a `0x`-prefixed code hash; its name outlives the
-/// hash it was asked about, because the caller's answers come from a lookup
-/// table rather than from the string it passed in.
+/// `name_of` answers for the whole script, its `(code_hash, hash_type)` pair,
+/// because that is what the registry names: one code hash under another hash
+/// type is another script. Its name outlives the script it was asked about,
+/// because the caller's answers come from a lookup table rather than from
+/// the value it passed in.
 ///
 /// A family with several deployed versions on stage contributes the first the
 /// census reports; the walk pages one version per composition and the others
@@ -1960,15 +1962,14 @@ fn identity_standard_name(standard: IdentityStandard) -> &'static str {
 /// the cold-start case (R1), where the census has not yet seen the family.
 pub(crate) fn identity_families<'name>(
     observed: &[ScriptId],
-    name_of: impl Fn(&str) -> Option<&'name str>,
+    name_of: impl Fn(&ScriptId) -> Option<&'name str>,
 ) -> HashMap<IdentityStandard, ScriptId> {
     let mut families = HashMap::new();
     for script in observed {
         if script.is_unset() {
             continue;
         }
-        let code_hash = script.code_hash_hex();
-        let Some(name) = name_of(&code_hash) else {
+        let Some(name) = name_of(script) else {
             continue;
         };
         let Some(standard) = identity_standard_for_name(name) else {
@@ -3734,32 +3735,35 @@ pub(crate) mod tests {
     }
 
     /// The join that makes an identity collection pageable: the census says
-    /// which scripts are on stage, the registry names them, and the name is
-    /// what identifies the family.
+    /// which scripts are on stage, the registry names them by pair, and the
+    /// name is what identifies the family.
     #[test]
     fn identity_families_resolve_by_the_name_the_registry_gives_them() {
         let dotbit = script(0xa1, "type");
         let bit_cell = script(0xa2, "type");
         let did = script(0xa3, "type");
         let dotcell = script(0xa4, "type");
+        // `.bit Account`'s code hash under another hash type, observed first:
+        // another script, with a name of its own that is no identity family.
+        let dotbit_by_data1 = script(0xa1, "data1");
         let observed = vec![
             script(0x00, "type"), // an unparsed script carries the unset id
+            dotbit_by_data1,
             dotbit,
             script(0xa9, "data1"), // named, but not an identity family
             bit_cell,
             did,
             dotcell,
         ];
-        let families = identity_families(&observed, |code_hash| {
-            match code_hash {
-                _ if code_hash == dotbit.code_hash_hex() => Some(".bit Account"),
-                _ if code_hash == bit_cell.code_hash_hex() => Some(".bit Cell"),
-                _ if code_hash == did.code_hash_hex() => Some("did:ckb"),
-                _ if code_hash == dotcell.code_hash_hex() => Some("Cells Account"),
-                _ if code_hash == script(0xa9, "data1").code_hash_hex() => Some("Simple UDT"),
-                // The census has seen scripts the registry cannot name.
-                _ => None,
-            }
+        let families = identity_families(&observed, |asked| match *asked {
+            pair if pair == dotbit => Some(".bit Account"),
+            pair if pair == dotbit_by_data1 => Some("Simple UDT"),
+            pair if pair == bit_cell => Some(".bit Cell"),
+            pair if pair == did => Some("did:ckb"),
+            pair if pair == dotcell => Some("Cells Account"),
+            pair if pair == script(0xa9, "data1") => Some("Simple UDT"),
+            // The census has seen scripts the registry cannot name.
+            _ => None,
         });
 
         assert_eq!(families.len(), 4);

@@ -33,7 +33,7 @@ use crate::dto::{
     CandidateEvidenceResponse, CellDataAnalysis, CellDetailResponse, ClusterDetailResponse,
     CollectionCompositionDto, CommonKnowledgeSizeBreakdown, DaoInfo, DaoStatisticsResponse,
     HardforkEventResponse, HardforkTimelineResponse, LabelCountResponse, LatestActivityResponse,
-    LiveCellSummaryResponse, LookupScriptsRequest, MinerDistributionResponse,
+    LiveCellSummaryResponse, LookupScriptPair, LookupScriptsRequest, MinerDistributionResponse,
     NetworkCrawlerSummaryResponse, NetworkDistributionsResponse, NetworkPeersPageResponse,
     NetworkStats, NftCollectionDetailResponse, PeerDetailResponse, PeerDisplayState,
     PeerProbeResultResponse, PeerSummaryResponse, RecentReorgResponse, ReorgEventResponse,
@@ -312,11 +312,25 @@ impl InventoryRoster {
         None
     }
 }
-/// `scripts/lookup` wants a transaction for context. The census has no
-/// transaction — it is a set of identities — so this asks with none and lets
-/// the response's own `resolutionState` say whether that mattered.
-const UNANCHORED_LOOKUP_TX: &str =
-    "0x0000000000000000000000000000000000000000000000000000000000000000";
+/// The most pairs one `scripts/lookup` request may ask. ckbadger v1.0 answers
+/// a 101st with HTTP 400, so a longer question goes out in chunks of this.
+const SCRIPT_LOOKUP_BATCH: usize = 100;
+
+/// The key a pair's answer sits under in `scripts/lookup`:
+/// `"<code hash lowercased>:<hash type>"`, upstream's own rule. The code hash
+/// is lowercased because upstream answers an upper-case one under its
+/// lower-case key.
+fn script_lookup_key(code_hash: &str, hash_type: &str) -> String {
+    format!("{}:{hash_type}", code_hash.to_ascii_lowercase())
+}
+
+/// An observed script, as the lookup is asked about it and keys its answer.
+fn census_pair(script: &ScriptId) -> LookupScriptPair {
+    LookupScriptPair {
+        code_hash: script.code_hash_hex(),
+        hash_type: hash_type_wire(script.hash_type),
+    }
+}
 
 /// ckbadger answers `resolutionState: "resolved"` once it has located the
 /// code cell, and names it `"Unknown"` when it has no family for it — so
@@ -1013,93 +1027,111 @@ impl CkbadgerEnrichmentSource {
         }
     }
 
+    /// Names a Cell's lock and type, each by its own pair, resolved through
+    /// the Cell's own transaction.
+    ///
+    /// Never fatal: a Cell the index cannot name is still a Cell to show. But
+    /// an HTTP 4xx is the index refusing the question's shape, which no retry
+    /// fixes, so it is logged at `warn`. At `debug` it is how a changed
+    /// request shape once left every Cell nameless without a visible line.
     async fn script_lookups(&self, cell: &CellDetailResponse) -> ScriptLookupResponse {
-        let mut hashes = vec![cell.lock.code_hash.as_str()];
-        if let Some(type_script) = cell.type_script.as_ref() {
-            if type_script.code_hash != cell.lock.code_hash {
-                hashes.push(type_script.code_hash.as_str());
-            }
-        }
-        let request = LookupScriptsRequest {
-            code_hashes: hashes,
-            tx_hash: &cell.tx_hash,
-        };
-        let url = match self.endpoint("scripts/lookup") {
-            Ok(url) => url,
+        let pairs = std::iter::once(&cell.lock)
+            .chain(cell.type_script.as_ref())
+            .map(|script| LookupScriptPair {
+                code_hash: script.code_hash.clone(),
+                hash_type: script.hash_type.clone(),
+            })
+            .collect();
+        match self.lookup_pairs(pairs, Some(&cell.tx_hash)).await {
+            Ok(lookups) => lookups,
             Err(error) => {
-                tracing::debug!(target: "cknerv-adapter-ckbadger", "{error}");
-                return HashMap::new();
-            }
-        };
-        match self.client.post(url).json(&request).send().await {
-            Ok(response) if response.status().is_success() => {
-                response.json().await.unwrap_or_else(|error| {
+                let refused = error
+                    .downcast_ref::<reqwest::Error>()
+                    .and_then(reqwest::Error::status)
+                    .is_some_and(|status| status.is_client_error());
+                if refused {
+                    tracing::warn!(
+                        target: "cknerv-adapter-ckbadger",
+                        "ckbadger refused the script lookup that names a Cell's scripts; \
+                         the Cell is shown without script names: {error:#}"
+                    );
+                } else {
                     tracing::debug!(
                         target: "cknerv-adapter-ckbadger",
-                        "ckbadger script lookup decode failed: {error}"
+                        "ckbadger script lookup failed: {error:#}"
                     );
-                    HashMap::new()
-                })
-            }
-            Ok(response) => {
-                tracing::debug!(
-                    target: "cknerv-adapter-ckbadger",
-                    status = %response.status(),
-                    "ckbadger script lookup unavailable"
-                );
-                HashMap::new()
-            }
-            Err(error) => {
-                tracing::debug!(
-                    target: "cknerv-adapter-ckbadger",
-                    "ckbadger script lookup failed: {error}"
-                );
+                }
                 HashMap::new()
             }
         }
     }
 
-    /// Resolve code hashes to family names. One request: the endpoint takes a
-    /// batch, and the whole observed set is tens of hashes.
+    /// The one way this source asks `scripts/lookup`: by pair, deduplicated
+    /// by [`script_lookup_key`] in the order given, at most
+    /// [`SCRIPT_LOOKUP_BATCH`] pairs a request, the requests sent one after
+    /// another and their answers merged under the keys upstream gave them.
     ///
-    /// `txHash` disambiguates a code hash that several deployed scripts share,
-    /// which only happens for data-hash scripts. The census is a set of
-    /// identities with no transaction attached, so this asks without that
-    /// context and reads `resolutionState` to find out when it mattered — an
-    /// unresolved entry is dropped rather than guessed at.
+    /// All or nothing (D4). A request that is not a success fails the whole
+    /// call: keeping the other chunks' answers would report the lost chunk's
+    /// pairs as pairs the index does not know, which is false. The one
+    /// exception is a 404 on the first request, which is an index without
+    /// the route: that answers nothing, as it always has.
+    async fn lookup_pairs(
+        &self,
+        pairs: Vec<LookupScriptPair>,
+        tx_hash: Option<&str>,
+    ) -> anyhow::Result<ScriptLookupResponse> {
+        let mut asked = HashSet::with_capacity(pairs.len());
+        let pairs: Vec<LookupScriptPair> = pairs
+            .into_iter()
+            .filter(|pair| asked.insert(script_lookup_key(&pair.code_hash, &pair.hash_type)))
+            .collect();
+        let url = self.endpoint("scripts/lookup")?;
+        let mut answers = ScriptLookupResponse::with_capacity(pairs.len());
+        for (index, chunk) in pairs.chunks(SCRIPT_LOOKUP_BATCH).enumerate() {
+            let request = LookupScriptsRequest {
+                scripts: chunk,
+                tx_hash,
+            };
+            let response = self
+                .client
+                .post(url.clone())
+                .json(&request)
+                .send()
+                .await
+                .context("fetch ckbadger script lookup")?;
+            let status = response.status();
+            if status == StatusCode::NOT_FOUND && index == 0 {
+                return Ok(ScriptLookupResponse::new());
+            }
+            // The status travels as the `reqwest::Error` underneath, so a
+            // caller can tell a refusal (4xx) from an outage without parsing
+            // this message.
+            if let Err(refusal) = response.error_for_status_ref() {
+                return Err(anyhow::Error::new(refusal)
+                    .context(format!("ckbadger script lookup returned HTTP {status}")));
+            }
+            let answer: ScriptLookupResponse = response
+                .json()
+                .await
+                .context("decode ckbadger script lookup")?;
+            answers.extend(answer);
+        }
+        Ok(answers)
+    }
+
+    /// Names for the census and the inventory roster. Asked with no
+    /// transaction, because a census is a set of identities rather than a
+    /// transaction. Only an answer that is a real name for one resolved
+    /// script is kept: an `ambiguous` or `unresolved` pair, or one the index
+    /// calls `Unknown`, is dropped rather than guessed at.
     async fn lookup_script_names(
         &self,
-        code_hashes: &[String],
-    ) -> anyhow::Result<HashMap<String, ScriptLookupInfo>> {
-        if code_hashes.is_empty() {
-            return Ok(HashMap::new());
-        }
-        let url = self.endpoint("scripts/lookup")?;
-        let request = LookupScriptsRequest {
-            code_hashes: code_hashes.iter().map(String::as_str).collect(),
-            tx_hash: UNANCHORED_LOOKUP_TX,
-        };
-        let response = self
-            .client
-            .post(url)
-            .json(&request)
-            .send()
-            .await
-            .context("fetch ckbadger script lookup")?;
-        if response.status() == StatusCode::NOT_FOUND {
-            return Ok(HashMap::new());
-        }
-        if !response.status().is_success() {
-            return Err(anyhow!(
-                "ckbadger script lookup returned HTTP {}",
-                response.status()
-            ));
-        }
-        let looked_up: ScriptLookupResponse = response
-            .json()
-            .await
-            .context("decode ckbadger script lookup")?;
-        Ok(looked_up
+        pairs: Vec<LookupScriptPair>,
+    ) -> anyhow::Result<ScriptLookupResponse> {
+        Ok(self
+            .lookup_pairs(pairs, None)
+            .await?
             .into_iter()
             .filter(|(_, info)| {
                 info.resolution_state == "resolved" && is_real_script_name(&info.name)
@@ -1195,12 +1227,12 @@ impl CkbadgerEnrichmentSource {
     }
 
     /// The families that mint tokens, by the catalogue's names: the distinct
-    /// contract code hashes across the whole token registry, put to the
-    /// script lookup. A hash the lookup cannot resolve names no family and is
+    /// contract pairs across the whole token registry, put to the script
+    /// lookup. A pair the lookup cannot resolve names no family and is
     /// dropped — its cells then count as scripts, which is what an unnamed
     /// typed Cell is on this bar.
     async fn token_family_names(&self) -> anyhow::Result<HashSet<String>> {
-        let mut hashes: Vec<String> = Vec::new();
+        let mut pairs: Vec<LookupScriptPair> = Vec::new();
         let mut cursor: Option<String> = None;
         for _ in 0..MAX_TOKEN_CATALOGUE_PAGES {
             let mut url = self.endpoint("tokens")?;
@@ -1232,17 +1264,34 @@ impl CkbadgerEnrichmentSource {
                         "ckbadger token registry returned an invalid type code hash"
                     ));
                 }
-                if !hashes.contains(&hash) {
-                    hashes.push(hash);
+                // Checked here, so a row cknerv cannot read fails this read
+                // rather than the lookup, which would refuse the whole batch
+                // it was sent in.
+                if !matches!(
+                    token.type_hash_type.as_str(),
+                    "data" | "type" | "data1" | "data2"
+                ) {
+                    return Err(anyhow!(
+                        "ckbadger token registry returned an invalid type hash type"
+                    ));
+                }
+                if !pairs
+                    .iter()
+                    .any(|pair| pair.code_hash == hash && pair.hash_type == token.type_hash_type)
+                {
+                    pairs.push(LookupScriptPair {
+                        code_hash: hash,
+                        hash_type: token.type_hash_type,
+                    });
                 }
             }
-            if hashes.len() > MAX_SCRIPT_REGISTRY_ENTRIES {
+            if pairs.len() > MAX_SCRIPT_REGISTRY_ENTRIES {
                 return Err(anyhow!("ckbadger token registry names too many contracts"));
             }
             match (page.has_more, page.next_cursor) {
                 (true, Some(next)) if !next.is_empty() => cursor = Some(next),
                 _ => {
-                    let named = self.lookup_script_names(&hashes).await?;
+                    let named = self.lookup_script_names(pairs).await?;
                     return Ok(named.into_values().map(|info| info.name).collect());
                 }
             }
@@ -1730,7 +1779,7 @@ impl CkbadgerEnrichmentSource {
     /// ckbadger publishes no collection → code-hash route and the identity
     /// collection ids are synthetic ASCII, so the only thing that knows the
     /// pair is cknerv's own census joined against the registry's names. One
-    /// lookup, deduped by code hash exactly as the registry enrichment does.
+    /// lookup by pair, asked exactly as the registry enrichment asks it.
     ///
     /// Never fatal. An empty census defers the identity rows by one
     /// composition (R1), and a lookup that fails costs the same rows — about
@@ -1743,15 +1792,13 @@ impl CkbadgerEnrichmentSource {
         if context.observed_scripts.is_empty() {
             return HashMap::new();
         }
-        let mut hashes: Vec<String> = Vec::new();
-        for script in &context.observed_scripts {
-            let hex = script.code_hash_hex();
-            if !hashes.contains(&hex) {
-                hashes.push(hex);
-            }
-        }
-        hashes.truncate(MAX_SCRIPT_REGISTRY_ENTRIES);
-        let named = match self.lookup_script_names(&hashes).await {
+        let pairs = context
+            .observed_scripts
+            .iter()
+            .take(MAX_SCRIPT_REGISTRY_ENTRIES)
+            .map(census_pair)
+            .collect();
+        let named = match self.lookup_script_names(pairs).await {
             Ok(named) => named,
             Err(error) => {
                 tracing::warn!(
@@ -1762,8 +1809,11 @@ impl CkbadgerEnrichmentSource {
                 return HashMap::new();
             }
         };
-        galaxy_identity_families(&context.observed_scripts, |code_hash| {
-            named.get(code_hash).map(|info| info.name.as_str())
+        galaxy_identity_families(&context.observed_scripts, |script| {
+            let pair = census_pair(script);
+            named
+                .get(&script_lookup_key(&pair.code_hash, &pair.hash_type))
+                .map(|info| info.name.as_str())
         })
     }
 }
@@ -2402,19 +2452,15 @@ impl EnrichmentSource for CkbadgerEnrichmentSource {
         }
         let anchor = self.current_anchor(context)?;
 
-        // Dedup by code hash. The census reports (code_hash, hash_type)
-        // pairs and lookup keys on the hash alone, so two hash types over
-        // one deployed script are one question.
-        let mut hashes: Vec<String> = Vec::new();
-        for script in &context.observed_scripts {
-            let hex = script.code_hash_hex();
-            if !hashes.contains(&hex) {
-                hashes.push(hex);
-            }
-        }
-        hashes.truncate(MAX_SCRIPT_REGISTRY_ENTRIES);
-
-        let lookups = self.lookup_script_names(&hashes).await?;
+        // Asked by pair: one code hash under two hash types is two scripts,
+        // two questions and two answers.
+        let pairs = context
+            .observed_scripts
+            .iter()
+            .take(MAX_SCRIPT_REGISTRY_ENTRIES)
+            .map(census_pair)
+            .collect();
+        let lookups = self.lookup_script_names(pairs).await?;
         // The catalogue is what carries descriptions and websites; a
         // failure there costs those fields and nothing else, so it is not
         // allowed to fail the record.
@@ -2422,11 +2468,13 @@ impl EnrichmentSource for CkbadgerEnrichmentSource {
 
         let mut entries = Vec::with_capacity(lookups.len());
         for script in &context.observed_scripts {
-            let hex = script.code_hash_hex();
-            let Some(info) = lookups.get(&hex) else {
+            let LookupScriptPair {
+                code_hash: hex,
+                hash_type,
+            } = census_pair(script);
+            let Some(info) = lookups.get(&script_lookup_key(&hex, &hash_type)) else {
                 continue;
             };
-            let hash_type = hash_type_wire(script.hash_type);
             if entries.iter().any(|entry: &ScriptNameRecord| {
                 entry.code_hash == hex && entry.hash_type == hash_type
             }) {
@@ -5104,7 +5152,7 @@ fn map_script(
     script_hash: String,
     lookups: &ScriptLookupResponse,
 ) -> SemanticScript {
-    let lookup = lookups.get(&script.code_hash);
+    let lookup = lookups.get(&script_lookup_key(&script.code_hash, &script.hash_type));
     SemanticScript {
         script_hash,
         code_hash: script.code_hash,
@@ -5804,6 +5852,172 @@ mod tests {
         "0x2222222222222222222222222222222222222222222222222222222222222222";
     const TX_BLOCK_HASH: &str =
         "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    /// The lock and DAO type code hashes the fixture Cells carry. Real 32-byte
+    /// hex, because ckbadger v1.0 refuses a lookup that asks about anything
+    /// else, and so does [`strict_lookup_route`].
+    const LOCK_CODE_HASH: &str =
+        "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1";
+    const DAO_CODE_HASH: &str =
+        "0xdadadadadadadadadadadadadadadadadadadadadadadadadadadadadadadada";
+
+    /// The body `POST scripts/lookup` accepts in ckbadger v1.0.1
+    /// (`crates/api/src/routes/scripts.rs`), unknown fields denied on the body
+    /// and on each pair, exactly as upstream declares it.
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct StrictLookupBody {
+        scripts: Vec<StrictLookupPair>,
+        #[serde(default)]
+        tx_hash: Option<String>,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct StrictLookupPair {
+        code_hash: String,
+        hash_type: String,
+    }
+
+    /// Every body a strict lookup route was sent, in arrival order, whether
+    /// it was answered or refused.
+    type LookupBodies = Arc<std::sync::Mutex<Vec<serde_json::Value>>>;
+
+    /// 32 bytes of hex, `0x` optional, as upstream's `parse_hash32` reads
+    /// one; lowercased, as upstream keys it.
+    fn strict_hash32(raw: &str) -> Option<String> {
+        let digits = raw.strip_prefix("0x").unwrap_or(raw);
+        (digits.len() == 64 && digits.bytes().all(|byte| byte.is_ascii_hexdigit()))
+            .then(|| digits.to_ascii_lowercase())
+    }
+
+    /// ckbadger v1.0.1's answer to one lookup body, refusing what it refuses.
+    ///
+    /// A 400 for: no JSON content type; a body that is not
+    /// `{"scripts": [{"codeHash", "hashType"}], "txHash"?}` (the old
+    /// `codeHashes`, a pair without its hash type, any unknown field); more
+    /// than 100 pairs; a malformed `txHash` or code hash; a hash type outside
+    /// CKB's four words; a pair asked twice. Otherwise one entry per asked
+    /// pair `table` knows, under `"0x<code hash lowercased>:<hash type>"`; a
+    /// pair it does not know has no entry, which is not an error.
+    ///
+    /// The mocks this replaced answered any body, which is why the request
+    /// shape could break upstream without one test going red.
+    fn strict_lookup_answer(
+        table: &serde_json::Map<String, serde_json::Value>,
+        headers: &axum::http::HeaderMap,
+        body: &[u8],
+    ) -> (StatusCode, Json<serde_json::Value>) {
+        let refuse = |message: String| {
+            (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": "bad_request", "message": message })),
+            )
+        };
+        let json_content = headers
+            .get(axum::http::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.starts_with("application/json"));
+        if !json_content {
+            return refuse("Invalid lookup body: not JSON content".to_string());
+        }
+        let request: StrictLookupBody = match serde_json::from_slice(body) {
+            Ok(request) => request,
+            Err(error) => return refuse(format!("Invalid lookup body: {error}")),
+        };
+        if request.scripts.len() > 100 {
+            return refuse(format!(
+                "Too many scripts: {} asked, maximum is 100",
+                request.scripts.len()
+            ));
+        }
+        if let Some(tx_hash) = request.tx_hash.as_deref() {
+            if strict_hash32(tx_hash).is_none() {
+                return refuse(format!("Invalid txHash: {tx_hash}"));
+            }
+        }
+        let mut asked = HashSet::new();
+        let mut answer = serde_json::Map::new();
+        for pair in &request.scripts {
+            let Some(code_hash) = strict_hash32(&pair.code_hash) else {
+                return refuse(format!(
+                    "Invalid scripts entry codeHash: {}",
+                    pair.code_hash
+                ));
+            };
+            if !matches!(pair.hash_type.as_str(), "data" | "type" | "data1" | "data2") {
+                return refuse(format!(
+                    "Invalid hashType '{}' for {}",
+                    pair.hash_type, pair.code_hash
+                ));
+            }
+            let key = format!("0x{code_hash}:{}", pair.hash_type);
+            if !asked.insert(key.clone()) {
+                return refuse(format!(
+                    "Script {} by {} is asked twice: ask each pair once",
+                    pair.code_hash, pair.hash_type
+                ));
+            }
+            if let Some(entry) = table.get(&key) {
+                answer.insert(key, entry.clone());
+            }
+        }
+        (StatusCode::OK, Json(serde_json::Value::Object(answer)))
+    }
+
+    /// A `scripts/lookup` route that answers as ckbadger v1.0.1 does (see
+    /// [`strict_lookup_answer`]) from `table`, a JSON object keyed by pair,
+    /// and records every body it is sent.
+    fn strict_lookup_route(
+        table: serde_json::Value,
+    ) -> (axum::routing::MethodRouter, LookupBodies) {
+        let serde_json::Value::Object(table) = table else {
+            panic!("a lookup table is a JSON object keyed by pair");
+        };
+        for key in table.keys() {
+            let well_formed = key.split_once(':').is_some_and(|(code_hash, hash_type)| {
+                code_hash.starts_with("0x")
+                    && strict_hash32(code_hash).as_deref() == Some(&code_hash[2..])
+                    && matches!(hash_type, "data" | "type" | "data1" | "data2")
+            });
+            assert!(well_formed, "{key} is not a lowercase pair key");
+        }
+        let table = Arc::new(table);
+        let bodies = LookupBodies::default();
+        let recorded = bodies.clone();
+        let route = post(
+            move |headers: axum::http::HeaderMap, body: axum::body::Bytes| {
+                let table = table.clone();
+                let recorded = recorded.clone();
+                async move {
+                    recorded
+                        .lock()
+                        .unwrap()
+                        .push(serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null));
+                    strict_lookup_answer(&table, &headers, &body)
+                }
+            },
+        );
+        (route, bodies)
+    }
+
+    /// One lookup answer entry, in the shape ckbadger v1.0.1 sends (the
+    /// counters cknerv does not read left out).
+    fn lookup_entry(
+        name: &str,
+        hash_type: &str,
+        script_kind: Option<&str>,
+        decoder_type: Option<&str>,
+        resolution_state: &str,
+    ) -> serde_json::Value {
+        serde_json::json!({
+            "name": name,
+            "deprecated": false,
+            "scriptKind": script_kind,
+            "decoderType": decoder_type,
+            "hashType": hash_type,
+            "resolutionState": resolution_state
+        })
+    }
 
     /// Capability strings are feature switches the browser reads by literal
     /// name, so a rename here removes a feature there with every gate green —
@@ -6368,7 +6582,7 @@ mod tests {
                             "address": "ckt1qyqasset",
                             "createdAtBlock": 93,
                             "lock": {
-                                "codeHash": "0xlockcode",
+                                "codeHash": LOCK_CODE_HASH,
                                 "hashType": "type",
                                 "args": "0x01"
                             },
@@ -6418,24 +6632,15 @@ mod tests {
             )
             .route(
                 "/api/v1/scripts/lookup",
-                post(|| async {
-                    Json(serde_json::json!({
-                        "0xlockcode": {
-                            "name": "Default Lock",
-                            "deprecated": false,
-                            "scriptKind": "lock",
-                            "decoderType": null,
-                            "resolutionState": "resolved"
-                        },
-                        "0xdaocode": {
-                            "name": "Nervos DAO",
-                            "deprecated": false,
-                            "scriptKind": "type",
-                            "decoderType": "dao",
-                            "resolutionState": "resolved"
-                        }
-                    }))
-                }),
+                strict_lookup_route(serde_json::json!({
+                    (format!("{LOCK_CODE_HASH}:type")): lookup_entry(
+                        "Default Lock", "type", Some("lock"), None, "resolved"
+                    ),
+                    (format!("{DAO_CODE_HASH}:type")): lookup_entry(
+                        "Nervos DAO", "type", Some("type"), Some("dao"), "resolved"
+                    )
+                }))
+                .0,
             )
             .route(
                 "/api/v1/transactions/:tx_hash/detail",
@@ -7453,12 +7658,12 @@ mod tests {
             "cellType": "dao",
             "createdAtBlock": 92,
             "lock": {
-                "codeHash": "0xlockcode",
+                "codeHash": LOCK_CODE_HASH,
                 "hashType": "type",
                 "args": "0x01"
             },
             "type": {
-                "codeHash": "0xdaocode",
+                "codeHash": DAO_CODE_HASH,
                 "hashType": "type",
                 "args": "0x"
             },
@@ -7572,7 +7777,7 @@ mod tests {
             "address": "ckt1qyqspore",
             "createdAtBlock": 94,
             "lock": {
-                "codeHash": "0xlockcode",
+                "codeHash": LOCK_CODE_HASH,
                 "hashType": "type",
                 "args": "0x01"
             },
@@ -7657,7 +7862,7 @@ mod tests {
             "address": "ckt1qyqcluster",
             "createdAtBlock": 90,
             "lock": {
-                "codeHash": "0xlockcode",
+                "codeHash": LOCK_CODE_HASH,
                 "hashType": "type",
                 "args": "0x01"
             },
@@ -7712,7 +7917,7 @@ mod tests {
             "address": "ckt1qyqmnft",
             "createdAtBlock": 93,
             "lock": {
-                "codeHash": "0xlockcode",
+                "codeHash": LOCK_CODE_HASH,
                 "hashType": "type",
                 "args": "0x01"
             },
@@ -7932,45 +8137,24 @@ mod tests {
             )
             .route(
                 "/api/v1/scripts/lookup",
-                post(|| async {
-                    Json(serde_json::json!({
-                        "0xlockcode": {
-                            "name": "Default Lock",
-                            "deprecated": false,
-                            "scriptKind": "lock",
-                            "decoderType": null,
-                            "resolutionState": "resolved"
-                        },
-                        (SPORE_CODE_HASH): {
-                            "name": "Spore",
-                            "deprecated": false,
-                            "scriptKind": "type",
-                            "decoderType": "spore",
-                            "resolutionState": "resolved"
-                        },
-                        (SPORE_CLUSTER_CODE_HASH): {
-                            "name": "Spore Cluster",
-                            "deprecated": false,
-                            "scriptKind": "type",
-                            "decoderType": "spore_cluster",
-                            "resolutionState": "resolved"
-                        },
-                        (MNFT_TOKEN_CODE_HASH): {
-                            "name": "m-NFT",
-                            "deprecated": false,
-                            "scriptKind": "type",
-                            "decoderType": "mnft_token",
-                            "resolutionState": "resolved"
-                        },
-                        (MNFT_CLASS_CODE_HASH): {
-                            "name": "m-NFT Class",
-                            "deprecated": false,
-                            "scriptKind": "type",
-                            "decoderType": "mnft_class",
-                            "resolutionState": "resolved"
-                        }
-                    }))
-                }),
+                strict_lookup_route(serde_json::json!({
+                    (format!("{LOCK_CODE_HASH}:type")): lookup_entry(
+                        "Default Lock", "type", Some("lock"), None, "resolved"
+                    ),
+                    (format!("{SPORE_CODE_HASH}:data1")): lookup_entry(
+                        "Spore", "data1", Some("type"), Some("spore"), "resolved"
+                    ),
+                    (format!("{SPORE_CLUSTER_CODE_HASH}:data1")): lookup_entry(
+                        "Spore Cluster", "data1", Some("type"), Some("spore_cluster"), "resolved"
+                    ),
+                    (format!("{MNFT_TOKEN_CODE_HASH}:type")): lookup_entry(
+                        "m-NFT", "type", Some("type"), Some("mnft_token"), "resolved"
+                    ),
+                    (format!("{MNFT_CLASS_CODE_HASH}:type")): lookup_entry(
+                        "m-NFT Class", "type", Some("type"), Some("mnft_class"), "resolved"
+                    )
+                }))
+                .0,
             )
             .route(
                 "/api/v1/cells/:tx_hash/:output_index",
@@ -8655,12 +8839,28 @@ mod tests {
         );
     }
 
-    /// Anchor-valid stub carrying a script catalogue and a lookup endpoint.
-    /// `lookup_requests` counts calls so a test can prove the adapter asked
-    /// nothing when it had nothing to ask about.
-    async fn spawn_script_registry_api() -> (Url, tokio::task::JoinHandle<()>, Arc<AtomicUsize>) {
-        let lookup_requests = Arc::new(AtomicUsize::new(0));
-        let counted = lookup_requests.clone();
+    /// What the registry tests' lookup knows: one named lock, one the index
+    /// calls ambiguous, and one it located but has no name for.
+    fn registry_lookup_table() -> serde_json::Value {
+        serde_json::json!({
+            (format!("0x{}:type", "aa".repeat(32))): lookup_entry(
+                "JoyID", "type", Some("lock"), None, "resolved"
+            ),
+            (format!("0x{}:type", "bb".repeat(32))): lookup_entry(
+                "Ambiguous", "type", Some("lock"), None, "ambiguous"
+            ),
+            (format!("0x{}:type", "cc".repeat(32))): lookup_entry(
+                "Unknown", "type", Some("lock"), None, "resolved"
+            )
+        })
+    }
+
+    /// Anchor-valid stub carrying a script catalogue and the lookup route the
+    /// test hands it — a [`strict_lookup_route`], whose recorded bodies are
+    /// how a test proves what the adapter asked, or that it asked nothing.
+    async fn spawn_script_registry_api(
+        lookup: axum::routing::MethodRouter,
+    ) -> (Url, tokio::task::JoinHandle<()>) {
         let app = Router::new()
             .route(
                 "/api/v1/statistics/network",
@@ -8698,38 +8898,7 @@ mod tests {
                     }))
                 }),
             )
-            .route(
-                "/api/v1/scripts/lookup",
-                axum::routing::post(move || {
-                    let requests = counted.clone();
-                    async move {
-                        requests.fetch_add(1, Ordering::Relaxed);
-                        Json(serde_json::json!({
-                            "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
-                                "name": "JoyID",
-                                "deprecated": false,
-                                "scriptKind": "lock",
-                                "decoderType": null,
-                                "resolutionState": "resolved"
-                            },
-                            "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
-                                "name": "Ambiguous",
-                                "deprecated": false,
-                                "scriptKind": "lock",
-                                "decoderType": null,
-                                "resolutionState": "ambiguous"
-                            },
-                            "0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": {
-                                "name": "Unknown",
-                                "deprecated": false,
-                                "scriptKind": "lock",
-                                "decoderType": null,
-                                "resolutionState": "resolved"
-                            }
-                        }))
-                    }
-                }),
-            );
+            .route("/api/v1/scripts/lookup", lookup);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let handle = tokio::spawn(async move {
@@ -8738,13 +8907,13 @@ mod tests {
         (
             Url::parse(&format!("http://{address}/api/v1")).unwrap(),
             handle,
-            lookup_requests,
         )
     }
 
     #[tokio::test]
     async fn script_registry_names_what_the_census_observed() {
-        let (api_base, server, lookup_requests) = spawn_script_registry_api().await;
+        let (lookup, asked) = strict_lookup_route(registry_lookup_table());
+        let (api_base, server) = spawn_script_registry_api(lookup).await;
         let source = CkbadgerEnrichmentSource::new(api_base).unwrap();
         assert_eq!(
             source.probe(&context()).await.status,
@@ -8796,7 +8965,7 @@ mod tests {
         // name as the whole answer.
         assert_eq!(registry.unresolved, 3);
         assert!(!registry.entries.iter().any(|entry| entry.name == "Unknown"));
-        assert_eq!(lookup_requests.load(Ordering::Relaxed), 1);
+        assert_eq!(asked.lock().unwrap().len(), 1);
 
         server.abort();
     }
@@ -8862,9 +9031,9 @@ mod tests {
                             StatusCode::OK,
                             Json(serde_json::json!({
                                 "data": [
-                                    { "typeScriptHash": "0x01", "typeCodeHash": format!("0x{}", "aa".repeat(32)), "standard": "xudt" },
-                                    { "typeScriptHash": "0x02", "typeCodeHash": format!("0x{}", "aa".repeat(32)), "standard": "xudt" },
-                                    { "typeScriptHash": "0x03", "typeCodeHash": format!("0x{}", "bb".repeat(32)), "standard": "sudt" }
+                                    { "typeScriptHash": "0x01", "typeCodeHash": format!("0x{}", "aa".repeat(32)), "typeHashType": "type", "standard": "xudt" },
+                                    { "typeScriptHash": "0x02", "typeCodeHash": format!("0x{}", "aa".repeat(32)), "typeHashType": "type", "standard": "xudt" },
+                                    { "typeScriptHash": "0x03", "typeCodeHash": format!("0x{}", "bb".repeat(32)), "typeHashType": "type", "standard": "sudt" }
                                 ],
                                 "hasMore": false,
                                 "nextCursor": null
@@ -8875,18 +9044,15 @@ mod tests {
             )
             .route(
                 "/api/v1/scripts/lookup",
-                axum::routing::post(|| async {
-                    Json(serde_json::json!({
-                        "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
-                            "name": "xUDT", "deprecated": false, "scriptKind": "type",
-                            "decoderType": null, "resolutionState": "resolved"
-                        },
-                        "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
-                            "name": "Simple UDT", "deprecated": false, "scriptKind": "type",
-                            "decoderType": null, "resolutionState": "resolved"
-                        }
-                    }))
-                }),
+                strict_lookup_route(serde_json::json!({
+                    (format!("0x{}:type", "aa".repeat(32))): lookup_entry(
+                        "xUDT", "type", Some("type"), None, "resolved"
+                    ),
+                    (format!("0x{}:type", "bb".repeat(32))): lookup_entry(
+                        "Simple UDT", "type", Some("type"), None, "resolved"
+                    )
+                }))
+                .0,
             );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -9124,7 +9290,8 @@ mod tests {
 
     #[tokio::test]
     async fn script_registry_asks_nothing_before_the_first_census() {
-        let (api_base, server, lookup_requests) = spawn_script_registry_api().await;
+        let (lookup, asked) = strict_lookup_route(registry_lookup_table());
+        let (api_base, server) = spawn_script_registry_api(lookup).await;
         let source = CkbadgerEnrichmentSource::new(api_base).unwrap();
         assert_eq!(
             source.probe(&context()).await.status,
@@ -9136,7 +9303,425 @@ mod tests {
         let registry = source.enrich_script_registry(&context()).await.unwrap();
 
         assert!(registry.is_none());
-        assert_eq!(lookup_requests.load(Ordering::Relaxed), 0);
+        assert!(asked.lock().unwrap().is_empty());
+        server.abort();
+    }
+
+    // ── scripts/lookup is asked and read by pair (ckbadger v1.0) ──────
+
+    /// `count` distinct observed pairs: every code hash under `type` and
+    /// under `data1`, so the set also proves two hash types over one hash
+    /// are two questions.
+    fn observed_pairs(count: usize) -> Vec<ScriptId> {
+        (0..count)
+            .map(|index| {
+                let mut code_hash = [0xee; 32];
+                code_hash[0] = u8::try_from(index / 2).unwrap();
+                ScriptId {
+                    code_hash,
+                    hash_type: if index % 2 == 0 {
+                        HashType::Type
+                    } else {
+                        HashType::Data1
+                    },
+                }
+            })
+            .collect()
+    }
+
+    fn pair_key(script: &ScriptId) -> String {
+        format!(
+            "{}:{}",
+            script.code_hash_hex(),
+            hash_type_wire(script.hash_type)
+        )
+    }
+
+    /// The body is v1.0's: `scripts` pairs, never the old `codeHashes`, and
+    /// the census, which is a set of identities and not a transaction, asks
+    /// with no `txHash` at all rather than an all-zero one. A pair the census
+    /// reports twice (once among its locks, once among its types) is asked
+    /// once: upstream refuses a pair asked twice.
+    #[tokio::test]
+    async fn the_census_lookup_asks_by_pair_and_carries_no_transaction() {
+        let (lookup, asked) = strict_lookup_route(registry_lookup_table());
+        let (api_base, server) = spawn_script_registry_api(lookup).await;
+        let source = CkbadgerEnrichmentSource::new(api_base).unwrap();
+        source.probe(&context()).await;
+        let mut ctx = context();
+        ctx.observed_scripts = vec![
+            ScriptId {
+                code_hash: [0xaa; 32],
+                hash_type: HashType::Type,
+            },
+            ScriptId {
+                code_hash: [0xdd; 32],
+                hash_type: HashType::Data1,
+            },
+            ScriptId {
+                code_hash: [0xaa; 32],
+                hash_type: HashType::Type,
+            },
+        ];
+
+        let registry = source
+            .enrich_script_registry(&ctx)
+            .await
+            .unwrap()
+            .expect("registry record");
+
+        assert_eq!(registry.entries.len(), 1);
+        let bodies = asked.lock().unwrap().clone();
+        assert_eq!(
+            bodies,
+            vec![serde_json::json!({
+                "scripts": [
+                    { "codeHash": format!("0x{}", "aa".repeat(32)), "hashType": "type" },
+                    { "codeHash": format!("0x{}", "dd".repeat(32)), "hashType": "data1" }
+                ]
+            })]
+        );
+        server.abort();
+    }
+
+    /// One code hash under `type` and under `data1` is two scripts. The
+    /// index answers each under its own pair key, and the registry carries
+    /// both names, each on its own hash type.
+    #[tokio::test]
+    async fn one_code_hash_under_two_hash_types_is_two_entries_with_two_names() {
+        let code_hash = format!("0x{}", "aa".repeat(32));
+        let (lookup, asked) = strict_lookup_route(serde_json::json!({
+            (format!("{code_hash}:type")): lookup_entry(
+                "Named by type", "type", Some("lock"), None, "resolved"
+            ),
+            (format!("{code_hash}:data1")): lookup_entry(
+                "Named by data1", "data1", Some("type"), None, "resolved"
+            )
+        }));
+        let (api_base, server) = spawn_script_registry_api(lookup).await;
+        let source = CkbadgerEnrichmentSource::new(api_base).unwrap();
+        source.probe(&context()).await;
+        let mut ctx = context();
+        ctx.observed_scripts = vec![
+            ScriptId {
+                code_hash: [0xaa; 32],
+                hash_type: HashType::Type,
+            },
+            ScriptId {
+                code_hash: [0xaa; 32],
+                hash_type: HashType::Data1,
+            },
+        ];
+
+        let registry = source
+            .enrich_script_registry(&ctx)
+            .await
+            .unwrap()
+            .expect("registry record");
+
+        let entries: Vec<(&str, &str, &str)> = registry
+            .entries
+            .iter()
+            .map(|entry| {
+                (
+                    entry.code_hash.as_str(),
+                    entry.hash_type.as_str(),
+                    entry.name.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            entries,
+            vec![
+                (code_hash.as_str(), "type", "Named by type"),
+                (code_hash.as_str(), "data1", "Named by data1"),
+            ]
+        );
+        assert_eq!(registry.unresolved, 0);
+        assert_eq!(asked.lock().unwrap().len(), 1);
+        server.abort();
+    }
+
+    /// 230 observed pairs are more than one request may ask (100). They go
+    /// out as three requests, none over the cap, no pair asked twice across
+    /// them, and the answers of all three are merged into one registry.
+    #[tokio::test]
+    async fn two_hundred_thirty_pairs_are_three_requests_of_at_most_one_hundred() {
+        let observed = observed_pairs(230);
+        // One name in each chunk, so the record can only carry all three if
+        // every chunk's answer was kept.
+        let mut table = serde_json::Map::new();
+        for index in [0, 150, 229] {
+            let script = observed[index];
+            table.insert(
+                pair_key(&script),
+                lookup_entry(
+                    &format!("Family {index}"),
+                    &hash_type_wire(script.hash_type),
+                    Some("lock"),
+                    None,
+                    "resolved",
+                ),
+            );
+        }
+        let (lookup, asked) = strict_lookup_route(serde_json::Value::Object(table));
+        let (api_base, server) = spawn_script_registry_api(lookup).await;
+        let source = CkbadgerEnrichmentSource::new(api_base).unwrap();
+        source.probe(&context()).await;
+        let mut ctx = context();
+        ctx.observed_scripts = observed.clone();
+
+        let registry = source
+            .enrich_script_registry(&ctx)
+            .await
+            .unwrap()
+            .expect("registry record");
+
+        let bodies = asked.lock().unwrap().clone();
+        assert_eq!(bodies.len(), 3, "230 pairs at 100 a request");
+        let mut seen = HashSet::new();
+        let mut total = 0;
+        for body in &bodies {
+            assert!(body.get("txHash").is_none());
+            let scripts = body["scripts"].as_array().expect("a scripts array");
+            assert!(
+                scripts.len() <= 100,
+                "{} pairs in one request",
+                scripts.len()
+            );
+            for pair in scripts {
+                total += 1;
+                seen.insert((
+                    pair["codeHash"].as_str().unwrap().to_string(),
+                    pair["hashType"].as_str().unwrap().to_string(),
+                ));
+            }
+        }
+        assert_eq!(total, 230);
+        assert_eq!(seen.len(), 230, "no pair is asked twice across requests");
+        let mut names: Vec<&str> = registry
+            .entries
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect();
+        names.sort_unstable();
+        assert_eq!(names, vec!["Family 0", "Family 150", "Family 229"]);
+        assert_eq!(registry.unresolved, 227);
+        server.abort();
+    }
+
+    /// D4: a lookup that lost one of its chunks is a failed lookup. Stating
+    /// the lost chunk's scripts as unresolved would be false, so the record
+    /// is withheld, and the chunk after the failure is never asked.
+    #[tokio::test]
+    async fn a_failing_second_chunk_withholds_the_whole_registry() {
+        let observed = observed_pairs(230);
+        let mut table = serde_json::Map::new();
+        table.insert(
+            pair_key(&observed[0]),
+            lookup_entry("Family 0", "type", Some("lock"), None, "resolved"),
+        );
+        let table = Arc::new(table);
+        let requests = Arc::new(AtomicUsize::new(0));
+        let counted = requests.clone();
+        let lookup = post(
+            move |headers: axum::http::HeaderMap, body: axum::body::Bytes| {
+                let table = table.clone();
+                let counted = counted.clone();
+                async move {
+                    if counted.fetch_add(1, Ordering::Relaxed) == 1 {
+                        return (
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            Json(serde_json::json!({ "error": "internal", "message": "store" })),
+                        );
+                    }
+                    strict_lookup_answer(&table, &headers, &body)
+                }
+            },
+        );
+        let (api_base, server) = spawn_script_registry_api(lookup).await;
+        let source = CkbadgerEnrichmentSource::new(api_base).unwrap();
+        source.probe(&context()).await;
+        let mut ctx = context();
+        ctx.observed_scripts = observed;
+
+        let error = source.enrich_script_registry(&ctx).await.unwrap_err();
+
+        assert!(error.to_string().contains("500"), "{error:#}");
+        assert_eq!(
+            requests.load(Ordering::Relaxed),
+            2,
+            "the first chunk answered, the second failed, the third was never asked"
+        );
+        server.abort();
+    }
+
+    /// Anchor-valid stub serving one Cell for any outpoint, beside the lookup
+    /// route the test hands it.
+    async fn spawn_cell_lookup_api(
+        cell: serde_json::Value,
+        lookup: axum::routing::MethodRouter,
+    ) -> (Url, tokio::task::JoinHandle<()>) {
+        let app = Router::new()
+            .route(
+                "/api/v1/statistics/network",
+                get(|| async {
+                    Json(serde_json::json!({
+                        "syncStatus": { "isSyncing": false, "syncedBlock": 100 }
+                    }))
+                }),
+            )
+            .route(
+                "/api/v1/blocks/:number",
+                get(|| async { Json(serde_json::json!({ "number": 100, "hash": "0xblock100" })) }),
+            )
+            .route(
+                "/api/v1/cells/:tx_hash/:output_index",
+                get(move || {
+                    let cell = cell.clone();
+                    async move { Json(cell) }
+                }),
+            )
+            .route("/api/v1/scripts/lookup", lookup);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let handle = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        (
+            Url::parse(&format!("http://{address}/api/v1")).unwrap(),
+            handle,
+        )
+    }
+
+    async fn enrich_fixture_cell(source: &CkbadgerEnrichmentSource) -> CellSemanticRecord {
+        source.probe(&context()).await;
+        source
+            .enrich_cell(
+                &OutPoint {
+                    tx_hash: TX_HASH.to_string(),
+                    index: 0,
+                },
+                &context(),
+            )
+            .await
+            .unwrap()
+            .expect("the Cell exists")
+    }
+
+    /// A lock and a type over one code hash under two hash types are two
+    /// scripts. Cell detail asks both pairs, in the Cell's own transaction,
+    /// and names each from its own answer.
+    #[tokio::test]
+    async fn cell_detail_names_a_lock_and_a_type_that_share_a_code_hash() {
+        let code_hash = format!("0x{}", "ab".repeat(32));
+        let mut cell = dao_cell_detail(0);
+        cell["lock"]["codeHash"] = serde_json::json!(code_hash);
+        cell["lock"]["hashType"] = serde_json::json!("type");
+        cell["type"]["codeHash"] = serde_json::json!(code_hash);
+        cell["type"]["hashType"] = serde_json::json!("data1");
+        let (lookup, asked) = strict_lookup_route(serde_json::json!({
+            (format!("{code_hash}:type")): lookup_entry(
+                "Shared Lock", "type", Some("lock"), None, "resolved"
+            ),
+            (format!("{code_hash}:data1")): lookup_entry(
+                "Shared Type", "data1", Some("type"), Some("shared_decoder"), "resolved"
+            )
+        }));
+        let (api_base, server) = spawn_cell_lookup_api(cell, lookup).await;
+        let source = CkbadgerEnrichmentSource::new(api_base).unwrap();
+
+        let record = enrich_fixture_cell(&source).await;
+
+        let lock = record.lock_script.as_ref().unwrap();
+        let type_script = record.type_script.as_ref().unwrap();
+        assert_eq!(lock.name.as_deref(), Some("Shared Lock"));
+        assert_eq!(lock.family.as_deref(), Some("lock"));
+        assert_eq!(type_script.name.as_deref(), Some("Shared Type"));
+        assert_eq!(type_script.family.as_deref(), Some("shared_decoder"));
+        assert_eq!(
+            asked.lock().unwrap().clone(),
+            vec![serde_json::json!({
+                "scripts": [
+                    { "codeHash": code_hash, "hashType": "type" },
+                    { "codeHash": code_hash, "hashType": "data1" }
+                ],
+                "txHash": TX_HASH
+            })]
+        );
+        server.abort();
+    }
+
+    /// The index answers an upper-case code hash under its lower-case key, so
+    /// that is where the answer is looked for.
+    #[tokio::test]
+    async fn an_upper_case_code_hash_is_found_under_its_lower_case_key() {
+        let mut cell = dao_cell_detail(0);
+        cell["lock"]["codeHash"] = serde_json::json!(format!("0x{}", "AB".repeat(32)));
+        let (lookup, _) = strict_lookup_route(serde_json::json!({
+            (format!("0x{}:type", "ab".repeat(32))): lookup_entry(
+                "Default Lock", "type", Some("lock"), None, "resolved"
+            ),
+            (format!("{DAO_CODE_HASH}:type")): lookup_entry(
+                "Nervos DAO", "type", Some("type"), Some("dao"), "resolved"
+            )
+        }));
+        let (api_base, server) = spawn_cell_lookup_api(cell, lookup).await;
+        let source = CkbadgerEnrichmentSource::new(api_base).unwrap();
+
+        let record = enrich_fixture_cell(&source).await;
+
+        assert_eq!(
+            record.lock_script.as_ref().unwrap().name.as_deref(),
+            Some("Default Lock")
+        );
+        assert_eq!(
+            record.type_script.as_ref().unwrap().name.as_deref(),
+            Some("Nervos DAO")
+        );
+        server.abort();
+    }
+
+    /// A token row's hash type is one of CKB's four words or the row is not
+    /// one cknerv can read: the roster read fails on it, before any lookup is
+    /// asked, rather than sending it on for the whole batch to be refused.
+    #[tokio::test]
+    async fn a_token_row_with_an_unknown_hash_type_fails_the_roster_read() {
+        let (lookup, asked) = strict_lookup_route(serde_json::json!({}));
+        let app = Router::new()
+            .route(
+                "/api/v1/tokens",
+                get(|| async {
+                    Json(serde_json::json!({
+                        "data": [
+                            { "typeScriptHash": "0x01", "typeCodeHash": format!("0x{}", "aa".repeat(32)), "typeHashType": "type", "standard": "xudt" },
+                            { "typeScriptHash": "0x02", "typeCodeHash": format!("0x{}", "bb".repeat(32)), "typeHashType": "Type", "standard": "sudt" }
+                        ],
+                        "hasMore": false,
+                        "nextCursor": null
+                    }))
+                }),
+            )
+            .route("/api/v1/scripts/lookup", lookup);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        let source =
+            CkbadgerEnrichmentSource::new(Url::parse(&format!("http://{address}/api/v1")).unwrap())
+                .unwrap();
+
+        let error = source.token_family_names().await.unwrap_err();
+
+        assert!(
+            error.to_string().contains("type hash type"),
+            "the read fails on the row, got: {error:#}"
+        );
+        assert!(
+            asked.lock().unwrap().is_empty(),
+            "no lookup is asked about a row cknerv cannot read"
+        );
         server.abort();
     }
 
