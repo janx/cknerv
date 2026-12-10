@@ -117,4 +117,28 @@ describe('CellInspectionOverlay memo', () => {
       vi.useRealTimers();
     }
   });
+
+  it('stops a spent Cell\'s chip at the span it stood (U-19)', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-10T10:00:00Z'));
+    try {
+      const spent: Cell = {
+        ...cell,
+        born_at_ms: Date.now() - 600_000,
+        death_at_ms: Date.now() - 30_000,
+      };
+      const { container } = render(
+        <CellInspectionOverlay handles={handles} cell={spent} recentLinks={recentLinks} causalNavigation={null} onClose={onClose} />,
+      );
+      const age = () => container.querySelector('[data-cell-chip-age]')?.textContent;
+      expect(age()).toBe('AGE 9M 30S');
+      for (let second = 1; second <= 60; second += 1) {
+        act(() => { vi.advanceTimersByTime(HUD_CLOCK_TICK_MS); });
+      }
+      expect(age()).toBe('AGE 9M 30S');
+    } finally {
+      resetHudClockForTest();
+      vi.useRealTimers();
+    }
+  });
 });

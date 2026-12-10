@@ -181,10 +181,35 @@ export function chipAgeReserve(chars: number): string {
  *  width followed its digits would re-ask the walk every time `9S` became
  *  `10S`. The span reserves the widest age of the tier it is in, so the chip
  *  keeps one width for a whole tier and grows once, at the turn into the
- *  next. */
-export function CellChipAge({ bornAtMs }: { bornAtMs: number }) {
+ *  next.
+ *
+ *  ⚠️ A SPENT CELL'S AGE STOPS AT ITS DEATH. The chip says how long the Cell
+ *  STOOD; a count still running beside a dark lamp says something there is
+ *  still alive. A spent Cell prints the span from its birth to its death and
+ *  never asks the clock — the same word, in the same tier's room. */
+export function CellChipAge({ bornAtMs, deathAtMs }: {
+  bornAtMs: number;
+  /** When the Cell was spent; `null`, absent or 0 for a Cell still live. */
+  deathAtMs?: number | null;
+}) {
+  if (deathAtMs && deathAtMs > 0) {
+    return (
+      <ChipAgeSpan
+        age={formatAge(bornAtMs, deathAtMs)}
+        chars={formatAgeTierChars(bornAtMs, deathAtMs)}
+      />
+    );
+  }
+  return <TickingChipAge bornAtMs={bornAtMs} />;
+}
+
+function TickingChipAge({ bornAtMs }: { bornAtMs: number }) {
   const age = useHudClockSelector((clock) => formatAge(bornAtMs, clock));
   const chars = useHudClockSelector((clock) => formatAgeTierChars(bornAtMs, clock));
+  return <ChipAgeSpan age={age} chars={chars} />;
+}
+
+function ChipAgeSpan({ age, chars }: { age: string; chars: number }) {
   return (
     <span data-cell-chip-age style={{ minWidth: chipAgeReserve(chars) }}>
       {`${CHIP_AGE_PREFIX}${age}`}

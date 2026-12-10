@@ -682,9 +682,12 @@ function CellInspectionOverlay(props: CellInspectionOverlayProps) {
   // turning renders that span and nothing else of the card. Composition
   // backfill emits `born_at_ms` 0 for Cells born before the retained window;
   // an epoch-relative age would read as decades, so those carry the lamp alone.
+  // A spent Cell's age is the span it stood, and stops at its death (U-19).
   const lifetime = useMemo(
-    () => (cell.born_at_ms > 0 ? <CellChipAge bornAtMs={cell.born_at_ms} /> : null),
-    [cell.born_at_ms],
+    () => (cell.born_at_ms > 0
+      ? <CellChipAge bornAtMs={cell.born_at_ms} deathAtMs={cell.death_at_ms} />
+      : null),
+    [cell.born_at_ms, cell.death_at_ms],
   );
   const live = !(cell.death_at_ms && cell.death_at_ms > 0);
 

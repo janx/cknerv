@@ -24,7 +24,6 @@ import type {
 } from '@cknerv/types';
 import {
   formatCkb,
-  formatAge,
   formatBlockRef,
   formatDataSize,
   formatExactCkb,
@@ -1471,15 +1470,6 @@ function CellDetailPanel({
       : null;
   }, [cell.out_point.tx_hash, semanticTransactionRecord]);
   const enhancedDetail = Boolean(semanticSource && semanticPhase);
-  // How long it has stood, which nothing in the register says. Composition
-  // backfill emits born_at_ms 0 for records born before the retained window —
-  // an epoch-relative age would read as decades, and the birth block the
-  // masthead used to fall back to is the COMMIT fact three rows below. Inside
-  // one plate that fallback was the same number printed twice, so the flag
-  // now stands alone for those Cells.
-  const lifetime = cell.born_at_ms > 0
-    ? `AGE ${formatAge(cell.born_at_ms, Date.now())}`
-    : '';
   const order = CONSENSUS_BRAID_FIELDS;
   // The walk's start, not its state: the clock owns the walking, and the card
   // only has to know which instant this selection began at. Reading the

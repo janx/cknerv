@@ -7,6 +7,7 @@ import {
   chipAgeReserve,
 } from '../../../src/components/hud/CellConstellationMarks';
 import { HUD_CLOCK_TICK_MS, resetHudClockForTest } from '../../../src/components/hud/hudClock';
+import { formatAge, formatAgeTierChars } from '../../../src/components/hud/cellFormat';
 import {
   commitConstellationFrame,
   createCellConstellationHandles,
@@ -173,6 +174,42 @@ describe('the chip\'s AGE ticks, in a box that does not', () => {
     for (let second = 1; second <= 30; second += 1) tick();
     expect(age().textContent).toBe('AGE 1M 30S');
     expect(age().style.minWidth).toBe(minutes);
+  });
+
+  // U-19: the chip says how long the Cell STOOD. A spent Cell's span ends at its
+  // death, and a count still running beside the dark lamp would say otherwise.
+  it('stops a spent Cell\'s age at its death: one text, in its tier\'s room, through a minute of the clock', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-10T10:00:00Z'));
+    const death = Date.now() - 90_000;
+    const born = death - (34 * 60 + 9) * 1000;
+    const view = render(
+      <CellNameChip
+        handles={createCellConstellationHandles()}
+        id="6035592446766614"
+        outpoint="0xf874…0433371c#0"
+        live={false}
+        lifetime={<CellChipAge bornAtMs={born} deathAtMs={death} />}
+        onClose={() => {}}
+      />,
+    );
+    const age = () => view.container.querySelector<HTMLElement>('[data-cell-chip-age]')!;
+    expect(age().textContent).toBe(`AGE ${formatAge(born, death)}`);
+    expect(age().textContent).toBe('AGE 34M 09S');
+    expect(age().style.minWidth).toBe(chipAgeReserve(formatAgeTierChars(born, death)));
+    const texts = new Set<string>();
+    for (let second = 1; second <= 60; second += 1) {
+      act(() => { vi.advanceTimersByTime(HUD_CLOCK_TICK_MS); });
+      texts.add(age().textContent ?? '');
+    }
+    expect([...texts]).toEqual(['AGE 34M 09S']);
+  });
+
+  it('lets a live Cell\'s age run, whatever a spent one does', () => {
+    const { age, tick } = chipBornSecondsAgo(70);
+    expect(age().textContent).toBe('AGE 1M 10S');
+    tick();
+    expect(age().textContent).toBe('AGE 1M 11S');
   });
 
   it('stands inside the state line, so the chip\'s own items keep the rules they had', () => {
