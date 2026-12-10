@@ -33,6 +33,12 @@ interface CellPortraitInsetChannel {
   cardOriginX: number;
   cardOriginY: number;
   cardOriginValid: boolean;
+  /** When the card's exit began (performance ms), null while it stands, and
+   *  how long the braid may stand into it (`cellPortraitBraidStands`).
+   *  Frame-path data like the offset: written by the overlay's exit, read by
+   *  the render pass, no notification. */
+  exitStartedAtMs: number | null;
+  exitHoldMs: number;
   listeners: Set<() => void>;
 }
 
@@ -44,6 +50,8 @@ export const CELL_PORTRAIT_INSET: CellPortraitInsetChannel = {
   cardOriginX: 0,
   cardOriginY: 0,
   cardOriginValid: false,
+  exitStartedAtMs: null,
+  exitHoldMs: 0,
   listeners: new Set(),
 };
 
@@ -64,6 +72,8 @@ export function registerCellPortraitElement(
 ): void {
   if (CELL_PORTRAIT_INSET.element === element) return;
   CELL_PORTRAIT_INSET.element = element;
+  // A new square is a new card: whatever exit the last one was in is over.
+  CELL_PORTRAIT_INSET.exitStartedAtMs = null;
   CELL_PORTRAIT_LABEL_PORTAL.current = element;
   if (element === null) CELL_PORTRAIT_INSET.offset = null;
   notifyPortraitChannel();
@@ -85,6 +95,36 @@ export function setCellPortraitCardOrigin(x: number, y: number): void {
   CELL_PORTRAIT_INSET.cardOriginX = x;
   CELL_PORTRAIT_INSET.cardOriginY = y;
   CELL_PORTRAIT_INSET.cardOriginValid = true;
+}
+
+/** The card began to leave at `atMs` (null: it is standing again), and the
+ *  braid may stand `holdMs` into that exit. */
+export function setCellPortraitExit(atMs: number | null, holdMs = 0): void {
+  CELL_PORTRAIT_INSET.exitStartedAtMs = atMs;
+  CELL_PORTRAIT_INSET.exitHoldMs = holdMs;
+}
+
+/**
+ * Whether the braid is drawn on this frame, given the card's exit. Pure.
+ *
+ * ⚠️ THE BRAID CANNOT FOLLOW A CSS FADE. It is drawn on the MAIN canvas, into
+ * a square the DOM card leaves open, so when the card leaves its plates fade
+ * on `flip` and the braid stood at full radiance through all of it — and then
+ * one frame MORE: the card's DOM goes on the commit's frame, the canvas shows
+ * the last thing it rendered until the next animation frame. Measured on ten
+ * Escape closes: the braid alone on bare stage for a frame after the card had
+ * gone, six closes in seven read (C-10). So its last frame is put INSIDE the
+ * card's exit, at its middle (`holdMs`, half a `flip`; 0 under reduced
+ * motion, where the card itself goes at once): the braid leaves while the
+ * plates round it are half gone, never after them.
+ */
+export function cellPortraitBraidStands(
+  exitStartedAtMs: number | null,
+  holdMs: number,
+  nowMs: number,
+): boolean {
+  if (exitStartedAtMs === null) return true;
+  return nowMs - exitStartedAtMs < holdMs;
 }
 
 export function clearCellPortraitCardOrigin(): void {

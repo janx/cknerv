@@ -29,6 +29,12 @@ import CellInspectionOverlay, {
 } from '../../src/components/CellInspectionOverlay';
 import { setConstellationVisible } from '../../src/components/hud/cellConstellationFrame';
 import { HUD_MOTION } from '../../src/components/hud/hudTheme';
+import { CELL_PORTRAIT_INSET, cellPortraitBraidStands } from '../../src/components/hud/cellPortraitInsetChannel';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
 afterEach(() => {
   cleanup();
@@ -132,5 +138,39 @@ describe('a switch plays the one entrance (C-1, D-8)', () => {
     expect(handles.visible).toBe(false);
     setConstellationVisible(handles, true);
     expect(root.style.opacity).toBe('1');
+  });
+});
+
+// C-10 (T29): the braid is canvas and stood at full light through the card's
+// fade — and one frame after the card had gone, on six closes in seven read.
+describe('the braid leaves inside the card\'s exit (C-10)', () => {
+  it('stamps the exit on the portrait channel with half a flip to stand, and takes it back when the exit is called off', () => {
+    const { rerender, shown } = mount();
+    shown();
+    expect(CELL_PORTRAIT_INSET.exitStartedAtMs).toBeNull();
+    const before = performance.now();
+    rerender(cellA, true);
+    expect(CELL_PORTRAIT_INSET.exitStartedAtMs).not.toBeNull();
+    expect(CELL_PORTRAIT_INSET.exitStartedAtMs!).toBeGreaterThanOrEqual(before);
+    expect(CELL_PORTRAIT_INSET.exitHoldMs).toBe(HUD_MOTION.flip / 2);
+    rerender(cellA, false);
+    expect(CELL_PORTRAIT_INSET.exitStartedAtMs).toBeNull();
+  });
+
+  it('draws the braid until the middle of the exit and never after it; at once under reduced motion', () => {
+    expect(cellPortraitBraidStands(null, HUD_MOTION.flip / 2, 1_000)).toBe(true);
+    expect(cellPortraitBraidStands(1_000, HUD_MOTION.flip / 2, 1_000)).toBe(true);
+    expect(cellPortraitBraidStands(1_000, HUD_MOTION.flip / 2, 1_000 + HUD_MOTION.flip / 2 - 1)).toBe(true);
+    expect(cellPortraitBraidStands(1_000, HUD_MOTION.flip / 2, 1_000 + HUD_MOTION.flip / 2)).toBe(false);
+    expect(cellPortraitBraidStands(1_000, HUD_MOTION.flip / 2, 1_000 + HUD_MOTION.flip)).toBe(false);
+    expect(cellPortraitBraidStands(1_000, 0, 1_000)).toBe(false);
+  });
+
+  it('is asked by the inset before the braid is drawn, never after', () => {
+    const source = readFileSync(resolve(__dirname, '../../src/components/hud/CellPortraitInset.tsx'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    const gate = source.indexOf('if (!cellPortraitBraidStands(inset.exitStartedAtMs, inset.exitHoldMs, performance.now())) return;');
+    expect(gate).toBeGreaterThan(-1);
+    expect(gate).toBeLessThan(source.indexOf('renderer.render(braidScene, braidCamera);'));
   });
 });

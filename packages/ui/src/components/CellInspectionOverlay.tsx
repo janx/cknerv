@@ -21,6 +21,7 @@ import { formatOutpoint } from './hud/cellFormat';
 import {
   clearCellPortraitCardOrigin,
   setCellPortraitCardOrigin,
+  setCellPortraitExit,
 } from './hud/cellPortraitInsetChannel';
 import {
   CellChipAge,
@@ -642,6 +643,7 @@ function CellInspectionOverlay(props: CellInspectionOverlayProps) {
       exitWroteRef.current = false;
       root.style.transition = CELL_INSPECTION_ENTRANCE;
       handles.visible = false;
+      setCellPortraitExit(null);
       return;
     }
     exitWroteRef.current = true;
@@ -649,6 +651,9 @@ function CellInspectionOverlay(props: CellInspectionOverlayProps) {
       ? 'none'
       : `opacity ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`;
     root.style.opacity = '0';
+    // The braid is canvas and cannot take this fade: it is told when the exit
+    // began, and leaves at its middle (`cellPortraitBraidStands`, C-10).
+    setCellPortraitExit(performance.now(), reduced ? 0 : HUD_MOTION.flip / 2);
   }, [handles, leaving, reduced]);
 
   // A LAYOUT effect: the new subject's content is in the DOM from this commit,

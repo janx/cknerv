@@ -7,6 +7,7 @@ import { spatialPlateTail } from './primitives';
 import { useReducedMotion } from './useReducedMotion';
 import {
   CELL_PORTRAIT_INSET,
+  cellPortraitBraidStands,
   cellPortraitScissorRect,
   type CellPortraitScissorRect,
   useCellPortraitRevision,
@@ -259,6 +260,9 @@ export default function CellPortraitInset({
     // Programs still compiling: keep the square empty for these few frames
     // instead of stalling the whole canvas on a synchronous compile.
     if (!braidCompiledRef.current) return;
+    // The card is leaving: the braid's last frame falls inside its exit, never
+    // after the plates round it have gone (`cellPortraitBraidStands`).
+    if (!cellPortraitBraidStands(inset.exitStartedAtMs, inset.exitHoldMs, performance.now())) return;
     renderer.autoClear = false;
     renderer.setScissorTest(true);
     renderer.setScissor(
