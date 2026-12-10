@@ -5,17 +5,19 @@ import {
   type CellConstellationHandles,
 } from './cellConstellationFrame';
 import type { ConstellationSlot } from '../../derives/cellConstellation.derive';
-import { CELL_CARD_ACCENT, HUD_COLORS, HUD_FONTS, HUD_TYPE, rgba } from './hudTheme';
+import { CELL_CARD_ACCENT, HUD_COLORS, HUD_FONTS, HUD_TYPE, rgba, SCROLL_GAUGE } from './hudTheme';
 import { CloseButton, spatialPlate, spatialPlateBackground } from './primitives';
+import { ScrollGauge, useScrollGauge } from './ScrollGauge';
 
-/** The class the injected sheet themes the one scrollbar this layout can grow.
+/** The class the injected sheet keys the one scroller this layout can grow on.
  *
- *  A class rather than an inline style for the reason `CellDataReader`'s dump
- *  needs one: `scrollbar-width` has a `::-webkit-scrollbar` twin that no inline
- *  style can reach, and the HUD's rails already carry exactly these three rules
- *  (`.cknerv-mesh-rail`). What shipped instead, for as long as the dossier
- *  scrolled inside a docked card, was the browser's own light-grey bar with
- *  arrow buttons drawn down the middle of a black instrument. */
+ *  What shipped first, for as long as the dossier scrolled inside a docked
+ *  card, was the browser's own light-grey bar with arrow buttons drawn down the
+ *  middle of a black instrument; then a thin rose native thumb and a fade that
+ *  stood over the last row even at the end of the scroll (lane B, B-10). It
+ *  wears the designed gauge now (T35, B-4): edge fades that know whether there
+ *  is more above or below, a gutter line and its diamond, in the plate's own
+ *  accent, over the scroller's edge — and the native bar is hidden under it. */
 export const CONSTELLATION_SCROLLER_CLASS = 'cknerv-constellation-scroller';
 const PANEL_ROUTE_TAG: Record<ConstellationSlot, string> = {
   specimen: 'CELL SCAN', analysis: 'SCAN·01', reader: 'SCAN·02', trace: 'SCAN·03',
@@ -101,6 +103,14 @@ export default function ConstellationPanel({
   const hostRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  // A desktop plate's body scrolls only when the band caps it, and then it
+  // wears the gauge (T35). A phone's paged plate scrolls by its own pages
+  // (`PlatePage`, which wears theirs), and a plate the stage sizes is a phone
+  // presentation this task does not touch (D-12).
+  const gauged = pageTags == null && sizedBy !== 'stage';
+  useScrollGauge(scrollerRef, { viewportRef, enabled: gauged });
 
   useLayoutEffect(() => {
     const host = hostRef.current;
@@ -264,46 +274,49 @@ export default function ConstellationPanel({
         * carries the solver's height, the scroller carries the overflow, and the
         * content carries the measurement. Collapsing any two of them makes the
         * measurement a function of the answer it feeds. */}
+      {/* The gauge's viewport: the box that does not scroll, round the one
+        * that does, carrying the overflow reading and the plate's accent. */}
       <div
-        className={CONSTELLATION_SCROLLER_CLASS}
-        data-cell-panel-scroller={slot}
+        ref={viewportRef}
+        data-cell-panel-viewport={slot}
+        {...(gauged ? { [SCROLL_GAUGE.viewport]: true } : null)}
         style={{
           position: 'relative',
           flex: '1 1 auto',
           minHeight: 0,
-          // A plate the stage sizes is never "capped" — it is exactly as tall
-          // as it asked — so the capped rule's scroller never applies to it;
-          // what does not fit its room scrolls here, plainly (O-16), until a
-          // phone presentation pages it.
-          ...(sizedBy === 'stage' ? { overflowX: 'hidden' as const, overflowY: 'auto' as const } : null),
-          ...bodyStyle,
+          display: 'flex',
+          flexDirection: 'column',
+          ...(gauged ? { [SCROLL_GAUGE.accent]: accent } : null),
         }}
       >
-        <div ref={contentRef} data-cell-panel-content={slot} style={pageTags != null ? { height: '100%' } : undefined}>
-          {children}
+        <div
+          ref={scrollerRef}
+          className={gauged ? `${CONSTELLATION_SCROLLER_CLASS} ${SCROLL_GAUGE.scroller}` : CONSTELLATION_SCROLLER_CLASS}
+          data-cell-panel-scroller={slot}
+          style={{
+            position: 'relative',
+            flex: '1 1 auto',
+            minHeight: 0,
+            // A plate the stage sizes is never "capped" — it is exactly as tall
+            // as it asked — so the capped rule's scroller never applies to it;
+            // what does not fit its room scrolls here, plainly (O-16), until a
+            // phone presentation pages it.
+            ...(sizedBy === 'stage' ? { overflowX: 'hidden' as const, overflowY: 'auto' as const } : null),
+            ...bodyStyle,
+          }}
+        >
+          <div ref={contentRef} data-cell-panel-content={slot} style={pageTags != null ? { height: '100%' } : undefined}>
+            {children}
+          </div>
         </div>
+        {/* The cut, softened — and only where there IS one, and only while
+          * there is more beyond it: the gauge's after edge is the plate's foot
+          * fade now (it used to stand over the last row even at the end of the
+          * scroll, and there was none at the top once scrolled). A register the
+          * band could not hold used to end through the middle of whatever row
+          * the clip landed on (measured live: half a collection name). */}
+        {gauged ? <ScrollGauge afterAttributes={{ 'data-cell-panel-fade': slot }} /> : null}
       </div>
-      {pageTags != null ? null : (
-        <>
-          {/* The cut, softened — and only where there IS one. A register the band
-            * could not hold used to end through the middle of whatever row the
-            * clip landed on (measured live: half a collection name), with nothing
-            * saying the rest existed. */}
-          <span
-            aria-hidden="true"
-            data-cell-panel-fade={slot}
-            style={{
-              position: 'absolute',
-              left: 1,
-              right: 1,
-              bottom: 0,
-              height: 16,
-              pointerEvents: 'none',
-              background: `linear-gradient(${rgba(HUD_COLORS.stageGround, 0)},${rgba(HUD_COLORS.stageGround, 0.97)})`,
-            }}
-          />
-        </>
-      )}
     </div>
   );
 }

@@ -22,6 +22,9 @@ import { PlatePage } from '../../../src/components/hud/PlatePages';
 import PanelSheet from '../../../src/components/hud/PanelSheet';
 import StatusStrip from '../../../src/components/hud/StatusStrip';
 import { ROUTE_LEDGER_SCROLL_GAUGE_NAMES } from '../../../src/components/hud/ConsensusIdentityPlate';
+import { RAIL_PANE_ACCENT, RailPane } from '../../../src/components/hud/railPane';
+import ConstellationPanel from '../../../src/components/hud/ConstellationPanel';
+import { createCellConstellationHandles } from '../../../src/components/hud/cellConstellationFrame';
 import {
   HUD_COLORS,
   SCROLL_GAUGE,
@@ -347,5 +350,92 @@ describe('the gauge on every phone scroller', () => {
     } finally {
       HTMLElement.prototype.getBoundingClientRect = original;
     }
+  });
+});
+
+// T35 (B-4): the desktop's scrollers wear the same gauge — the rails' panes
+// (CKB·01, STAGE·07, RENDER·08, DAO·05, the narrow mesh rail) in the rails'
+// orange, and the Cell register when the band caps it in the plate's accent.
+// The native bars and the register's static foot fade go; the gauge stands over
+// the scroller's right edge and takes no width from the pane.
+describe('the gauge on the desktop\'s scrollers', () => {
+  it('stands every rail pane in a gauge viewport, its parts over the scroller, the native bar hidden', () => {
+    const { container } = render(<RailPane attributes={{ 'data-hud-panel': 'dao' }}><div style={{ height: 900 }}>DAO</div></RailPane>);
+    const viewport = container.querySelector<HTMLElement>('[data-hud-panel="dao"]')!;
+    const scroller = viewport.querySelector<HTMLElement>(':scope > [data-hud-pane-scroller]')!;
+    expect(viewport.hasAttribute(SCROLL_GAUGE.viewport)).toBe(true);
+    expect(viewport.style.getPropertyValue(SCROLL_GAUGE.accent)).toBe(RAIL_PANE_ACCENT);
+    expect(RAIL_PANE_ACCENT).toBe(HUD_COLORS.orange);
+    expect(scroller.classList.contains(SCROLL_GAUGE.scroller)).toBe(true);
+    expect(scroller.style.scrollbarWidth ?? '').toBe('');
+    expect(scroller.style.getPropertyValue('scrollbar-color')).toBe('');
+    // The gauge's three parts are the viewport's own children, after the scroller.
+    expect(Array.from(viewport.children).slice(1).map((part) => part.getAttribute('data-scroll-gauge-edge') ?? part.getAttribute('data-scroll-gauge-position')))
+      .toEqual(['before', 'after', 'true']);
+  });
+
+  it('follows the pane\'s scroll: nothing to show at rest, the edges and the diamond once it overflows', () => {
+    const { container } = render(<RailPane attributes={{ 'data-hud-panel': 'chain' }}><div>CKB</div></RailPane>);
+    const viewport = container.querySelector<HTMLElement>('[data-hud-panel="chain"]')!;
+    const scroller = viewport.querySelector<HTMLElement>('[data-hud-pane-scroller]')!;
+    expect(stateOf(viewport).scrollable).toBe('false');
+    lay(scroller, { clientHeight: 300, scrollHeight: 900, scrollTop: 0 });
+    fireEvent.scroll(scroller);
+    expect(stateOf(viewport)).toEqual({ scrollable: 'true', before: 'false', after: 'true', progress: '0.00%' });
+    scroller.scrollTop = 600;
+    fireEvent.scroll(scroller);
+    expect(stateOf(viewport)).toEqual({ scrollable: 'true', before: 'true', after: 'false', progress: '100.00%' });
+  });
+
+  it('dresses the capped Cell register in the plate\'s accent, its foot fade the gauge\'s after edge', () => {
+    const accent = HUD_COLORS.cellRose;
+    const { container } = render(
+      <ConstellationPanel slot="analysis" handles={createCellConstellationHandles()} title="CKBYTES ANALYSIS" closeTitle="Close CKBYTES ANALYSIS" accent={accent} onClose={() => {}}>
+        <div>REGISTER</div>
+      </ConstellationPanel>,
+    );
+    const viewport = container.querySelector<HTMLElement>('[data-cell-panel-viewport="analysis"]')!;
+    const scroller = viewport.querySelector<HTMLElement>(':scope > [data-cell-panel-scroller="analysis"]')!;
+    expect(viewport.hasAttribute(SCROLL_GAUGE.viewport)).toBe(true);
+    expect(viewport.style.getPropertyValue(SCROLL_GAUGE.accent)).toBe(accent);
+    expect(scroller.classList.contains(SCROLL_GAUGE.scroller)).toBe(true);
+    const fade = container.querySelector<HTMLElement>('[data-cell-panel-fade="analysis"]')!;
+    expect(fade.getAttribute('data-scroll-gauge-edge')).toBe('after');
+    expect(fade.parentElement).toBe(viewport);
+    expect(fade.style.background).toBe('');
+    lay(scroller, { clientHeight: 200, scrollHeight: 500, scrollTop: 300 });
+    fireEvent.scroll(scroller);
+    // At the end of the scroll there is nothing below: the foot fade stands down.
+    expect(stateOf(viewport)).toEqual({ scrollable: 'true', before: 'true', after: 'false', progress: '100.00%' });
+  });
+
+  it('leaves a phone\'s plates to their own pages, and a stage-sized plate as it was', () => {
+    const paged = render(
+      <ConstellationPanel slot="analysis" handles={createCellConstellationHandles()} title="CKBYTES ANALYSIS" closeTitle="Close CKBYTES ANALYSIS" pageTags={<span>FACTS</span>} onClose={() => {}}>
+        <div>PAGE</div>
+      </ConstellationPanel>,
+    );
+    expect(paged.container.querySelector(`[${SCROLL_GAUGE.viewport}]`)).toBeNull();
+    expect(paged.container.querySelector('[data-scroll-gauge-edge]')).toBeNull();
+    cleanup();
+    const staged = render(
+      <ConstellationPanel slot="analysis" handles={createCellConstellationHandles()} title="CKBYTES ANALYSIS" closeTitle="Close CKBYTES ANALYSIS" sizedBy="stage" onClose={() => {}}>
+        <div>BODY</div>
+      </ConstellationPanel>,
+    );
+    expect(staged.container.querySelector('[data-scroll-gauge-edge]')).toBeNull();
+    expect(staged.container.querySelector<HTMLElement>('[data-cell-panel-scroller]')!.style.overflowY).toBe('auto');
+  });
+
+  it('paints no native bar on the desktop\'s scrollers, and no static fade', () => {
+    injectHudTheme(document);
+    const css = document.getElementById('cknerv-hud-theme')?.textContent ?? '';
+    for (const scroller of ['cknerv-chain-panel-scroll', 'cknerv-mesh-rail-scroll', 'cknerv-constellation-scroller']) {
+      expect(css, scroller).not.toContain(`${scroller}::-webkit-scrollbar`);
+    }
+    const capped = css.split('\n').find((rule) => rule.startsWith('[data-cell-panel-capped="true"] .cknerv-constellation-scroller{')) ?? '';
+    expect(capped).toContain('overflow-y:auto');
+    expect(capped).not.toMatch(/scrollbar-(width|color)/);
+    expect(css).not.toContain('[data-cell-panel-fade]');
   });
 });

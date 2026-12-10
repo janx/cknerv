@@ -1,6 +1,6 @@
 import { useRef, type CSSProperties, type ReactNode, type Ref } from 'react';
-import { HUD_COLORS, HUD_RAIL, rgba } from './hudTheme';
-import { useScrollGauge } from './ScrollGauge';
+import { HUD_COLORS, HUD_RAIL, SCROLL_GAUGE } from './hudTheme';
+import { ScrollGauge, useScrollGauge } from './ScrollGauge';
 
 // ——— A RAIL PANE: A VIEWPORT, AND A SCROLLER INSIDE IT ———————————————————
 //
@@ -15,6 +15,15 @@ import { useScrollGauge } from './ScrollGauge';
 // whether its gauge shows (T35). Written by the scroller's own events and
 // observers, never through React state: a pane that starts or stops
 // overflowing re-renders nothing.
+//
+// ⭐ AND IT WEARS THE GAUGE (T35, B-4). These were the desktop's browser bars —
+// thin orange native thumbs, drawn by whatever the engine draws — beside a
+// phone whose every scroller already wears the designed one (the user's
+// ruling: an unavoidable scroller's affordance is a designed element). The
+// viewport is the gauge's (`data-scroll-gauge-viewport`, the rails' orange in
+// `--scroll-accent`), the scroller hides the native bar under it, and the
+// gauge's parts stand OVER the scroller's right edge, so the pane's content
+// keeps its whole width: the native bar used to take it.
 
 /** The viewport in a row of panes (the chain cluster): it keeps the panel's
  *  own width and gives way in height to the cluster's. */
@@ -41,9 +50,10 @@ export const RAIL_PANE_SCROLLER_STYLE: CSSProperties = {
   overflowX: 'hidden',
   overflowY: 'auto',
   overscrollBehavior: 'contain',
-  scrollbarWidth: 'thin',
-  scrollbarColor: `${rgba(HUD_COLORS.orange, 0.35)} transparent`,
 };
+
+/** The rails' gauge ink: the chrome's warm, which their native bars wore. */
+export const RAIL_PANE_ACCENT = HUD_COLORS.orange;
 
 export function RailPane({
   attributes,
@@ -75,16 +85,22 @@ export function RailPane({
     else if (viewportRef) (viewportRef as { current: HTMLDivElement | null }).current = element;
   };
   return (
-    <div ref={setViewport} {...{ [HUD_RAIL.pane]: true }} {...attributes} style={style}>
+    <div
+      ref={setViewport}
+      {...{ [HUD_RAIL.pane]: true, [SCROLL_GAUGE.viewport]: true }}
+      {...attributes}
+      style={{ ...style, [SCROLL_GAUGE.accent]: RAIL_PANE_ACCENT } as CSSProperties}
+    >
       <div
         ref={scroller}
         {...{ [HUD_RAIL.scroller]: true }}
-        className={scrollerClassName}
+        className={[scrollerClassName, SCROLL_GAUGE.scroller].filter(Boolean).join(' ')}
         {...scrollerAttributes}
         style={{ ...RAIL_PANE_SCROLLER_STYLE, ...scrollerStyle }}
       >
         {children}
       </div>
+      <ScrollGauge />
     </div>
   );
 }

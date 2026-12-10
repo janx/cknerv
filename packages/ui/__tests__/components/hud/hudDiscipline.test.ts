@@ -7550,6 +7550,35 @@ describe('one scroll affordance on a phone', () => {
   });
 });
 
+// ——— …and on the desktop (T35, B-4) ——————————————————————————————————————
+//
+// The phone's rule, carried over: the desktop's scrollers — the rails' panes and
+// the capped Cell register — wore the browser's bar in a colour, which is a
+// designed colour on a native form. They wear the gauge, and nothing dresses
+// their native bar.
+describe('one scroll affordance on the desktop too', () => {
+  const DESKTOP_SCROLLERS = ['railPane.tsx', 'ConstellationPanel.tsx'];
+
+  it('no desktop scroller dresses a native bar, and each wears the gauge', () => {
+    for (const name of DESKTOP_SCROLLERS) {
+      const text = code(SOURCES.find((source) => source.name === name)?.text ?? '');
+      expect(text, `${name} sets a scrollbar colour`).not.toMatch(/scrollbarColor|scrollbar-color/);
+      expect(text, `${name} styles the native bar`).not.toMatch(/scrollbarWidth:\s*'thin'|::-webkit-scrollbar/);
+      expect(text, `${name} scrolls without the gauge`).toMatch(/useScrollGauge\(/);
+      expect(text, `${name} scrolls without hiding the native bar under the gauge`).toMatch(/SCROLL_GAUGE\.scroller/);
+      expect(text, `${name} scrolls without drawing the gauge`).toMatch(/<ScrollGauge\b/);
+    }
+    // The sheet themes no native bar on any of them, and the register's
+    // static foot fade is gone (the gauge's after edge is that fade now).
+    const theme = code(SOURCES.find((source) => source.name === 'hudTheme.ts')?.text ?? '');
+    for (const scroller of ['cknerv-chain-panel-scroll', 'cknerv-mesh-rail-scroll', 'cknerv-mesh-rail::', 'cknerv-constellation-scroller::']) {
+      expect(theme, `${scroller} is still dressed natively`).not.toContain(scroller.endsWith('::') ? scroller : `${scroller}::`);
+    }
+    expect(theme).not.toMatch(/cknerv-constellation-scroller\{[^}]*scrollbar-/);
+    expect(theme).not.toContain('[data-cell-panel-fade]');
+  });
+});
+
 // ——— T17 (F9, D-11): a phone's type floor ——————————————————————————————————
 //
 // The phone's own presentations — the bar, the tabs, the sheet's chrome, MENU,

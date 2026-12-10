@@ -1391,23 +1391,16 @@ export function injectHudTheme(doc: Document = document): void {
     + `\n::selection{background:${rgba(HUD_COLORS.cyanWire, 0.32)}}`
     + `\n.cknerv-cell-display-track:focus-within{filter:brightness(1.35)}`
     + `\n.cknerv-cell-display-track:focus-within::after{content:'';position:absolute;left:0;right:0;bottom:0;height:1px;background:${rgba(HUD_COLORS.cyanWire, 0.42)};box-shadow:0 0 5px ${rgba(HUD_COLORS.cyanWire, 0.3)}}`
-    + `\n.cknerv-mesh-rail-scroll::-webkit-scrollbar{width:5px}`
-    + `\n.cknerv-mesh-rail-scroll::-webkit-scrollbar-thumb{background:${rgba(HUD_COLORS.orange, 0.35)};border-radius:3px}`
-    + `\n.cknerv-mesh-rail-scroll::-webkit-scrollbar-track{background:transparent}`
     // ——— the constellation's one scroller ————————————————————————————
     // Only the register can outgrow the band it stands in, and only on a short
-    // stage. Until it does, it may not grow a rail at all: a scrollbar on a
-    // panel showing all of itself is a claim there is more. The cap is written
-    // into the host by the frame writer, so the rules key on it and nothing
-    // re-renders to switch them.
+    // stage. Until it does, it may not scroll at all: an affordance on a panel
+    // showing all of itself is a claim there is more. The cap is written into
+    // the host by the frame writer, so the rule keys on it and nothing
+    // re-renders to switch it. Its affordance is the gauge (T35, B-4 —
+    // `ConstellationPanel`): the native bar is hidden under it, and the foot
+    // fade is the gauge's after edge, standing only while there is more below.
     + `\n.cknerv-constellation-scroller{overflow:hidden}`
-    + `\n[data-cell-panel-capped="true"] .cknerv-constellation-scroller{overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:${rgba(CELL_CARD_ACCENT, 0.35)} transparent}`
-    + `\n[data-cell-panel-capped="true"] .cknerv-constellation-scroller::-webkit-scrollbar{width:5px}`
-    + `\n[data-cell-panel-capped="true"] .cknerv-constellation-scroller::-webkit-scrollbar-thumb{background:${rgba(CELL_CARD_ACCENT, 0.35)};border-radius:3px}`
-    + `\n[data-cell-panel-capped="true"] .cknerv-constellation-scroller::-webkit-scrollbar-track{background:transparent}`
-    // …and the fade over the cut, which exists only where there is a cut.
-    + `\n[data-cell-panel-fade]{opacity:0}`
-    + `\n[data-cell-panel-capped="true"] [data-cell-panel-fade]{opacity:1}`
+    + `\n[data-cell-panel-capped="true"] .cknerv-constellation-scroller{overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}`
     // ——— a leader that is only a fallback says so ————————————————————————
     // When the router cannot reach a plate the constellation draws the straight
     // leader instead. It connects the same two things and it is honest about
@@ -1426,9 +1419,6 @@ export function injectHudTheme(doc: Document = document): void {
     + `\n.cknerv-chain-cluster::-webkit-scrollbar{height:5px}`
     + `\n.cknerv-chain-cluster::-webkit-scrollbar-thumb{background:${rgba(HUD_COLORS.orange, 0.35)};border-radius:3px}`
     + `\n.cknerv-chain-cluster::-webkit-scrollbar-track{background:transparent}`
-    + `\n.cknerv-chain-panel-scroll::-webkit-scrollbar{width:5px}`
-    + `\n.cknerv-chain-panel-scroll::-webkit-scrollbar-thumb{background:${rgba(HUD_COLORS.orange, 0.35)};border-radius:3px}`
-    + `\n.cknerv-chain-panel-scroll::-webkit-scrollbar-track{background:transparent}`
     + `\n.cknerv-status-controls::-webkit-scrollbar{display:none}`
     + `\n.cknerv-status-context::-webkit-scrollbar{display:none}`
     // CKBYTES hides its native scrollbar because the 8 px byte map beside the

@@ -176,7 +176,12 @@ export function useScrollGauge(
  * stylesheet (and not at all for a reader who asked for stillness); the
  * diamond never eases — it is where the page is.
  */
-export function ScrollGauge() {
+export function ScrollGauge({ afterAttributes }: {
+  /** Attributes the AFTER edge carries for a surface that already named its
+   *  foot fade — the Cell register's `data-cell-panel-fade`, which this edge
+   *  is now (it shows only while there is more below). */
+  afterAttributes?: Record<string, string>;
+} = {}) {
   return (
     <>
       <span
@@ -187,6 +192,7 @@ export function ScrollGauge() {
       <span
         aria-hidden="true"
         data-scroll-gauge-edge="after"
+        {...afterAttributes}
         className={`${SCROLL_GAUGE.edge} ${SCROLL_GAUGE.edgeAfter}`}
       />
       <span aria-hidden="true" data-scroll-gauge-position="true" className={SCROLL_GAUGE.position}>
