@@ -699,7 +699,12 @@ pub(crate) struct DaoStatisticsResponse {
     pub tip_block_number: i64,
     pub total_deposited: String,
     pub total_depositors: i32,
-    pub active_deposits: i32,
+    /// Every live DAO cell: deposits (status 0) plus withdrawal requests
+    /// (status 1). It is what cknerv publishes as `active_deposits` and the
+    /// HUD labels "Live DAO cells". ckbadger v1.0 also sends
+    /// `depositCellsCount`, which is the deposits ALONE; it is deliberately
+    /// not declared, and must never be read into this field.
+    pub live_cells_count: i64,
     pub unclaimed_compensation: String,
     pub estimated_apc: String,
     pub pending_withdrawal_capacity: String,

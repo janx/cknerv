@@ -3207,8 +3207,8 @@ fn map_dao_state(
     )?;
     let total_depositors = u32::try_from(statistics.total_depositors)
         .context("ckbadger returned invalid DAO statistics totalDepositors")?;
-    let active_deposits = u32::try_from(statistics.active_deposits)
-        .context("ckbadger returned invalid DAO statistics activeDeposits")?;
+    let active_deposits = u32::try_from(statistics.live_cells_count)
+        .context("ckbadger returned invalid DAO statistics liveCellsCount")?;
     let estimated_apc_bps = u32::from(percentage_to_bps(
         &statistics.estimated_apc,
         "DAO statistics estimatedApc",
@@ -6133,7 +6133,11 @@ mod tests {
                         "totalDeposited": "837703738002110308",
                         "totalDepositedCkb": "8377037380.02110308",
                         "totalDepositors": 16740,
-                        "activeDeposits": 22659,
+                        // v1.0's split: deposits alone, withdrawal requests
+                        // alone, and their sum, which is the live DAO cells.
+                        "depositCellsCount": 21000,
+                        "withdrawalRequestCellsCount": 1659,
+                        "liveCellsCount": 22659,
                         "totalCompensationPaid": "74401943107226997",
                         "totalCompensationPaidCkb": "744019431.07226997",
                         "unclaimedCompensation": "81345902996799859",
@@ -11136,7 +11140,7 @@ mod tests {
             tip_block_number: 101,
             total_deposited: "1".to_string(),
             total_depositors: 1,
-            active_deposits: 1,
+            live_cells_count: 1,
             unclaimed_compensation: "0".to_string(),
             estimated_apc: "2.01".to_string(),
             pending_withdrawal_capacity: "0".to_string(),
@@ -11154,6 +11158,43 @@ mod tests {
         .unwrap();
 
         assert!(state.is_none());
+    }
+
+    /// The panel's count is every live DAO cell, deposits and withdrawal
+    /// requests alike. `depositCellsCount` is the deposits alone, so a body
+    /// that carries it without `liveCellsCount` is refused rather than read
+    /// as the smaller number under the larger one's name.
+    #[test]
+    fn dao_statistics_without_live_cells_count_are_refused_even_with_deposits() {
+        let body = serde_json::json!({
+            "tipBlockNumber": 99,
+            "totalDeposited": "837703738002110308",
+            "totalDepositors": 16740,
+            "depositCellsCount": 21000,
+            "withdrawalRequestCellsCount": 1659,
+            "unclaimedCompensation": "81345902996799859",
+            "estimatedApc": "2.01",
+            "pendingWithdrawalCapacity": "77523020877862416",
+            "depositChange24h": null,
+            "depositorsChange24h": null
+        });
+        assert!(serde_json::from_value::<DaoStatisticsResponse>(body.clone()).is_err());
+
+        // The same body with the one field it lacks decodes, so the refusal
+        // above is about `liveCellsCount` and nothing else.
+        let mut whole = body;
+        whole["liveCellsCount"] = serde_json::json!(22659);
+        let statistics: DaoStatisticsResponse = serde_json::from_value(whole).unwrap();
+        let state = map_dao_state(
+            statistics,
+            ChainAnchor {
+                block: 100,
+                hash: "0xblock100".to_string(),
+            },
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(state.active_deposits, 22_659);
     }
 
     #[test]
