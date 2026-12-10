@@ -3000,3 +3000,106 @@ describe('HudOverlay — bands, the plate and the rails on the ladder (C-6)', ()
     }
   });
 });
+
+// ——— An outage that ends (C-9) ——————————————————————————————————————————
+//
+// STREAM INTERRUPTED / DATA FROZEN, the breathing and the frame round the page
+// all used to vanish in a frame when the plane came back, and the tab read the
+// same frozen or live. A fault the band showed for a hold has its ending said
+// for a linger; a blip is let go on the exit; the tab says FROZEN first.
+describe('HudOverlay — an outage that ends (C-9)', () => {
+  const channels = (cells: StreamHealthChannels['cells']['phase'], now = Date.now()): StreamHealthChannels => ({
+    chain: { phase: 'live', attempt: 0, lastMessageAtMs: now - 1_000, reason: null },
+    cells: { phase: cells, attempt: cells === 'live' ? 0 : 2, lastMessageAtMs: now - (cells === 'live' ? 1_000 : 18_000), reason: cells === 'live' ? null : 'closed' },
+  });
+  const props = () => ({ chain, peers, localNode, cellsStats });
+  const band = (root: HTMLElement) => root.querySelector<HTMLElement>('[data-stream-health-banner]');
+
+  it('says the plane is back for a linger after a fault the band showed for a hold, then lets the band go', () => {
+    vi.useFakeTimers();
+    try {
+      const { container, rerender } = render(<HudOverlay {...props()} streamHealth={channels('live')} />);
+      rerender(<HudOverlay {...props()} streamHealth={channels('stale')} />);
+      expect(band(container)?.textContent).toContain('DATA FROZEN');
+      act(() => { vi.advanceTimersByTime(HUD_MOTION.hold); });
+
+      // Every presence the band passes through at the thaw, commit by commit:
+      // it must never start to leave and be taken back (a dip on the stage).
+      // (Each record's OLD value is what stood before that commit, so the
+      // values in between are read off the records, not off the element.)
+      const seen: string[] = [];
+      const take = (records: MutationRecord[]) => {
+        for (const record of records) {
+          if (!(record.target as HTMLElement).hasAttribute('data-stream-health-banner')) continue;
+          if (record.oldValue) seen.push(record.oldValue);
+        }
+      };
+      const observer = new MutationObserver(take);
+      observer.observe(container, { attributes: true, attributeFilter: ['data-presence'], attributeOldValue: true, subtree: true });
+      rerender(<HudOverlay {...props()} streamHealth={channels('live')} />);
+      take(observer.takeRecords());
+      observer.disconnect();
+      seen.push(band(container)?.dataset.presence ?? '');
+      expect(seen).not.toContain('leaving');
+      expect(band(container)?.dataset.streamRecovered).toBe('true');
+      expect(band(container)?.textContent).toContain('DATA PLANE LIVE');
+      expect(band(container)?.textContent).toContain('CELLS');
+      expect(band(container)?.dataset.presence).not.toBe('leaving');
+
+      act(() => { vi.advanceTimersByTime(HUD_MOTION.linger); });
+      // The linger is over: the band leaves on the exit's rung, still saying it.
+      expect(band(container)?.dataset.presence).toBe('leaving');
+      expect(band(container)?.textContent).toContain('DATA PLANE LIVE');
+      act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
+      expect(band(container)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('lets a blip shorter than a hold go on the exit\'s fade, saying nothing about the ending', () => {
+    vi.useFakeTimers();
+    try {
+      const { container, rerender } = render(<HudOverlay {...props()} streamHealth={channels('live')} />);
+      rerender(<HudOverlay {...props()} streamHealth={channels('retrying')} />);
+      act(() => { vi.advanceTimersByTime(HUD_MOTION.hold - 100); });
+      rerender(<HudOverlay {...props()} streamHealth={channels('live')} />);
+      expect(band(container)?.dataset.presence).toBe('leaving');
+      expect(band(container)?.textContent).toContain('STREAM INTERRUPTED');
+      expect(container.textContent).not.toContain('DATA PLANE LIVE');
+      act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
+      expect(band(container)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('counts an outage from when the band showed it, never from the boot record\'s own wait', () => {
+    // Streams still connecting when the boot record closes: the band shows the
+    // fault only once the record has let the slot go. The plane comes back
+    // 2.5 s after the page opened — past a hold from the page, but not from
+    // the band — so nothing was read long enough for its ending to be said.
+    resetBootSequenceForTest();
+    vi.useFakeTimers();
+    try {
+      const { container, rerender } = render(<HudOverlay {...props()} streamHealth={connectingStreams} />);
+      act(() => { finishBootRecord(); });
+      act(() => { vi.advanceTimersByTime(BOOT_LINGER_SETTLED_MS); });
+      act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
+      expect(band(container)?.textContent).toContain('CONNECTING DATA PLANE');
+      act(() => { vi.advanceTimersByTime(2_500 - BOOT_LINGER_SETTLED_MS - HUD_MOTION.flip); });
+      rerender(<HudOverlay {...props()} streamHealth={channels('live')} />);
+      expect(container.textContent).not.toContain('DATA PLANE LIVE');
+      expect(band(container)?.dataset.presence).toBe('leaving');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('leads the tab with FROZEN while the data plane is frozen, and drops it when it thaws', () => {
+    const { rerender } = render(<HudOverlay {...props()} streamHealth={channels('stale')} />);
+    expect(document.title).toBe(`FROZEN · CKNERV · #${chain.tip.toLocaleString('en-US')}`);
+    rerender(<HudOverlay {...props()} streamHealth={channels('retrying')} />);
+    expect(document.title).toBe(`CKNERV · #${chain.tip.toLocaleString('en-US')}`);
+  });
+});

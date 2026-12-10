@@ -21,6 +21,7 @@ import { fleetConsensus } from '../../derives/fleetTelemetry';
 import { ecgCondition, expectedBlockMs, windowMeanMs, ECG_WINDOW, type EcgCondition } from '../../derives/ecgCondition';
 import { alertLevel, reorgAlertStanding } from '../../derives/alertLevel';
 import { useHeldAlert } from '../../hooks/useHeldAlert';
+import { hudDocumentTitle } from '../../derives/documentTitle.derive';
 import { presenceMounted, usePresenceSlot, type PresencePhase } from '../../hooks/usePresence';
 import type { CellsStats } from '../../derives/cellsStats.derive';
 import type { CellPopulationFieldModel } from '../../derives/cellPopulationField.derive';
@@ -76,6 +77,8 @@ import { useMediaQuery } from './useMediaQuery';
 import {
   deriveStreamHealthPhase,
   deriveStreamHealthSummary,
+  streamInterruptedChannels,
+  streamOutageEarnsRecovery,
   type StreamHealthChannels,
 } from '../../derives/streamHealth.derive';
 import StreamHealthBanner from './StreamHealthBanner';
@@ -346,11 +349,13 @@ export {
  *  — it returned null there — so mounting it anyway bought a session-long
  *  subscription to the second: a leaf render, a whole summary derived and a
  *  banner rendered every tick, for a page that is well. */
-function LiveStreamHealthBanner({ channels, reducedMotion, top, presence }: {
+function LiveStreamHealthBanner({ channels, reducedMotion, top, presence, recovered }: {
   channels: StreamHealthChannels;
   reducedMotion: boolean;
   top: number;
   presence: PresencePhase;
+  /** The channels of an outage that has just ended, while the band says so. */
+  recovered: ReadonlyArray<keyof StreamHealthChannels> | null;
 }) {
   const nowMs = useHudClockMs();
   const summary = useMemo(
@@ -362,7 +367,18 @@ function LiveStreamHealthBanner({ channels, reducedMotion, top, presence }: {
   // read the live summary while it faded would empty first and leave by a cut.
   const said = useRef(summary);
   if (presence !== 'leaving' || said.current.phase === 'live') said.current = summary;
-  return <StreamHealthBanner summary={said.current} reducedMotion={reducedMotion} top={top} presence={presence} />;
+  // …and a recovery on its way out is still a recovery.
+  const saidRecovered = useRef(recovered);
+  if (presence !== 'leaving' || saidRecovered.current === null) saidRecovered.current = recovered;
+  return (
+    <StreamHealthBanner
+      summary={said.current}
+      reducedMotion={reducedMotion}
+      top={top}
+      presence={presence}
+      recovered={saidRecovered.current}
+    />
+  );
 }
 
 // ⚠️ `sound` IS IN THE REGISTRY AND IS NOT A HUD PANEL. SND·06 is the app-side
@@ -1130,7 +1146,52 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
   /** Something is standing in the top slot, whichever tenant is speaking. The
    *  rails no longer ask — but the alarm does, because it is the second band in
    *  a stack of two and has to sit under whichever one is there. */
-  const topBandVisible = bootReadoutVisible || stageComposingVisible;
+  // ⟨C-9⟩ AN OUTAGE THAT ENDS. A fault the band showed for a `hold` has been
+  // read, and its ending is said: the band keeps the slot for a `linger`
+  // reading `DATA PLANE LIVE` over the channels it was about, then goes on
+  // `flip`. The clock starts when the FAULT takes the slot, not when a
+  // channel first stops being live — a boot's `connecting` is a line inside
+  // the boot record, never a fault the band showed — and a blip shorter than
+  // a hold is let go on the exit's fade alone.
+  const streamFaultShown = Boolean(
+    streamHealth && streamInterrupted && !bootReadoutVisible && !stageComposingVisible,
+  );
+  const [streamRecovery, setStreamRecovery] = useState<ReadonlyArray<keyof StreamHealthChannels> | null>(null);
+  const outageSince = useRef<number | null>(null);
+  const outageChannels = useRef<Array<keyof StreamHealthChannels>>([]);
+  useEffect(() => {
+    if (streamFaultShown) {
+      outageSince.current ??= Date.now();
+      setStreamRecovery(null);
+      return undefined;
+    }
+    const since = outageSince.current;
+    outageSince.current = null;
+    if (since === null || !streamOutageEarnsRecovery(since, Date.now())) {
+      outageChannels.current = [];
+      return undefined;
+    }
+    setStreamRecovery(outageChannels.current);
+    outageChannels.current = [];
+    const id = setTimeout(() => setStreamRecovery(null), HUD_MOTION.linger);
+    return () => clearTimeout(id);
+  }, [streamFaultShown]);
+  // Which channels it was about — every one that fell during it, kept in the
+  // order the summary names them.
+  useEffect(() => {
+    if (!streamFaultShown || !streamHealth) return;
+    const fell = streamInterruptedChannels(streamHealth);
+    const known = outageChannels.current;
+    if (fell.every((name) => known.includes(name))) return;
+    outageChannels.current = [...known, ...fell.filter((name) => !known.includes(name))];
+  }, [streamFaultShown, streamHealth]);
+  // The thaw's OWN render already knows: decided only in the effect, the band
+  // was let go for a frame and taken back the next — a dip, measured live.
+  const thawing = !streamFaultShown && outageSince.current !== null
+    && streamOutageEarnsRecovery(outageSince.current, Date.now());
+  const recoveredChannels = streamRecovery ?? (thawing ? outageChannels.current : null);
+  const streamRecovering = recoveredChannels !== null;
+  const topBandVisible = bootReadoutVisible || stageComposingVisible || streamRecovering;
   /** …and who has it. One voice, on the ladder (C-6): a tenant that takes the
    *  slot after the page lights in place on `reveal`, one let go fades on
    *  `flip`, and the next waits for it, so two titles never cross on the
@@ -1141,7 +1202,7 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
       ? 'boot'
       : stageComposingVisible
         ? 'composing'
-        : streamHealth && streamInterrupted && !topBandVisible ? 'stream' : null,
+        : (streamHealth && streamInterrupted && !topBandVisible) || streamRecovering ? 'stream' : null,
   );
   const bandDrawn = presenceMounted(band.phase);
   /** Where the alarm stands: on the band's shoulders when one is speaking, on
@@ -1195,11 +1256,15 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
   // alive" without switching windows, and it is the same number CKB·01 opens
   // with. Same case, same separator, same `#` the whole HUD spells a height
   // with.
+  //
+  // …and it can say NO (C-9): while the data plane is frozen the title leads
+  // with `FROZEN · `, so a background tab stops vouching for a tip that has
+  // not moved because nothing is arriving (`hudDocumentTitle`).
+  const dataFrozen = streamPhase === 'stale';
   useEffect(() => {
     if (typeof document === 'undefined') return;
-    const name = hostedName === undefined ? 'CKNERV' : `CKNERV · ${hostedName}`;
-    document.title = `${name} · #${chain.tip.toLocaleString('en-US')}`;
-  }, [chain.tip, hostedName]);
+    document.title = hudDocumentTitle(hostedName, chain.tip, dataFrozen);
+  }, [chain.tip, hostedName, dataFrozen]);
 
   // persist the across-render baselines after each commit
   useEffect(() => { prevReorgs.current = chain.reorgs; }, [chain.reorgs]);
@@ -1498,6 +1563,7 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
           reducedMotion={reduced}
           top={topBarHeight}
           presence={band.phase}
+          recovered={recoveredChannels}
         />
       ) : null}
       {/* One band, one shift, and the shift is the ALARM's: whichever tenant is
@@ -1663,7 +1729,7 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
           the plate on `flip`. */}
       <BackfillBar
         backfill={bootReadoutVisible ? null : backfill ?? null}
-        style={{ top: topBarHeight + (streamInterrupted ? 40 : 10) + alarmBandHeight, ...replayPlateAcross }}
+        style={{ top: topBarHeight + (streamInterrupted || streamRecovering ? 40 : 10) + alarmBandHeight, ...replayPlateAcross }}
       />
     </div>
   );

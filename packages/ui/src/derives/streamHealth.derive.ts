@@ -2,6 +2,7 @@ import type {
   StreamHealth,
   StreamHealthPhase,
 } from '@cknerv/cache';
+import { HUD_MOTION } from '../components/hud/hudTheme';
 
 export interface StreamHealthChannels {
   chain: StreamHealth;
@@ -305,6 +306,31 @@ export function deriveStreamHealthSummary(
     attempt: Math.max(...entries.map(([, health]) => health.attempt)),
     nodeFault: channels.node?.fault ?? null,
   };
+}
+
+/** The channels an outage is about, by name, with no clock — what the band
+ *  names when the outage ends (`DATA PLANE LIVE · CHAIN + CELLS`). */
+export function streamInterruptedChannels(
+  channels: StreamHealthChannels,
+): Array<keyof StreamHealthChannels> {
+  return presentChannels(channels)
+    .filter(([, health]) => health.phase !== 'live')
+    .map(([name]) => name);
+}
+
+/**
+ * ⟨C-9⟩ AN OUTAGE THAT ENDS IS NEWS TOO — when it stood long enough to be read.
+ *
+ * Recovery is the one good moment in an outage, and the band used to draw it
+ * as an absence: STREAM INTERRUPTED or DATA FROZEN, with its breathing and the
+ * danger frame round the page, gone in a frame, and nothing saying the plane
+ * was back. A fault that stood a `hold` has been read, so its ending is said
+ * — the band keeps the slot for a `linger` reading `DATA PLANE LIVE` — and a
+ * blip shorter than that is let go on the exit's fade, because a reader who
+ * never took in the fault does not need to be told it is over.
+ */
+export function streamOutageEarnsRecovery(startedAtMs: number, endedAtMs: number): boolean {
+  return endedAtMs - startedAtMs >= HUD_MOTION.hold;
 }
 
 export function formatStreamAge(ageMs: number | null): string {

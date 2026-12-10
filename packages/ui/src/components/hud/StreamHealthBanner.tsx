@@ -1,12 +1,22 @@
+import { useRef } from 'react';
 import type { StreamHealthPhase } from '@cknerv/cache';
-import type { NodeFault, StreamHealthSummary } from '../../derives/streamHealth.derive';
+import type {
+  NodeFault,
+  StreamHealthChannels,
+  StreamHealthSummary,
+} from '../../derives/streamHealth.derive';
 import {
   formatStreamAge,
   formatStreamChannels,
 } from '../../derives/streamHealth.derive';
 import { HUD_COLORS, HUD_FONTS, HUD_MOTION, HUD_TYPE, rgba } from './hudTheme';
 import TopBand from './TopBand';
-import { presenceStyle, type PresencePhase } from '../../hooks/usePresence';
+import {
+  presenceMounted,
+  presenceStyle,
+  usePresence,
+  type PresencePhase,
+} from '../../hooks/usePresence';
 
 const PRESENTATION: Record<
   Exclude<StreamHealthPhase, 'live'>,
@@ -64,6 +74,12 @@ function nodePresentation(fault: NodeFault): { title: string; color: string } {
   };
 }
 
+/** ⟨C-9⟩ The outage's last word: the plane is back. Said for a `linger` after
+ *  a fault that stood a `hold` (`streamOutageEarnsRecovery`), in `nominal` —
+ *  the health ramp's own first rung, because this is a reading of the same
+ *  transport the fault was, now well. */
+export const STREAM_RECOVERED_TITLE = 'DATA PLANE LIVE';
+
 export function streamHealthPresentation(
   summary: StreamHealthSummary,
 ): { title: string; color: string } | null {
@@ -81,16 +97,53 @@ export default function StreamHealthBanner({
   reducedMotion = false,
   top = 30,
   presence,
+  recovered = null,
 }: {
   summary: StreamHealthSummary;
   reducedMotion?: boolean;
   top?: number;
-  /** The slot's presence (`TopBand`); the stale frame comes and goes with it. */
+  /** The slot's presence (`TopBand`). */
   presence?: PresencePhase;
+  /** The channels an outage that has just ended was about, while the band
+   *  says so (C-9): with a live summary, the band reads `DATA PLANE LIVE`. */
+  recovered?: ReadonlyArray<keyof StreamHealthChannels> | null;
 }) {
-  const visual = streamHealthPresentation(summary);
+  // ⟨C-9⟩ THE FROZEN FRAME COMES AND GOES AS GENTLY AS IT CAME. It used to be
+  // cut with the band; now it lights on `reveal` when the plane freezes and,
+  // when it thaws, fades on `reveal` while the band beside it says the plane
+  // is back — in the colour it was drawn in, which the live reading no longer
+  // names. A band that is itself leaving takes it out on its own `flip`.
+  const frozen = summary.phase === 'stale';
+  const framePresence = usePresence(frozen && presence !== 'leaving', HUD_MOTION.reveal);
+  const frameColor = useRef<string>(HUD_COLORS.danger);
+  const live = summary.phase === 'live';
+  const visual = live && recovered
+    ? { title: STREAM_RECOVERED_TITLE, color: HUD_COLORS.nominal }
+    : streamHealthPresentation(summary);
+  if (frozen && visual) frameColor.current = visual.color;
   if (!visual) return null;
-  const channel = formatStreamChannels(summary.affectedChannels);
+  // Drawn while frozen, and after a thaw only for as long as it fades.
+  const staleFrame = (
+    <div
+      aria-hidden
+      data-stream-stale-frame
+      data-presence={presence === 'leaving' ? 'leaving' : framePresence}
+      style={{
+        position: 'absolute',
+        zIndex: 2,
+        inset: 2,
+        border: `1px solid ${rgba(frameColor.current, 0.32)}`,
+        boxShadow: `inset 0 0 42px ${rgba(frameColor.current, 0.07)}`,
+        pointerEvents: 'none',
+        ...(presence === 'leaving'
+          ? presenceStyle('leaving')
+          : presence === 'entering' && framePresence === 'standing'
+            ? presenceStyle('entering')
+            : presenceStyle(framePresence, 'reveal')),
+      }}
+    />
+  );
+  const channel = formatStreamChannels(live && recovered ? [...recovered] : summary.affectedChannels);
   const retry = summary.phase === 'retrying' && summary.attempt > 0
     ? ` · RETRY ${summary.attempt}`
     : '';
@@ -119,6 +172,7 @@ export default function StreamHealthBanner({
         attrs={{
           'data-stream-health-banner': 'true',
           'data-stream-phase': summary.phase,
+          'data-stream-recovered': live && recovered ? 'true' : undefined,
         }}
       >
         {/* THE LETTERS ARE AT FULL AND THE SOFTENING IS THE GLOW.
@@ -137,20 +191,8 @@ export default function StreamHealthBanner({
         </span>
       </TopBand>
       {summary.phase === 'stale' ? (
-        <div
-          aria-hidden
-          data-stream-stale-frame
-          style={{
-            position: 'absolute',
-            zIndex: 2,
-            inset: 2,
-            border: `1px solid ${rgba(visual.color, 0.32)}`,
-            boxShadow: `inset 0 0 42px ${rgba(visual.color, 0.07)}`,
-            pointerEvents: 'none',
-            ...presenceStyle(presence ?? 'standing'),
-          }}
-        />
-      ) : null}
+        staleFrame
+      ) : presenceMounted(framePresence) ? staleFrame : null}
     </>
   );
 }

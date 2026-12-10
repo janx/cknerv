@@ -9,8 +9,12 @@ import {
   NODE_STAMP_PUBLISH_STEP_MS,
   nodeStreamHealthLifecycleChanged,
   nodeStreamHealthNeedsPublish,
+  streamInterruptedChannels,
+  streamOutageEarnsRecovery,
   type NodeStreamHealth,
 } from '../../src/derives/streamHealth.derive';
+import { hudDocumentTitle } from '../../src/derives/documentTitle.derive';
+import { HUD_MOTION } from '../../src/components/hud/hudTheme';
 
 function health(
   phase: StreamHealth['phase'],
@@ -320,5 +324,30 @@ describe('nodeStreamHealthNeedsPublish', () => {
     expect(nodeStreamHealthNeedsPublish(quarantined(null), quarantined(10_000))).toBe(true);
     expect(nodeStreamHealthNeedsPublish(quarantined(10_000), quarantined(null))).toBe(true);
     expect(nodeStreamHealthNeedsPublish(quarantined(null), quarantined(null))).toBe(false);
+  });
+});
+
+// C-9: an outage that ends. Its ending is said only when the fault stood long
+// enough to have been read — one hold — and it names the channels it was about.
+describe('an outage that ends', () => {
+  it('earns its ending after one hold, and a blip does not', () => {
+    expect(streamOutageEarnsRecovery(10_000, 10_000 + HUD_MOTION.hold)).toBe(true);
+    expect(streamOutageEarnsRecovery(10_000, 10_000 + HUD_MOTION.hold - 1)).toBe(false);
+    expect(streamOutageEarnsRecovery(10_000, 10_000)).toBe(false);
+  });
+
+  it('names the channels that are down, with no clock', () => {
+    expect(streamInterruptedChannels({
+      chain: health('live', 1),
+      cells: health('stale', 1),
+      semantics: health('retrying', 1),
+    })).toEqual(['cells', 'semantics']);
+    expect(streamInterruptedChannels({ chain: health('live', 1), cells: health('live', 1) })).toEqual([]);
+  });
+
+  it('lets the tab say FROZEN before a tip it can no longer vouch for', () => {
+    expect(hudDocumentTitle(undefined, 20_361_090, false)).toBe('CKNERV · #20,361,090');
+    expect(hudDocumentTitle(undefined, 20_361_090, true)).toBe('FROZEN · CKNERV · #20,361,090');
+    expect(hudDocumentTitle('Red Panda', 7, true)).toBe('FROZEN · CKNERV · Red Panda · #7');
   });
 });

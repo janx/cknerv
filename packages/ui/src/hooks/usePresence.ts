@@ -58,8 +58,13 @@ export function presenceMounted(phase: PresencePhase): boolean {
  * What a phase asks of the surface's own style: spread it LAST over the
  * surface's style (a surface with transitions of its own merges them with
  * `presenceTransition`). `standing` and `absent` ask nothing.
+ *
+ * `exit` is the rung the surface leaves on: `flip`, as every exit does, or
+ * `reveal` for the one surface that fades as gently as it came — the frozen
+ * frame round the whole page, which goes while the band beside it says the
+ * plane is back (C-9). The hook's `exitMs` must be the same rung.
  */
-export function presenceStyle(phase: PresencePhase): CSSProperties {
+export function presenceStyle(phase: PresencePhase, exit: 'flip' | 'reveal' = 'flip'): CSSProperties {
   switch (phase) {
     case 'entering':
       return { animation: `${PRESENCE_ARRIVE_KEYFRAME} ${HUD_MOTION.reveal}ms ${HUD_MOTION.enterEase}` };
@@ -68,7 +73,9 @@ export function presenceStyle(phase: PresencePhase): CSSProperties {
     case 'leaving':
       return {
         opacity: 0,
-        transition: `opacity ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`,
+        transition: exit === 'reveal'
+          ? `opacity ${HUD_MOTION.reveal}ms ${HUD_MOTION.fadeEase}`
+          : `opacity ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`,
         pointerEvents: 'none',
       };
     default:

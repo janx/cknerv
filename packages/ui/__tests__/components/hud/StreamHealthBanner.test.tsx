@@ -1,7 +1,8 @@
-import { cleanup, render } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { act, cleanup, render } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import StreamHealthBanner, {
+  STREAM_RECOVERED_TITLE,
   streamHealthPresentation,
 } from '../../../src/components/hud/StreamHealthBanner';
 import type { StreamHealthSummary } from '../../../src/derives/streamHealth.derive';
@@ -166,5 +167,44 @@ describe('StreamHealthBanner', () => {
     expect(band().style.opacity).toBe('0');
     expect(frame().style.opacity).toBe('0');
     expect(frame().style.transition).toBe(`opacity ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`);
+  });
+});
+
+// C-9: an outage that ends says so — the band reads DATA PLANE LIVE over the
+// channels it was about, in nominal, still and frameless — and the frozen
+// frame round the page fades as gently as it came, while the band speaks.
+describe('StreamHealthBanner — an outage that ends', () => {
+  it('reads DATA PLANE LIVE over the channels the outage was about, in nominal, with no breathe', () => {
+    const { container } = render(
+      <StreamHealthBanner summary={summary({ phase: 'live', affectedChannels: [] })} recovered={['chain', 'cells']} />,
+    );
+    const band = container.querySelector('[data-stream-health-banner]') as HTMLElement;
+    expect(band.dataset.streamRecovered).toBe('true');
+    expect(band.querySelector('[data-top-band-title]')?.textContent).toBe(STREAM_RECOVERED_TITLE);
+    expect(band.textContent).toContain('CHAIN + CELLS');
+    expect(band.style.color).toBe('rgb(' + [1, 3, 5].map((i) => parseInt(HUD_COLORS.nominal.slice(i, i + 2), 16)).join(', ') + ')');
+    expect(band.style.animation).toBe('');
+    expect(container.querySelector('[data-stream-stale-frame]')).toBeNull();
+  });
+
+  it('lets the frozen frame fade on reveal, in its own colour, while the band says the plane is back', () => {
+    vi.useFakeTimers();
+    try {
+      const { container, rerender } = render(<StreamHealthBanner summary={summary({ phase: 'stale' })} />);
+      const frame = () => container.querySelector('[data-stream-stale-frame]') as HTMLElement | null;
+      const border = frame()!.style.border;
+      rerender(<StreamHealthBanner summary={summary({ phase: 'live', affectedChannels: [] })} recovered={['cells']} />);
+      expect(frame()?.dataset.presence).toBe('leaving');
+      expect(frame()?.style.opacity).toBe('0');
+      expect(frame()?.style.transition).toBe(`opacity ${HUD_MOTION.reveal}ms ${HUD_MOTION.fadeEase}`);
+      expect(frame()?.style.border).toBe(border);
+      act(() => { vi.advanceTimersByTime(HUD_MOTION.reveal); });
+      expect(frame()).toBeNull();
+      // …and a plane that freezes under a standing band lights it on reveal.
+      rerender(<StreamHealthBanner summary={summary({ phase: 'stale' })} />);
+      expect(frame()?.style.animation).toBe(`cknerv-hud-arrive ${HUD_MOTION.reveal}ms ${HUD_MOTION.enterEase}`);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
