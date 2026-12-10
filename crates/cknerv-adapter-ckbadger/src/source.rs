@@ -4171,12 +4171,14 @@ fn valid_hour_bucket_label(label: &str) -> bool {
     (bytes[0] - b'0') * 10 + (bytes[1] - b'0') <= 23
 }
 
+/// `MM-DD`, the spelling ckbadger v1.0 gives a day bucket. It was `MM/DD`
+/// before v1.0, and that spelling is refused: cknerv reads v1.0.x only.
 fn valid_day_bucket_label(label: &str) -> bool {
     let bytes = label.as_bytes();
     if bytes.len() != 5
         || !bytes[0].is_ascii_digit()
         || !bytes[1].is_ascii_digit()
-        || bytes[2] != b'/'
+        || bytes[2] != b'-'
         || !bytes[3].is_ascii_digit()
         || !bytes[4].is_ascii_digit()
     {
@@ -5880,9 +5882,9 @@ mod tests {
                             { "label": "12:00", "value": 12 }
                         ],
                         "dailyData": [
-                            { "label": "08/03", "value": 300 },
-                            { "label": "08/04", "value": 321 },
-                            { "label": "08/05", "value": 345 }
+                            { "label": "08-03", "value": 300 },
+                            { "label": "08-04", "value": 321 },
+                            { "label": "08-05", "value": 345 }
                         ]
                     }))
                 }),
@@ -6615,7 +6617,7 @@ mod tests {
                         "currentHour": 1,
                         "currentDay": 1,
                         "hourlyData": [{ "label": "12:00", "value": 1 }],
-                        "dailyData": [{ "label": "08/05", "value": 1 }]
+                        "dailyData": [{ "label": "08-05", "value": 1 }]
                     }))
                 }),
             )
@@ -6663,7 +6665,7 @@ mod tests {
                         "currentHour": 1,
                         "currentDay": 1,
                         "hourlyData": [{ "label": "12:00", "value": 1 }],
-                        "dailyData": [{ "label": "08/05", "value": 1 }]
+                        "dailyData": [{ "label": "08-05", "value": 1 }]
                     }))
                 }),
             )
@@ -10968,7 +10970,7 @@ mod tests {
                     },
                 ],
                 daily_data: vec![TransactionStatsPoint {
-                    label: "08/05".to_string(),
+                    label: "08-05".to_string(),
                     value: 345,
                 }],
             },
@@ -10983,6 +10985,39 @@ mod tests {
         assert_eq!(record.current_day, 345);
         assert_eq!(record.hourly_counts, vec![7, 9]);
         assert_eq!(record.daily_counts, vec![345]);
+    }
+
+    /// A day bucket is `MM-DD`, ckbadger v1.0's spelling. The old `MM/DD` is
+    /// refused (v1.0.x only), and so is a month or day that no calendar has.
+    #[test]
+    fn a_day_bucket_label_is_month_dash_day_and_nothing_else() {
+        let horizon = |label: &str| {
+            map_transaction_horizon(
+                TransactionStatsResponse {
+                    current_hour: 1,
+                    current_day: 1,
+                    hourly_data: Vec::new(),
+                    daily_data: vec![TransactionStatsPoint {
+                        label: label.to_string(),
+                        value: 1,
+                    }],
+                },
+                ChainAnchor {
+                    block: 100,
+                    hash: "0xblock100".to_string(),
+                },
+            )
+        };
+
+        assert_eq!(horizon("12-10").unwrap().daily_counts, vec![1]);
+        assert_eq!(horizon("01-01").unwrap().daily_counts, vec![1]);
+        for refused in ["08/05", "13-01", "02-32", "00-05", "08-00", "8-05", "08-5"] {
+            let error = horizon(refused).unwrap_err().to_string();
+            assert!(
+                error.contains("invalid dailyData label"),
+                "{refused} should be refused as a label, got: {error}"
+            );
+        }
     }
 
     #[test]
