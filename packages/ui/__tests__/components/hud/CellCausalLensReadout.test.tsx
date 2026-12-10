@@ -374,4 +374,23 @@ describe('CellCausalLensReadout', () => {
     expect(getByRole('button', { name: 'Forward to Cell 8' })
       .hasAttribute('disabled')).toBe(false);
   });
+
+  it('puts BACK and FORWARD on the control class, so they answer a hand as the strip does', () => {
+    const { getByRole } = render(
+      <CellCausalLensReadout
+        lens={deriveCellCausalLens(selected, [], new Map([[9, selected]]))}
+        navigation={{
+          position: 1,
+          total: 2,
+          backCellId: null,
+          forwardCellId: 8,
+          onBack: vi.fn(),
+          onForward: vi.fn(),
+        }}
+      />,
+    );
+    for (const name of ['No back causal Cell', 'Forward to Cell 8']) {
+      expect(getByRole('button', { name }).classList.contains('cknerv-hud-control-button')).toBe(true);
+    }
+  });
 });

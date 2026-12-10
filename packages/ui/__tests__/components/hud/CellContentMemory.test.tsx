@@ -12,6 +12,7 @@ import CellContentMemory, {
   cellContentReadingLayout,
   type CellContentReadingInput,
 } from '../../../src/components/hud/CellContentMemory';
+import { PLATE_ROW_HOT_WASH_ALPHA, PLATE_ROW_SELECTED_WASH_ALPHA } from '../../../src/components/hud/primitives';
 
 afterEach(() => { cleanup(); });
 
@@ -466,6 +467,71 @@ describe('CellContentMemory segment rows', () => {
 
     fireEvent.click(rows[1]);
     expect(onSegmentFocus).toHaveBeenCalledWith(1);
+  });
+
+  it('answers a hand as the facts above it do: a rail, and a wash that fades', () => {
+    const draw = (focusedSegment: number | null) => (
+      <CellContentMemory
+        dataHex={FAR_DATA_HEX}
+        source={source}
+        phase="ready"
+        record={farRecord()}
+        reveal={1}
+        focusedSegment={focusedSegment}
+        onSegmentFocus={() => {}}
+      />
+    );
+    const { container, rerender } = render(draw(null));
+    const row = container.querySelector<HTMLElement>('[data-cell-content-segment="1"]')!;
+    const wash = row.querySelector<HTMLElement>('[data-hud-wash]')!;
+    expect(wash).not.toBeNull();
+    // The wash is the row's last child: the dot still leads it.
+    expect(row.lastElementChild).toBe(wash);
+    expect(Number(wash.style.opacity)).toBe(0);
+    const rail = row.style.borderLeftColor;
+    expect(rail).not.toBe('');
+
+    const enter = (pointerType: string) => {
+      const event = new MouseEvent('pointerover', { bubbles: true });
+      Object.defineProperty(event, 'pointerType', { value: pointerType });
+      fireEvent(row, event);
+    };
+    // A finger's tap is not a hover…
+    enter('touch');
+    expect(Number(wash.style.opacity)).toBe(0);
+    fireEvent(row, new MouseEvent('pointerout', { bubbles: true }));
+    // …a mouse's is: half the wash, and the rail at full.
+    enter('mouse');
+    expect(Number(wash.style.opacity)).toBe(PLATE_ROW_HOT_WASH_ALPHA);
+    expect(row.style.borderLeftColor).not.toBe(rail);
+    fireEvent(row, new MouseEvent('pointerout', { bubbles: true }));
+    expect(row.style.borderLeftColor).toBe(rail);
+    // The pressed row holds the whole wash, through the same child.
+    rerender(draw(1));
+    expect(Number(wash.style.opacity)).toBe(PLATE_ROW_SELECTED_WASH_ALPHA);
+    expect(row.style.transition).toContain('border-color');
+    expect(row.style.transition).not.toMatch(/(?<![\w-])background(?![\w-])/);
+  });
+
+  it('puts the steppers on the control class, so they brighten under a hand and on a press', () => {
+    const base = record();
+    const guesses = {
+      ...base,
+      content: {
+        ...base.content!,
+        deterministic: undefined,
+        heuristics: [
+          { kind: 'text_encoding', confidence: 'high', reason: 'valid UTF-8', mime_type: 'application/json' },
+          { kind: 'binary', confidence: 'low', reason: 'entropy' },
+        ],
+      },
+    } as CellSemanticRecord;
+    const { container } = render(
+      <CellContentMemory dataHex={DATA_HEX} source={source} phase="ready" record={guesses} reveal={1} />,
+    );
+    const steppers = Array.from(container.querySelectorAll<HTMLButtonElement>('[aria-label$=" heuristic"]'));
+    expect(steppers.map((button) => button.getAttribute('aria-label'))).toEqual(['previous heuristic', 'next heuristic']);
+    for (const button of steppers) expect(button.classList.contains('cknerv-hud-control-button')).toBe(true);
   });
 
   it('lists the segments for a window nobody wired a reader to', () => {

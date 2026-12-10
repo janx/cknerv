@@ -232,6 +232,9 @@ export default function CellCausalLensReadout({
     return (
       <button
         type="button"
+        // A chip that does something answers a hand as the strip's do: the
+        // control class's hover and press (`hudTheme.ts`).
+        className="cknerv-hud-control-button"
         disabled={!enabled}
         aria-label={enabled
           ? `${isBack ? 'Back to' : 'Forward to'} Cell ${targetCellId}`

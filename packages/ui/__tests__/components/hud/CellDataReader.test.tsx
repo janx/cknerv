@@ -24,6 +24,7 @@ import {
   readerRowsUnderScan,
 } from '../../../src/derives/cellDataReader.derive';
 import { REVEAL_GHOST_OPACITY } from '../../../src/components/hud/primitives';
+import { HUD_CONTROL_FILTER_TRANSITION } from '../../../src/components/hud/hudTheme';
 
 afterEach(() => { cleanup(); });
 
@@ -534,6 +535,15 @@ describe('CellDataReader', () => {
     fireEvent.click(copy);
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
     expect(writeText.mock.calls[1][0]).toBe('0x03 0a 11 18'.replaceAll(' ', ''));
+  });
+
+  it('wears the control class on COPY, with the press ease kept beside its reveal', () => {
+    const { container } = reader({ bytes: bytesOf(48), totalBytes: 48 });
+    const copy = container.querySelector('[data-cell-data-reader-copy]') as HTMLButtonElement;
+    expect(copy.classList.contains('cknerv-hud-control-button')).toBe(true);
+    // The reveal's fade is inline, and an inline `transition` beats the class's.
+    expect(copy.style.transition).toContain(HUD_CONTROL_FILTER_TRANSITION);
+    expect(copy.style.transition).toContain('opacity');
   });
 
   it('says so on its own face when the clipboard refuses, and grows no toast', async () => {

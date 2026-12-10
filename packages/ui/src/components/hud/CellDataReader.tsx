@@ -32,6 +32,7 @@ import {
 import type { CellOutputDataPhase } from '../../hooks/useCellOutputData';
 import {
   HUD_COLORS,
+  HUD_CONTROL_FILTER_TRANSITION,
   HUD_FONTS,
   HUD_MOTION,
   HUD_TYPE,
@@ -1093,6 +1094,7 @@ export default function CellDataReader({
           />
           <button
             type="button"
+            className="cknerv-hud-control-button"
             data-cell-data-reader-copy="true"
             disabled={!bytesLit}
             onClick={() => void onCopy()}
@@ -1109,6 +1111,9 @@ export default function CellDataReader({
               background: 'transparent',
               cursor: bytesLit ? 'pointer' : 'default',
               ...revealStageStyle(bytesLit),
+              // The reveal's fade is inline and would take the control
+              // class's press ease with it (`hudTheme.ts`).
+              transition: `${revealStageStyle(bytesLit).transition}, ${HUD_CONTROL_FILTER_TRANSITION}`,
             }}
           >
             <span style={{ ...commandButtonStyle(), fontSize: HUD_TYPE.section }}>
@@ -1120,10 +1125,15 @@ export default function CellDataReader({
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>
           <button
             type="button"
+            className="cknerv-hud-control-button"
             data-cell-data-reader-copy="true"
             disabled={!bytesLit}
             onClick={() => void onCopy()}
-            style={{ ...commandButtonStyle(), ...revealStageStyle(bytesLit) }}
+            style={{
+              ...commandButtonStyle(),
+              ...revealStageStyle(bytesLit),
+              transition: `${revealStageStyle(bytesLit).transition}, ${HUD_CONTROL_FILTER_TRANSITION}`,
+            }}
           >
             {copied ?? 'COPY'}
           </button>

@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useMemo, useState, type CSSProperties, type FocusEvent, type PointerEvent, type ReactNode } from 'react';
 import { CJK_BASELINE_LIFT, COMPANION_OPACITY, DIAMOND_ROTATION, HUD_COLORS, HUD_FONTS, HUD_MOTION, HUD_TYPE, rgba } from './hudTheme';
 
 // ——— The shape grammar ————————————————————————————————————————————————
@@ -1135,6 +1135,30 @@ function focusIsVisible(element: Element): boolean {
 }
 
 /**
+ * Whether a pressable row is being pointed at, and the four handlers that say
+ * so. Hover belongs to a pointer that hovers: a finger's tap enters, focuses
+ * and never leaves, and a wash held after it reads as a selection that is not
+ * one. A keyboard's visible focus lights the row, as the pointer does. One
+ * rule for every row that wears {@link FadingWash} under a hand — `PlateFact`,
+ * the reading's segment rows, MEMORY TRACE.
+ */
+export function useRowHot(): [boolean, {
+  onPointerEnter: (event: PointerEvent<HTMLElement>) => void;
+  onPointerLeave: () => void;
+  onFocus: (event: FocusEvent<HTMLElement>) => void;
+  onBlur: () => void;
+}] {
+  const [hot, setHot] = useState(false);
+  const handlers = useMemo(() => ({
+    onPointerEnter: (event: PointerEvent<HTMLElement>) => { if (event.pointerType === 'mouse') setHot(true); },
+    onPointerLeave: () => setHot(false),
+    onFocus: (event: FocusEvent<HTMLElement>) => { if (focusIsVisible(event.currentTarget)) setHot(true); },
+    onBlur: () => setHot(false),
+  }), []);
+  return [hot, handlers];
+}
+
+/**
  * Label over value — a phone page's fact.
  *
  * The register's fact on its side: a rail in the fact's accent (the house row
@@ -1163,7 +1187,7 @@ export function PlateFact({
   attributes,
   children,
 }: PlateFactProps) {
-  const [hot, setHot] = useState(false);
+  const [hot, hand] = useRowHot();
   const pressable = onActivate !== undefined;
   const lit = pressable && !disabled && (selected || hot);
   const body = (
@@ -1291,10 +1315,10 @@ export function PlateFact({
       // Hover belongs to a pointer that hovers: a finger's tap enters, focuses
       // and never leaves, and its wash used to stay on the tapped fact until
       // something else was pressed. A keyboard's focus still lights it.
-      onPointerEnter={(event) => { if (event.pointerType === 'mouse') setHot(true); }}
-      onPointerLeave={() => setHot(false)}
-      onFocus={(event) => { if (focusIsVisible(event.currentTarget)) setHot(true); }}
-      onBlur={() => setHot(false)}
+      onPointerEnter={hand.onPointerEnter}
+      onPointerLeave={hand.onPointerLeave}
+      onFocus={hand.onFocus}
+      onBlur={hand.onBlur}
       onClick={onActivate}
       style={{
         ...FADING_WASH_HOST,

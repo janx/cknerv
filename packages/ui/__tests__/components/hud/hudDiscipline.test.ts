@@ -6589,10 +6589,12 @@ describe('a hand, a press, and a pointer that can hover', () => {
     }
     expect(offenders).toEqual([]);
     // The sweep reads the wearers it is about: the strip's, the phone's tabs
-    // and MENU, the stage notice and the Jukebox.
-    expect(wearers.length).toBeGreaterThanOrEqual(12);
+    // and MENU, the stage notice, the Jukebox, and the cell card's chips (the
+    // reading's steppers, CKBYTES' COPY, the causal lens's BACK / FORWARD).
+    expect(wearers.length).toBeGreaterThanOrEqual(17);
     expect(new Set(wearers)).toEqual(new Set([
       'hud/StatusStrip.tsx', 'hud/ModuleTabs.tsx', 'StageNotice.tsx', 'Jukebox.tsx',
+      'hud/CellContentMemory.tsx', 'hud/CellDataReader.tsx', 'hud/CellCausalLensReadout.tsx',
     ]));
   });
 });
@@ -6655,7 +6657,7 @@ describe('a wash that can fade', () => {
       .map((source) => source.name)
       .sort();
     expect(wearers).toEqual([
-      'CellDetailPanel.tsx', 'ConsensusIdentityPlate.tsx', 'StatusStrip.tsx', 'primitives.tsx',
+      'CellContentMemory.tsx', 'CellDetailPanel.tsx', 'ConsensusIdentityPlate.tsx', 'StatusStrip.tsx', 'primitives.tsx',
     ]);
   });
 });

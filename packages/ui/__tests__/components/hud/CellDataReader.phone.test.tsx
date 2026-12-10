@@ -21,7 +21,7 @@ import {
   READER_MIN_VISIBLE_ROWS,
   readerBoxRows,
 } from '../../../src/derives/cellDataReader.derive';
-import { HUD_TYPE } from '../../../src/components/hud/hudTheme';
+import { HUD_CONTROL_FILTER_TRANSITION, HUD_TYPE } from '../../../src/components/hud/hudTheme';
 import { platePageHeightPx } from '../../../src/components/hud/PlatePages';
 
 afterEach(() => { cleanup(); });
@@ -79,6 +79,13 @@ describe('CellDataReader on a phone (T13)', () => {
     expect(copy.style.height).toBe('44px');
     expect(copy.style.minWidth).toBe('44px');
     expect((copy.firstElementChild as HTMLElement).style.fontSize).toBe(`${HUD_TYPE.section}px`);
+  });
+
+  it('puts the phone\'s COPY reach on the control class, its press ease beside the reveal', () => {
+    const { container } = phoneReader(192, 4);
+    const copy = container.querySelector<HTMLElement>('[data-cell-data-reader-copy]')!;
+    expect(copy.classList.contains('cknerv-hud-control-button')).toBe(true);
+    expect(copy.style.transition).toContain(HUD_CONTROL_FILTER_TRANSITION);
   });
 
   it('says what a tapped byte holds on that same head line', () => {

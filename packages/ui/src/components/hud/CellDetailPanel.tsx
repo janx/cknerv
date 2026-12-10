@@ -63,10 +63,12 @@ import {
   PLATE_ROW_RAIL_HOT_ALPHA,
   PLATE_ROW_RAIL_LIT_ALPHA,
   PLATE_ROW_SELECTED_WASH_ALPHA,
+  plateRowWashOpacity,
   plateRowWashPaint,
   REVEAL_GHOST_OPACITY,
   revealStageAttributes,
   revealStageStyle,
+  useRowHot,
 } from './primitives';
 import {
   useReducedMotion,
@@ -1271,6 +1273,12 @@ function CellScanTraceBlock({
   );
   const classified = useCellScanClassified();
   const recallEnabled = classified && identityProofComplete;
+  // MEMORY TRACE is a row that does something, and it sat mute under the
+  // pointer beside six facts that answer one (report B, B-5). It wears their
+  // treatment in the footer's violet: a rail at the row rung, full under a
+  // hand or while the recall stands, and the standing wash at its two weights.
+  const [hot, hand] = useRowHot();
+  const traceLit = recallEnabled && (traceSelected || hot);
   return (
     <div
       // The rule over this affordance was cyan at 0.09 — below the alpha this
@@ -1295,8 +1303,17 @@ function CellScanTraceBlock({
           data-trace-stage={traceSelected ? traceStage ?? 'planning' : 'ready'}
           title={observed.txHash}
           onClick={() => onTraceWrite(observed.seq)}
+          {...hand}
           disabled={!recallEnabled}
-          style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', alignItems: 'baseline', gap: '2px 8px', width: '100%', margin: 0, padding: '3px 2px', border: 0, background: traceSelected ? `${VIOLET}12` : 'transparent', fontFamily: HUD_FONTS.mono, fontSize: HUD_TYPE.label, letterSpacing: 0.35, color: traceSelected ? HUD_COLORS.memoryInk : ORANGE, textShadow: `0 0 6px ${traceSelected ? VIOLET : ORANGE}55`, whiteSpace: 'nowrap', cursor: recallEnabled ? 'pointer' : 'default', textAlign: 'left', opacity: recallEnabled ? 1 : STALE_OPACITY }}
+          style={{
+            ...FADING_WASH_HOST,
+            display: 'grid', gridTemplateColumns: 'auto 1fr', alignItems: 'baseline', gap: '2px 8px', width: '100%', margin: 0, padding: '3px 2px',
+            border: 0,
+            borderLeft: `1px solid ${rgba(VIOLET, traceLit ? PLATE_ROW_RAIL_HOT_ALPHA : PLATE_ROW_RAIL_ALPHA)}`,
+            background: 'transparent',
+            fontFamily: HUD_FONTS.mono, fontSize: HUD_TYPE.label, letterSpacing: 0.35, color: traceSelected ? HUD_COLORS.memoryInk : ORANGE, textShadow: `0 0 6px ${traceSelected ? VIOLET : ORANGE}55`, whiteSpace: 'nowrap', cursor: recallEnabled ? 'pointer' : 'default', textAlign: 'left', opacity: recallEnabled ? 1 : STALE_OPACITY,
+            transition: `border-color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`,
+          }}
         >
           <span>MEMORY TRACE</span>
           {/* The shape of the write and how far the recall has got — and NOT
@@ -1310,6 +1327,7 @@ function CellScanTraceBlock({
           <PlateReadoutCaption style={{ gridColumn: '1 / -1', whiteSpace: 'normal' }}>
             {recallEnabled ? TRACE_CAPTION_RECALL : TRACE_CAPTION_UNARMED}
           </PlateReadoutCaption>
+          <FadingWash paint={plateRowWashPaint(VIOLET)} opacity={plateRowWashOpacity(traceSelected, recallEnabled && hot)} />
         </button>
       ) : (
         <div

@@ -66,7 +66,7 @@ const PANEL_SOURCE = readFileSync(resolve(
   'src/components/hud/CellDetailPanel.tsx',
 ), 'utf8');
 import { measureHudOcclusionRectsForTest } from '../../../src/components/hudOcclusion';
-import { PLATE_ROW_RAIL_ALPHA } from '../../../src/components/hud/primitives';
+import { PLATE_ROW_RAIL_ALPHA, PLATE_ROW_SELECTED_WASH_ALPHA } from '../../../src/components/hud/primitives';
 import {
   formatBlockRef,
   formatOutpoint,
@@ -3523,6 +3523,66 @@ describe('the register says it is pressable', () => {
     expect(lock.dataset.hudFactRail).toBe('hot');
     fireEvent.blur(lock);
     expect(lock.dataset.hudFactRail).toBe('true');
+  });
+
+  it('gives MEMORY TRACE the facts\' rail and standing wash, and no hover while it is unarmed', () => {
+    const origin: CellLink = {
+      seq: 21,
+      tx_hash: base.out_point.tx_hash,
+      block: base.birth_block,
+      from_ids: [11],
+      to_ids: [base.id],
+      endpoint_anchors: [],
+      parents: [],
+      tag: base.tag,
+      at_ms: 12_000,
+    };
+    const { container } = render(
+      <CellDetailPanel cell={base} recentLinks={[origin]} onTraceWrite={() => {}} onClose={() => {}} />,
+    );
+    const trace = container.querySelector('[data-trace-available="true"]') as HTMLButtonElement;
+    const wash = trace.querySelector('[data-hud-wash]') as HTMLElement;
+    expect(wash).not.toBeNull();
+    expect(trace.lastElementChild).toBe(wash);
+    expect(trace.style.borderLeft).toContain(String(PLATE_ROW_RAIL_ALPHA));
+    expect(trace.style.position).toBe('relative');
+    expect(trace.style.isolation).toBe('isolate');
+    // Unarmed, it is not offered: a mouse over it lights nothing.
+    const event = new MouseEvent('pointerover', { bubbles: true });
+    Object.defineProperty(event, 'pointerType', { value: 'mouse' });
+    fireEvent(trace, event);
+    expect(Number(wash.style.opacity)).toBe(0);
+    expect(trace.style.borderLeft).toContain(String(PLATE_ROW_RAIL_ALPHA));
+  });
+
+  it('holds the whole wash on MEMORY TRACE while its recall stands', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
+    const origin: CellLink = {
+      seq: 18,
+      tx_hash: base.out_point.tx_hash,
+      block: base.birth_block,
+      from_ids: [1, 2],
+      to_ids: [base.id],
+      endpoint_anchors: [],
+      parents: [],
+      tag: base.tag,
+      at_ms: 12_000,
+    };
+    const { container } = render(
+      <CellDetailPanel
+        cell={base}
+        recentLinks={[origin]}
+        tracedWriteSeq={origin.seq}
+        traceSource="input"
+        traceReadout={traceReadout()}
+        identityProofBinding={identityBinding('recalling')}
+        onTraceWrite={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    const trace = container.querySelector('[data-trace-selected="true"]') as HTMLElement;
+    expect(Number((trace.querySelector('[data-hud-wash]') as HTMLElement).style.opacity))
+      .toBe(PLATE_ROW_SELECTED_WASH_ALPHA);
   });
 
   it('states the unmet condition on the disabled MEMORY TRACE', () => {

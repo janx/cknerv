@@ -7,8 +7,18 @@ import type {
 } from '@cknerv/types';
 import { deriveCellContentMemory } from '../../derives/cellContentMemory.derive';
 import { segmentColorSlots } from '../../derives/cellDataReader.derive';
-import { HUD_COLORS, HUD_FONTS, QUALITATIVE_BUCKET_COLORS, rgba, HUD_TYPE } from './hudTheme';
-import { revealStageAttributes, revealStageStyle } from './primitives';
+import { HUD_COLORS, HUD_FONTS, HUD_MOTION, QUALITATIVE_BUCKET_COLORS, rgba, HUD_TYPE } from './hudTheme';
+import {
+  FADING_WASH_HOST,
+  FadingWash,
+  PLATE_ROW_RAIL_ALPHA,
+  PLATE_ROW_RAIL_HOT_ALPHA,
+  plateRowWashOpacity,
+  plateRowWashPaint,
+  revealStageAttributes,
+  revealStageStyle,
+  useRowHot,
+} from './primitives';
 import type { CellSemanticsPhase } from './CellSemanticsReadout';
 
 // THE READING — what a Cell's bytes SAY, standing over the bytes in CKBYTES.
@@ -238,13 +248,21 @@ function navButtonStyle(enabled: boolean): CSSProperties {
  * two rows is structure and stays at the house rung whichever row is pressed.
  * The row is not selecting anything here — it is POINTING at bytes on another
  * surface — so `aria-pressed` is the whole of the semantics.
+ *
+ * …and it answers a hand the way the facts above it do (report B, B-5): these
+ * rows looked exactly like the evidence rows over them and sat dead under the
+ * pointer. So they wear the fact's treatment, in the segment's own colour — a
+ * rail at the row rung that goes to full under a pointer or the press, and
+ * the standing wash (`FadingWash`) at its half and full weights. `lit` is the
+ * rail's question; the wash asks its own.
  */
 function segmentRowStyle(
   interactive: boolean,
-  pressed: boolean,
+  lit: boolean,
   color: string,
 ): CSSProperties {
   return {
+    ...FADING_WASH_HOST,
     display: 'grid',
     gridTemplateColumns: '5px auto auto minmax(0, 1fr)',
     alignItems: 'baseline',
@@ -255,13 +273,15 @@ function segmentRowStyle(
     padding: '3px 3px 0',
     border: 0,
     borderTop: `1px solid ${rgba(color, 0.16)}`,
-    background: pressed ? rgba(color, 0.08) : 'transparent',
+    borderLeft: `1px solid ${rgba(color, lit ? PLATE_ROW_RAIL_HOT_ALPHA : PLATE_ROW_RAIL_ALPHA)}`,
+    background: 'transparent',
     font: `${HUD_TYPE.label}px ${HUD_FONTS.mono}`,
     lineHeight: 1.35,
     textAlign: 'left',
     cursor: interactive ? 'pointer' : 'default',
     pointerEvents: interactive ? 'auto' : 'none',
     opacity: interactive ? 1 : 0.4,
+    transition: `border-color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`,
   };
 }
 
@@ -313,42 +333,68 @@ function SegmentRows({
 }) {
   return (
     <>
-      {segments.map((segment, index) => {
-        const color = QUALITATIVE_BUCKET_COLORS[
-          (slots[index] ?? 0) % QUALITATIVE_BUCKET_COLORS.length
-        ];
-        const pressed = focusedSegment === index;
-        return (
-          <button
-            key={index}
-            type="button"
-            data-cell-content-segment={index}
-            data-cell-content-segment-range={`${segment.start_byte}:${segment.end_byte}`}
-            aria-pressed={pressed}
-            disabled={!interactive}
-            onClick={() => onFocus?.(index)}
-            style={segmentRowStyle(interactive, pressed, color)}
-          >
-            <span
-              aria-hidden="true"
-              style={{ width: 5, height: 5, background: color, boxShadow: pressed ? `0 0 5px ${color}` : undefined }}
-            />
-            <span title={segment.label} style={{ color: HUD_COLORS.cyanInk, fontSize: HUD_TYPE.label, whiteSpace: 'nowrap' }}>
-              {readableKind(segment.label)}
-            </span>
-            {/* Where the bytes are AND how many, because the reader below is
-                addressed in offsets and a range with no width is half an
-                address. */}
-            <span style={{ color: HUD_COLORS.dim, fontSize: HUD_TYPE.micro, whiteSpace: 'nowrap' }}>
-              [{segment.start_byte}..{segment.end_byte}) · {segment.end_byte - segment.start_byte} B
-            </span>
-            <span title={segment.meaning} style={{ minWidth: 0, color, fontSize: HUD_TYPE.label, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {segment.value}
-            </span>
-          </button>
-        );
-      })}
+      {segments.map((segment, index) => (
+        <SegmentRow
+          key={index}
+          segment={segment}
+          index={index}
+          color={QUALITATIVE_BUCKET_COLORS[(slots[index] ?? 0) % QUALITATIVE_BUCKET_COLORS.length]}
+          pressed={focusedSegment === index}
+          interactive={interactive}
+          onFocus={onFocus}
+        />
+      ))}
     </>
+  );
+}
+
+/** One segment row: the steppers' hand-over grammar stretched to a line, lit
+ *  under a hand as a fact is (`segmentRowStyle`). */
+function SegmentRow({
+  segment,
+  index,
+  color,
+  pressed,
+  interactive,
+  onFocus,
+}: {
+  segment: SemanticContentSegment;
+  index: number;
+  color: string;
+  pressed: boolean;
+  interactive: boolean;
+  onFocus?: (index: number) => void;
+}) {
+  const [hot, hand] = useRowHot();
+  return (
+    <button
+      type="button"
+      data-cell-content-segment={index}
+      data-cell-content-segment-range={`${segment.start_byte}:${segment.end_byte}`}
+      aria-pressed={pressed}
+      disabled={!interactive}
+      onClick={() => onFocus?.(index)}
+      {...hand}
+      style={segmentRowStyle(interactive, interactive && (pressed || hot), color)}
+    >
+      <span
+        aria-hidden="true"
+        style={{ width: 5, height: 5, background: color, boxShadow: pressed ? `0 0 5px ${color}` : undefined }}
+      />
+      <span title={segment.label} style={{ color: HUD_COLORS.cyanInk, fontSize: HUD_TYPE.label, whiteSpace: 'nowrap' }}>
+        {readableKind(segment.label)}
+      </span>
+      {/* Where the bytes are AND how many, because the reader below is
+          addressed in offsets and a range with no width is half an
+          address. */}
+      <span style={{ color: HUD_COLORS.dim, fontSize: HUD_TYPE.micro, whiteSpace: 'nowrap' }}>
+        [{segment.start_byte}..{segment.end_byte}) · {segment.end_byte - segment.start_byte} B
+      </span>
+      <span title={segment.meaning} style={{ minWidth: 0, color, fontSize: HUD_TYPE.label, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        {segment.value}
+      </span>
+      <FadingWash paint={plateRowWashPaint(color)} opacity={interactive ? plateRowWashOpacity(pressed, hot) : 0} />
+    </button>
   );
 }
 
@@ -381,6 +427,7 @@ function GuessReadout({
         <button
           type="button"
           aria-label="previous heuristic"
+          className="cknerv-hud-control-button"
           disabled={!stepEnabled}
           onClick={() => onStep(-1)}
           style={navButtonStyle(stepEnabled)}
@@ -398,6 +445,7 @@ function GuessReadout({
         <button
           type="button"
           aria-label="next heuristic"
+          className="cknerv-hud-control-button"
           disabled={!stepEnabled}
           onClick={() => onStep(1)}
           style={navButtonStyle(stepEnabled)}
