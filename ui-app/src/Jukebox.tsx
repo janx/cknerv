@@ -152,6 +152,27 @@ export function jukeboxLoadState(ready: boolean, playing: boolean, unreachable: 
   if (!ready) return unreachable ? 'unreachable' : 'connecting';
   return playing ? 'playing' : 'ready';
 }
+
+/**
+ * What the panel SAYS, which is what the player says — except while the panel
+ * is leaving (U-39). × tears the widget down at the press (the music stops
+ * there), so for the whole of the panel's `flip` exit the player's word is
+ * gone: `jukeboxLoadState` honestly falls back to CONNECTING (or, for a player
+ * that once answered late, to UNREACHABLE), and a fading head that read
+ * `SOUNDCLOUD PLAYING` changed its word 28 ms into its own exit, and could
+ * bring the unreachable notice in over a player that had been fine. A surface
+ * on its way out says what it said last (the band's rule, `HudOverlay.tsx`'s
+ * `LiveStreamHealthBanner`): the head, the notice and the player box hold the
+ * reading they had when × was pressed, and the next open starts from the
+ * widget again. Pure; the component keeps `said` in a ref.
+ */
+export function jukeboxSaidState(
+  leaving: boolean,
+  live: JukeboxLoadState,
+  said: JukeboxLoadState,
+): JukeboxLoadState {
+  return leaving ? said : live;
+}
 // The four inks, as CSS custom properties with the PALETTE as the fallback
 // rather than a hand-typed copy of it. The `var()` form is deliberate and
 // stays: a page may re-tint the chip without this module knowing, which is
@@ -593,6 +614,11 @@ export default function Jukebox({ blockPulseAtMs, docked = false, slot = null }:
   // sheet nothing here changes: the sheet is that surface's motion (D-12).
   const panelPresence = usePresence(open, docked ? 0 : HUD_MOTION.flip);
   const panelShown = presenceMounted(panelPresence);
+  // The panel on its way out says what it said last (U-39, `jukeboxSaidState`).
+  const said = useRef(loadState);
+  said.current = jukeboxSaidState(panelPresence === 'leaving', loadState, said.current);
+  const headState = said.current;
+  const playerShown = headState === 'ready' || headState === 'playing';
   const chipPresence = usePresence(!panelShown, 0);
   const chipShown = presenceMounted(chipPresence);
   const fadeStartMs = 'fadeStartMs' in selectedTrack
@@ -1005,10 +1031,10 @@ export default function Jukebox({ blockPulseAtMs, docked = false, slot = null }:
             </span>
             <span
               aria-live="polite"
-              data-jukebox-load-state={loadState}
-              style={{ color: loadState === 'connecting' ? DIM : loadState === 'unreachable' ? CAUTION : CYAN }}
+              data-jukebox-load-state={headState}
+              style={{ color: headState === 'connecting' ? DIM : headState === 'unreachable' ? CAUTION : CYAN }}
             >
-              SOUNDCLOUD {loadState.toUpperCase()}
+              SOUNDCLOUD {headState.toUpperCase()}
             </span>
             <span style={{ flex: 1 }} />
             <a
@@ -1206,11 +1232,13 @@ export default function Jukebox({ blockPulseAtMs, docked = false, slot = null }:
                 // Dark until the widget says it is there: what loads before
                 // `ready` is the vendor's blank page or, offline, the
                 // browser's error page, either of them inverted to a grey slab.
-                opacity: frameReady ? 1 : 0,
+                // Read through what the panel says, so a leaving panel takes
+                // its player box out with it rather than ahead of it.
+                opacity: playerShown ? 1 : 0,
                 transition: `opacity ${HUD_MOTION.reveal}ms ${HUD_MOTION.fadeEase}`,
               }}
             />
-            {loadState === 'unreachable' ? (
+            {headState === 'unreachable' ? (
               <div
                 role="status"
                 data-jukebox-unreachable

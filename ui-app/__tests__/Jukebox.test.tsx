@@ -18,6 +18,7 @@ import Jukebox, {
   JUKEBOX_TRACKS,
   JUKEBOX_UNREACHABLE_AFTER_MS,
   jukeboxLoadState,
+  jukeboxSaidState,
   KOMM_VOCAL_FADE_START_MS,
   KOMM_VOCAL_LOOP_AT_MS,
   SOUNDCLOUD_NATIVE_PLAYER_HEIGHT_PX,
@@ -568,6 +569,67 @@ describe('Jukebox', () => {
       expect(container.querySelector('[data-jukebox-unreachable]')).toBeNull();
       expect(frame.style.opacity).toBe('1');
       expect(frame.style.transition).toBe(`opacity ${HUD_MOTION.reveal}ms ${HUD_MOTION.fadeEase}`);
+    });
+
+    // U-39: × tears the widget down at the press, so for the whole of the
+    // panel's exit the player has no word; the head used to fall back to
+    // CONNECTING 28 ms into the fade. A leaving panel says what it said last.
+    it('holds the word it said, the notice and the player box while the panel leaves, and asks the widget again on the next open', () => {
+      expect(jukeboxSaidState(false, 'connecting', 'playing')).toBe('connecting');
+      expect(jukeboxSaidState(true, 'connecting', 'playing')).toBe('playing');
+      expect(jukeboxSaidState(true, 'unreachable', 'ready')).toBe('ready');
+
+      vi.useFakeTimers();
+      const { container } = render(<Jukebox />);
+      const head = () => container.querySelector<HTMLElement>('[data-jukebox-load-state]');
+      const notice = () => container.querySelector('[data-jukebox-unreachable]');
+      const frame = () => container.querySelector('iframe') as HTMLIFrameElement;
+      const close = () => fireEvent.click(screen.getByRole('button', { name: 'Close Jukebox player' }));
+      const leaving = () => container.querySelector<HTMLElement>('[data-jukebox-panel]')?.dataset.presence === 'leaving';
+
+      // PLAYING, then ×: the whole exit reads PLAYING over a player box that
+      // goes with the panel, not ahead of it.
+      fireEvent.click(screen.getByRole('button', { name: OPEN_LABEL }));
+      let player = connectPlayer(frame());
+      act(() => player.ready());
+      act(() => player.emit('play', { currentPosition: 0 }));
+      expect(head()?.textContent).toBe('SOUNDCLOUD PLAYING');
+      close();
+      const said: string[] = [];
+      for (let ms = 0; ms < HUD_MOTION.flip; ms += 10) {
+        expect(leaving()).toBe(true);
+        said.push(`${head()?.getAttribute('data-jukebox-load-state')}|${head()?.textContent}|${frame().style.opacity}|${notice() ? 'notice' : ''}`);
+        act(() => { vi.advanceTimersByTime(10); });
+      }
+      expect(new Set(said)).toEqual(new Set(['playing|SOUNDCLOUD PLAYING|1|']));
+      expect(container.querySelector('[data-jukebox-panel]')).toBeNull();
+
+      // A player that was called unreachable and then answered late reads
+      // READY; its exit never brings the notice in.
+      fireEvent.click(screen.getByRole('button', { name: OPEN_LABEL }));
+      expect(head()?.textContent).toBe('SOUNDCLOUD CONNECTING');
+      player = connectPlayer(frame());
+      act(() => { vi.advanceTimersByTime(JUKEBOX_UNREACHABLE_AFTER_MS); });
+      expect(notice()).not.toBeNull();
+      act(() => player.ready());
+      expect(head()?.textContent).toBe('SOUNDCLOUD READY');
+      expect(notice()).toBeNull();
+      close();
+      expect(leaving()).toBe(true);
+      expect(head()?.textContent).toBe('SOUNDCLOUD READY');
+      expect(notice()).toBeNull();
+      act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
+      expect(container.querySelector('[data-jukebox-panel]')).toBeNull();
+
+      // …and a notice that stood stays through the exit instead of vanishing
+      // ahead of the panel.
+      fireEvent.click(screen.getByRole('button', { name: OPEN_LABEL }));
+      act(() => { vi.advanceTimersByTime(JUKEBOX_UNREACHABLE_AFTER_MS); });
+      expect(head()?.textContent).toBe('SOUNDCLOUD UNREACHABLE');
+      close();
+      expect(leaving()).toBe(true);
+      expect(head()?.textContent).toBe('SOUNDCLOUD UNREACHABLE');
+      expect(notice()).not.toBeNull();
     });
   });
 
