@@ -76,13 +76,29 @@ export async function fetchChainSnapshot(
   }
 }
 
-/** A header is a denominator only if it parses to a real byte count. Anything
- *  else is indeterminate — never zero, because a zero denominator is exactly
- *  the invented percentage the readout refuses to show. */
+/** The snapshot route's length of the decoded body (`routes.rs`,
+ *  `projection_snapshot_bin`), beside `Content-Length`'s bytes-sent. */
+export const SNAPSHOT_RAW_LENGTH_HEADER = 'x-snapshot-raw-length';
+
+/** How many bytes the reader below will count, if the response says.
+ *
+ * The reader counts DECODED bytes — a browser undoes `Content-Encoding` before
+ * the body stream sees anything — so the denominator has to be in that unit
+ * too. An identity response says it in `Content-Length`. An encoded one's
+ * `Content-Length` counts the bytes sent and is not a denominator for this
+ * count at all; the snapshot route names the decoded length beside it, and
+ * that is the one read. Every browser asks for gzip, so without it the boot
+ * mark never drew the cells download as a fraction.
+ *
+ * A header is a denominator only if it parses to a real byte count. Anything
+ * else — a proxy that drops a header it does not know, an older server that
+ * never sent one, a value that is not a count — is indeterminate: never zero,
+ * and never `Content-Length` standing in for it, because either is exactly the
+ * invented percentage the readout refuses to show. */
 function parseContentLength(resp: Response): number | null {
   const encoding = resp.headers.get('content-encoding');
-  if (encoding && encoding.toLowerCase() !== 'identity') return null;
-  const header = resp.headers.get('content-length');
+  const encoded = encoding !== null && encoding.trim() !== '' && encoding.toLowerCase() !== 'identity';
+  const header = resp.headers.get(encoded ? SNAPSHOT_RAW_LENGTH_HEADER : 'content-length');
   if (header === null) return null;
   const total = Number(header);
   return Number.isFinite(total) && total > 0 ? total : null;
@@ -91,11 +107,12 @@ function parseContentLength(resp: Response): number | null {
 /** Read a snapshot body to bytes, reporting the byte count as it arrives.
  *
  * This is the only continuous measure in the boot sequence and it is exact:
- * an identity response can supply a trustworthy `content-length`. Browsers
- * expose decoded bytes for a compressed response while its length describes
- * encoded bytes, so that case deliberately stays indeterminate. An environment
- * without a streaming body still resolves — it just
- * reports once, at the end, which is the pre-existing behaviour plus a tick. */
+ * the count is of decoded bytes, and the denominator is too
+ * (`parseContentLength` — `content-length` for an identity response, the
+ * snapshot route's `x-snapshot-raw-length` for an encoded one; without it the
+ * encoded case stays indeterminate). An environment without a streaming body
+ * still resolves — it just reports once, at the end, which is the pre-existing
+ * behaviour plus a tick. */
 async function readSnapshotBody(
   resp: Response,
   kind: 'chain' | 'cells',

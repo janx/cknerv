@@ -40,7 +40,7 @@ diagnostic summary; underlying exception details stay in server logs.
 | `GET` | `/api/entities/chain/snapshot` | `{ revision, chain, chain_nodes, peers }` |
 | `WS` | `/api/entities/chain/stream?since=<rev>` | snapshot, delta, lagged, or heartbeat frames |
 | `GET` | `/api/projections/cells/snapshot` | `{ revision, snapshot }` where `snapshot.cells` is the staged set, not the whole retained galaxy |
-| `GET` | `/api/projections/cells/snapshot.bin` | Columnar little-endian snapshot; negotiates identity/gzip, with revision patched into the decoded header and mirrored in `x-snapshot-revision` |
+| `GET` | `/api/projections/cells/snapshot.bin` | Columnar little-endian snapshot; negotiates identity/gzip, with revision patched into the decoded header and mirrored in `x-snapshot-revision`, and the decoded length in `x-snapshot-raw-length` |
 | `WS` | `/api/projections/cells/stream?since=<rev>` | snapshot, delta, lagged, or heartbeat frames |
 | `GET` | `/api/cells/:tx_hash/:output_index/data` | One Cell's complete output data read from the node; canonical, so it answers in every mode; immutable-cached, `413` over 2 MiB |
 | `GET` | `/api/projections/semantics/snapshot` | Optional indexed-enrichment snapshot; present even when disabled |
@@ -65,9 +65,18 @@ the JSON route.
 
 Both successful representations carry `Vary: Accept-Encoding`,
 `Content-Type: application/octet-stream`, `Content-Length` for the bytes sent,
-and `x-snapshot-revision`. Only the compressed form carries
+`x-snapshot-revision`, and `x-snapshot-raw-length` — the length of the raw
+columnar buffer, i.e. of the body after any decoding (equal to
+`Content-Length` on the identity form). Only the compressed form carries
 `Content-Encoding: gzip`. Decompressing it yields exactly the raw columnar
 buffer. WebSocket `?bin=1` snapshots remain raw columnar frames.
+
+A browser decodes `Content-Encoding` before a body reader sees a byte, so the
+bootstrap counts decoded bytes; for an encoded response it takes its progress
+denominator from `x-snapshot-raw-length`, never from `Content-Length`. The SPA
+is same-origin, so no CORS exposure is needed. A response without the header —
+an older server, or a proxy that does not forward headers it does not know —
+leaves the progress indeterminate.
 
 A cells snapshot carries the rows the display plane has staged, not every
 retained Cell — on mainnet the retained set runs about four times the stage,

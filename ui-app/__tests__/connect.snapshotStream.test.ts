@@ -20,7 +20,8 @@ vi.mock('@cknerv/cache', async (importOriginal) => ({
   ...decode,
 }));
 
-import { fetchCellsSnapshot, fetchChainSnapshot } from '../src/connect';
+import { fetchCellsSnapshot, fetchChainSnapshot, SNAPSHOT_RAW_LENGTH_HEADER } from '../src/connect';
+import { bootPresentation } from '../src/boot-presentation';
 
 const BIN_URL = '/api/projections/cells/snapshot.bin';
 const JSON_URL = '/api/projections/cells/snapshot';
@@ -28,7 +29,7 @@ const JSON_BODY = '{"revision":12,"snapshot":{"cells":"json"}}';
 
 function streamed(
   chunks: readonly Uint8Array[],
-  options: { status?: number; length?: number | null; encoding?: string } = {},
+  options: { status?: number; length?: number | null; encoding?: string; rawLength?: string } = {},
 ): Response {
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
@@ -42,6 +43,7 @@ function streamed(
     : options.length;
   if (declared !== null) headers.set('content-length', String(declared));
   if (options.encoding) headers.set('content-encoding', options.encoding);
+  if (options.rawLength !== undefined) headers.set(SNAPSHOT_RAW_LENGTH_HEADER, options.rawLength);
   return new Response(body, { status: options.status ?? 200, headers });
 }
 
@@ -228,6 +230,88 @@ describe('fetchCellsSnapshot streaming', () => {
       receivedBytes: 12,
       totalBytes: null,
       state: 'done',
+    });
+  });
+
+  describe('a gzip download, measured in the unit the reader counts (report E, E-9)', () => {
+    // Every browser asks for gzip, so the snapshot always arrived encoded and
+    // its `Content-Length` (bytes sent) was rightly refused — and the boot
+    // mark never drew itself. The route names the decoded length beside it.
+    const chunks = () => [new Uint8Array(400), new Uint8Array(600), new Uint8Array(24)];
+    const decodeAnything = () => {
+      decode.decodeCellsColumnar.mockReturnValue({ revision: 3 });
+      decode.cellsSnapshotFromColumnar.mockReturnValue({ cells: [] });
+    };
+
+    it('draws it as a fraction of its decoded length, never of the bytes sent', async () => {
+      vi.stubGlobal('fetch', vi.fn(async () => streamed(chunks(), {
+        length: 300, encoding: 'gzip', rawLength: '1024',
+      })));
+      decodeAnything();
+      const trail = recordProgress();
+      const meshes: Array<{ progress: number | null; indeterminate: boolean }> = [];
+      // From the response head on (before it, no response has said anything).
+      const stop = subscribeBootSequence(() => {
+        const sequence = getBootSequence();
+        if (sequence.requests?.filter((request) => request.kind === 'cells').at(-1)?.state !== 'reading') return;
+        const { cells } = bootPresentation(sequence, 0);
+        const last = meshes.at(-1);
+        if (last && last.progress === cells.progress && last.indeterminate === cells.indeterminate) return;
+        meshes.push({ progress: cells.progress, indeterminate: cells.indeterminate });
+      });
+
+      await fetchCellsSnapshot();
+      stop();
+
+      expect(trail.map((entry) => [entry.received, entry.total])).toEqual([
+        [0, null], [0, 1024], [400, 1024], [1000, 1024], [1024, 1024],
+      ]);
+      // The mark the shell paints: determinate, and moving.
+      expect(meshes.every((mesh) => !mesh.indeterminate)).toBe(true);
+      expect(meshes.map((mesh) => mesh.progress)).toEqual([0, 400 / 1024, 1000 / 1024, 1]);
+      expect(getBootSequence().requests?.at(-1)).toMatchObject({ totalBytes: 1024, state: 'done' });
+    });
+
+    it.each([
+      ['a proxy dropped the header', undefined],
+      ['the header is not a count', 'many'],
+      ['the header is zero', '0'],
+      ['the header is negative', '-1024'],
+    ])('stays indeterminate when %s — never the encoded length in its place', async (_why, rawLength) => {
+      vi.stubGlobal('fetch', vi.fn(async () => streamed(chunks(), {
+        length: 300, encoding: 'gzip', ...(rawLength === undefined ? {} : { rawLength }),
+      })));
+      decodeAnything();
+      const trail = recordProgress();
+
+      await fetchCellsSnapshot();
+
+      expect(trail.every((entry) => entry.total === null)).toBe(true);
+      expect(getBootSequence().requests?.at(-1)).toMatchObject({ receivedBytes: 1024, totalBytes: null });
+    });
+
+    it('drops a decoded length the completed body did not bear out', async () => {
+      // A proxy that rewrote the body under the header: the fraction drawn on
+      // the way was capped at whole, and the record keeps no false total.
+      vi.stubGlobal('fetch', vi.fn(async () => streamed(chunks(), {
+        length: 300, encoding: 'gzip', rawLength: '900',
+      })));
+      decodeAnything();
+
+      await fetchCellsSnapshot();
+
+      expect(getBootSequence().requests?.at(-1)).toMatchObject({ receivedBytes: 1024, totalBytes: null, state: 'done' });
+    });
+
+    it('reads Content-Length, not the decoded-length header, for an identity response', async () => {
+      vi.stubGlobal('fetch', vi.fn(async () => streamed(chunks(), { rawLength: '9999' })));
+      decodeAnything();
+      const trail = recordProgress();
+
+      await fetchCellsSnapshot();
+
+      expect(trail.map((entry) => entry.total)).toContain(1024);
+      expect(trail.map((entry) => entry.total)).not.toContain(9999);
     });
   });
 

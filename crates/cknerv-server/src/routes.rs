@@ -235,6 +235,18 @@ async fn projection_snapshot_bin(
         HeaderValue::from_str(&snapshot.revision().to_string())
             .expect("a revision is a valid header"),
     );
+    // The length of the DECODED body, on both representations. A browser
+    // undoes `Content-Encoding` before its reader sees a byte, so a client
+    // counting what it has received counts raw bytes, and `Content-Length` —
+    // the bytes sent — is a denominator in the other unit. Every browser asks
+    // for gzip, so the page's boot mark never drew its download as a fraction
+    // at all. This is the same count in the reader's unit; on the identity
+    // representation it equals `Content-Length`.
+    response_headers.insert(
+        "x-snapshot-raw-length",
+        HeaderValue::from_str(&snapshot.raw().len().to_string())
+            .expect("a byte length is a valid header"),
+    );
     if let Some(encoding) = content_encoding {
         response_headers.insert(header::CONTENT_ENCODING, HeaderValue::from_static(encoding));
     }
@@ -788,6 +800,71 @@ mod tests {
         // WebSocket `bin=1` snapshot path.
         let runtime = state.projections.read().unwrap().lookup("cells").unwrap();
         assert_eq!(runtime.snapshot_bin().unwrap(), (revision, raw));
+    }
+
+    /// The browser decodes a gzip body before its reader sees a byte, so a
+    /// client counting received bytes needs the decoded length — and that is
+    /// exactly what `x-snapshot-raw-length` must name, on both
+    /// representations: the length of what decompression yields, never the
+    /// bytes sent.
+    #[tokio::test]
+    async fn binary_route_names_the_decoded_length_on_both_representations() {
+        let state = Arc::new(ServerState::new());
+        state
+            .projections
+            .write()
+            .unwrap()
+            .register(CellGalaxy::new());
+        state.apply_mutation(Mutation::ChainReorganized { from_block: 1 });
+        let (_shutdown_tx, shutdown_rx) = watch::channel(false);
+        let router = build_router(
+            state,
+            shutdown_rx,
+            None,
+            None,
+            BrowserAccessPolicy::PublicReadOnly,
+        );
+        let fetch = |encoding: Option<&'static str>| {
+            let router = router.clone();
+            async move {
+                let mut request = Request::builder().uri("/api/projections/cells/snapshot.bin");
+                if let Some(encoding) = encoding {
+                    request = request.header(header::ACCEPT_ENCODING, encoding);
+                }
+                let response = router
+                    .oneshot(request.body(axum::body::Body::empty()).unwrap())
+                    .await
+                    .unwrap();
+                assert_eq!(response.status(), StatusCode::OK);
+                let header_value = |name: &str| -> usize {
+                    response.headers()[name].to_str().unwrap().parse().unwrap()
+                };
+                let raw_length = header_value("x-snapshot-raw-length");
+                let content_length = header_value(header::CONTENT_LENGTH.as_str());
+                let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+                (raw_length, content_length, body)
+            }
+        };
+
+        let (raw_length, content_length, raw) = fetch(None).await;
+        assert_eq!(raw_length, raw.len());
+        assert_eq!(raw_length, content_length);
+
+        let (gzip_raw_length, gzip_content_length, gzip) = fetch(Some("gzip")).await;
+        let mut decoded = Vec::new();
+        GzDecoder::new(&gzip[..]).read_to_end(&mut decoded).unwrap();
+        assert_eq!(
+            gzip_raw_length,
+            decoded.len(),
+            "the decoded length, in the reader's unit"
+        );
+        assert_eq!(gzip_raw_length, raw.len());
+        assert_eq!(
+            gzip_content_length,
+            gzip.len(),
+            "Content-Length stays the bytes sent"
+        );
+        assert_ne!(gzip_raw_length, gzip_content_length);
     }
 
     #[tokio::test]
