@@ -20,6 +20,7 @@ import {
   useCellDisplayRuntime,
 } from '../../tweaks/cellDisplay';
 import { useCoarsePointer } from '../../hooks/useCoarsePointer';
+import { presenceMounted, presenceStyle, usePresence } from '../../hooks/usePresence';
 import { BrandMark } from '../BrandMark';
 import {
   HUD_COLORS,
@@ -156,6 +157,10 @@ function PanelVisibilityControl({ panels, onChange, compact = false, menuOffset 
   menuOffset?: number;
 }) {
   const [open, setOpen] = useState(false);
+  // The menu arrives in place on `reveal` and leaves on `flip` (C-6): it is
+  // held in the document for its fade, inert, after the toggle says closed.
+  const presence = usePresence(open, HUD_MOTION.flip);
+  const menuShown = presenceMounted(presence);
   const rootRef = useRef<HTMLDivElement>(null);
   // The menu scrolls only where the room below the toggle cannot hold it, and
   // there it wears the one scroll gauge (R6) — on a box laid over the menu's
@@ -297,11 +302,13 @@ function PanelVisibilityControl({ panels, onChange, compact = false, menuOffset 
         <span>{visibleCount}/{panels.length}</span>
         <DirectionMark direction={open ? 'up' : 'down'} color={HUD_COLORS.dim} size={4.5} />
       </button>
-      {open ? (
+      {menuShown ? (
         <div
           role="menu"
           aria-label="HUD panels"
+          aria-hidden={open ? undefined : true}
           data-panel-visibility-menu
+          data-presence={presence}
           onPointerDown={(event) => event.stopPropagation()}
           style={{
             position: 'absolute',
@@ -331,6 +338,7 @@ function PanelVisibilityControl({ panels, onChange, compact = false, menuOffset 
             overflowX: 'hidden',
             overflowY: 'auto',
             overscrollBehavior: 'contain',
+            ...presenceStyle(presence),
           }}
           ref={menuRef}
           className={SCROLL_GAUGE.scroller}
@@ -431,7 +439,7 @@ function PanelVisibilityControl({ panels, onChange, compact = false, menuOffset 
           </div>
         </div>
       ) : null}
-      {open ? (
+      {menuShown ? (
         // The gauge's box: the menu's own placement and, for its height, the
         // cap the menu scrolls under — a menu shorter than its cap does not
         // scroll and shows none of the gauge, and one that scrolls is exactly
@@ -452,6 +460,7 @@ function PanelVisibilityControl({ panels, onChange, compact = false, menuOffset 
             boxSizing: 'border-box',
             pointerEvents: 'none',
             [SCROLL_GAUGE.accent]: HUD_COLORS.orange,
+            ...presenceStyle(presence),
           } as CSSProperties}
         >
           <ScrollGauge />
@@ -880,7 +889,13 @@ function CellDisplayControl({
   // Every hook stands ABOVE this line: the control keeps its subscriptions
   // whether or not it is drawing, and one of them is how it finds out the cap
   // has turned manual and it is wanted back.
-  if (!stageCellsControlStands(asked, display.mode)) return null;
+  //
+  // And it comes and goes on the ladder (C-6): disclosed, it lights in place
+  // on `reveal`; put away, it fades on `flip` before it gives the row its
+  // slack back. A chip standing when the page drew arrives with the page.
+  const stands = stageCellsControlStands(asked, display.mode);
+  const presence = usePresence(stands, HUD_MOTION.flip);
+  if (!presenceMounted(presence)) return null;
   const serverCapacity = Number.isFinite(capacity)
     ? Math.max(0, Math.floor(capacity))
     : CELL_DISPLAY_MAX;
@@ -931,6 +946,8 @@ function CellDisplayControl({
       data-cell-display-available={available}
       data-cell-display-capacity={CELL_DISPLAY_MAX}
       data-cell-display-source-capacity={serverCapacity}
+      data-presence={presence}
+      aria-hidden={stands ? undefined : true}
       title={detail}
       onPointerDown={(event) => event.stopPropagation()}
       onKeyDown={(event) => event.stopPropagation()}
@@ -941,6 +958,7 @@ function CellDisplayControl({
         padding: compact ? '0 7px' : '0 10px',
         pointerEvents: 'auto',
         fontFamily: HUD_FONTS.mono,
+        ...presenceStyle(presence),
       }}
     >
       <span

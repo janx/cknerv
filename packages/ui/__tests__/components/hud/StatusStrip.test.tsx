@@ -172,6 +172,57 @@ describe('StatusStrip', () => {
     expect(onPanelVisibilityChange).toHaveBeenCalledWith('chain', false);
   });
 
+  // C-6: the PANELS menu and the STAGE CELLS chip arrive in place on `reveal`
+  // and leave on `flip` (`usePresence`), instead of cutting in and out.
+  it('lets the panels menu arrive on reveal and leave on flip, inert while it fades', () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = render(<StatusStrip panelControls={panelControls} onPanelVisibilityChange={() => {}} />);
+      const toggle = screen.getByRole('button', { name: 'Configure HUD panels, 4 of 4 visible' });
+      const menu = () => container.querySelector<HTMLElement>('[data-panel-visibility-menu]');
+      const gauge = () => container.querySelector<HTMLElement>('[data-panel-visibility-menu-gauge]');
+      expect(menu()).toBeNull();
+
+      fireEvent.click(toggle);
+      expect(menu()?.dataset.presence).toBe('entering');
+      expect(menu()?.style.animation).toBe(`cknerv-hud-arrive ${HUD_MOTION.reveal}ms ${HUD_MOTION.enterEase}`);
+      expect(gauge()?.style.animation).toBe(menu()?.style.animation);
+
+      fireEvent.click(toggle);
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+      // Still in the document for its fade: dark, on the exit's rung, taking
+      // no pointer and out of the accessibility tree.
+      expect(menu()?.dataset.presence).toBe('leaving');
+      expect(menu()?.style.opacity).toBe('0');
+      expect(menu()?.style.transition).toBe(`opacity ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`);
+      expect(menu()?.style.pointerEvents).toBe('none');
+      expect(menu()?.getAttribute('aria-hidden')).toBe('true');
+      expect(screen.queryByRole('menu', { name: 'HUD panels' })).toBeNull();
+      act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
+      expect(menu()).toBeNull();
+      expect(gauge()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('lets a disclosed STAGE CELLS chip light in place, and one standing at the first frame arrive with the page', () => {
+    setStageCellsDisclosed(false);
+    const { container } = render(<StatusStrip cellCount={5_000} />);
+    const chip = () => container.querySelector<HTMLElement>('[data-cell-display-control]');
+    expect(chip()).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'High render quality' }));
+    expect(chip()?.dataset.presence).toBe('entering');
+    expect(chip()?.style.animation).toBe(`cknerv-hud-arrive ${HUD_MOTION.reveal}ms ${HUD_MOTION.enterEase}`);
+    cleanup();
+
+    setStageCellsDisclosed(true);
+    const standing = render(<StatusStrip cellCount={5_000} />);
+    const already = standing.container.querySelector<HTMLElement>('[data-cell-display-control]');
+    expect(already?.dataset.presence).toBe('standing');
+    expect(already?.style.animation).toBe('');
+  });
+
   it('stands the panel menu where all of it is on the screen', () => {
     // The phone review's 393 × 659 page: the toggle at x 192–270 and a 244 px
     // menu that ended 43 px past the right edge. Placed (`menuPlacement.ts`),
@@ -868,15 +919,23 @@ describe('the quality rail is the door to the stage-cells cap', () => {
   });
 
   it('puts it away on the tier that is already standing', () => {
-    const { container } = render(<StatusStrip cellCount={5_000} />);
+    vi.useFakeTimers();
+    try {
+      const { container } = render(<StatusStrip cellCount={5_000} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Low render quality' }));
-    expect(chip(container)).not.toBeNull();
-    // Pressed again, and this time it IS the standing tier: the quality
-    // setting does not move and the control retires.
-    fireEvent.click(screen.getByRole('button', { name: 'Low render quality' }));
-    expect(chip(container)).toBeNull();
-    expect(getQualityRuntimeSnapshot().mode).toBe('low');
+      fireEvent.click(screen.getByRole('button', { name: 'Low render quality' }));
+      expect(chip(container)).not.toBeNull();
+      // Pressed again, and this time it IS the standing tier: the quality
+      // setting does not move and the control retires — on the ladder's exit
+      // rung, inert while it fades (C-6), then out of the row.
+      fireEvent.click(screen.getByRole('button', { name: 'Low render quality' }));
+      expect(chip(container)?.getAttribute('data-presence')).toBe('leaving');
+      act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
+      expect(chip(container)).toBeNull();
+      expect(getQualityRuntimeSnapshot().mode).toBe('low');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('says what the next press does, and never promises a tidy-up it cannot make', () => {
@@ -897,6 +956,8 @@ describe('the quality rail is the door to the stage-cells cap', () => {
   });
 
   it('never lets a manual cap clamp the stage with nothing on screen saying so', () => {
+    vi.useFakeTimers();
+    try {
     const { container } = render(<StatusStrip cellCount={5_000} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Auto render quality' }));
@@ -910,9 +971,15 @@ describe('the quality rail is the door to the stage-cells cap', () => {
     expect(chip(container)?.getAttribute('data-cell-display-mode')).toBe('manual');
 
     // …and the way out is the control's own AUTO: the cap goes back to the
-    // number the tier beside it already names, and then it can retire.
+    // number the tier beside it already names, and then it can retire (on
+    // the exit rung, C-6).
     fireEvent.click(screen.getByRole('button', { name: 'Automatic cell count' }));
+    expect(chip(container)?.getAttribute('data-presence')).toBe('leaving');
+    act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
     expect(chip(container)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('is one answer for the strip and the probe, or the fold measures a fiction', () => {
