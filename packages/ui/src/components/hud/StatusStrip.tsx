@@ -32,7 +32,7 @@ import {
   TOUCH_TARGET_MIN_PX,
   viewportMinusSafeArea,
 } from './hudTheme';
-import { DiamondMark, DirectionMark, PanelGridMark, PLATE_CUT_CLIP } from './primitives';
+import { DiamondMark, DirectionMark, FADING_WASH_HOST, FadingWash, PanelGridMark, PLATE_CUT_CLIP } from './primitives';
 import { ScrollGauge, useScrollGauge } from './ScrollGauge';
 import {
   setStageCellsDisclosed,
@@ -127,20 +127,23 @@ function BuildChip({ build, compact = false, named = false, reach = 'bar' }: {
       data-build-chip
       style={{
         ...NAV_MODULE_STYLE,
+        ...FADING_WASH_HOST,
         gap: 5,
         height: 22,
         padding: compact ? '0 6px' : '0 8px',
         borderLeftColor: rgba(HUD_COLORS.orange, hot ? 0.56 : 0.24),
         borderBottom: `1px solid ${rgba(HUD_COLORS.orange, hot ? 0.34 : 0.1)}`,
-        background: `linear-gradient(90deg,${rgba(HUD_COLORS.orange, hot ? 0.09 : 0.035)},transparent)`,
+        background: 'transparent',
         boxShadow: hot ? `inset 0 -1px 8px ${rgba(HUD_COLORS.orange, 0.1)}` : 'none',
         fontFamily: HUD_FONTS.mono, fontSize: hand ? HUD_TYPE.section : HUD_TYPE.label, letterSpacing: 0.6, lineHeight: 1,
         textDecoration: 'none', pointerEvents: 'auto',
-        transition: `border-color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}, background ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}, box-shadow ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`,
+        transition: `border-color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}, box-shadow ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`,
       }}
     >
       <span className={named ? undefined : 'cknerv-build-label'} style={{ color: HUD_COLORS.dim, fontSize: hand ? HUD_TYPE.section : HUD_TYPE.micro, letterSpacing: 0.9 }}>BUILD</span>
       <span style={{ color: hot ? HUD_COLORS.orange : HUD_COLORS.ink, whiteSpace: 'nowrap', textShadow: hot ? `0 0 6px ${rgba(HUD_COLORS.orange, 0.5)}` : 'none', transition: `color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}, text-shadow ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}` }}>{build.version}</span>
+      {/* The rail's orange wash, standing; its weight moves (`FadingWash`). */}
+      <FadingWash paint={`linear-gradient(90deg,${HUD_COLORS.orange},transparent)`} opacity={hot ? 0.09 : 0.035} />
     </a>
   );
 }

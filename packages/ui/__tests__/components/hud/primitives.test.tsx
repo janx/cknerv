@@ -1,15 +1,20 @@
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, it, expect } from 'vitest';
 import {
   DiamondMark,
   Gauge,
   HudPanel,
   PanelHeader,
+  PlateFact,
+  PlateReadoutRow,
+  PLATE_ROW_HOT_WASH_ALPHA,
+  PLATE_ROW_SELECTED_WASH_ALPHA,
   ReadoutHeader,
   StatRow,
   STAT_ROW_HEIGHT_PX,
   STAT_ROW_LIFTED_HEIGHT_PX,
 } from '../../../src/components/hud/primitives';
+import { HUD_MOTION } from '../../../src/components/hud/hudTheme';
 
 afterEach(cleanup);
 
@@ -91,5 +96,81 @@ describe('hud primitives', () => {
     expect(marks[2].style.boxShadow).toBe('');
     // …and a site's own hooks survive the primitive.
     expect(marks[3].getAttribute('data-probe')).toBe('yes');
+  });
+});
+
+describe('a wash that can fade', () => {
+  const ACCENT = '#1AD1FF';
+  /** A pointer that hovers, as `PlateFact` asks for one. */
+  const enter = (row: HTMLElement, pointerType = 'mouse') => {
+    const event = new MouseEvent('pointerover', { bubbles: true });
+    Object.defineProperty(event, 'pointerType', { value: pointerType });
+    fireEvent(row, event);
+  };
+  const leave = (row: HTMLElement) => fireEvent(row, new MouseEvent('pointerout', { bubbles: true }));
+
+  const rows = [
+    {
+      name: 'PlateReadoutRow',
+      draw: (selected: boolean) => (
+        <PlateReadoutRow accent={ACCENT} label="LINK" value="LIVE" onActivate={() => {}} selected={selected} />
+      ),
+    },
+    {
+      name: 'PlateFact',
+      draw: (selected: boolean) => (
+        <PlateFact accent={ACCENT} label="LOCK" value="UNLISTED" onActivate={() => {}} selected={selected} />
+      ),
+    },
+  ];
+
+  it.each(rows)('$name keeps its gradient standing in a child and moves only its opacity', ({ draw }) => {
+    const { container, rerender } = render(draw(false));
+    const row = container.querySelector('button') as HTMLElement;
+    const washes = row.querySelectorAll<HTMLElement>('[data-hud-wash]');
+    expect(washes).toHaveLength(1);
+    const wash = washes[0];
+
+    // One gradient, standing at full strength in the row's accent…
+    expect(wash.style.background).toContain('linear-gradient(90deg,');
+    expect(wash.style.background).toContain('88%');
+    // …and its weight is the state: none at rest, half under a pointer, all of it pressed.
+    expect(Number(wash.style.opacity)).toBe(0);
+    enter(row);
+    expect(Number(wash.style.opacity)).toBe(PLATE_ROW_HOT_WASH_ALPHA);
+    leave(row);
+    expect(Number(wash.style.opacity)).toBe(0);
+    rerender(draw(true));
+    expect(Number(wash.style.opacity)).toBe(PLATE_ROW_SELECTED_WASH_ALPHA);
+    // The same child across every state: a wash that re-mounted could not ease.
+    expect(row.querySelector('[data-hud-wash]')).toBe(wash);
+
+    // Opacity is what eases, on the state-change rung.
+    expect(wash.style.transition).toBe(`opacity ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`);
+    // …and nothing on the row still asks a gradient to transition.
+    expect(row.style.background).toBe('transparent');
+    expect(row.style.transition).not.toMatch(/(?<![\w-])background(?![\w-])/);
+    // The rail and the label ease with it.
+    expect(row.style.transition).toContain(`border-color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`);
+    const label = row.querySelector('[data-hud-fact-label]') as HTMLElement;
+    expect(label.style.transition).toBe(`color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`);
+  });
+
+  it.each(rows)('$name\'s wash takes no room, no hit and no ink from the row', ({ draw }) => {
+    const { container } = render(draw(true));
+    const row = container.querySelector('button') as HTMLElement;
+    const wash = row.querySelector('[data-hud-wash]') as HTMLElement;
+    // Out of flow and filling the row, so the row measures what it measured.
+    expect(wash.style.position).toBe('absolute');
+    expect([wash.style.top, wash.style.right, wash.style.bottom, wash.style.left]).toEqual(['0px', '0px', '0px', '0px']);
+    // Pointer-inert, so the row's hit box is the row's.
+    expect(wash.style.pointerEvents).toBe('none');
+    // Under the row's ink: behind the content, inside a stacking context the
+    // row owns, so it can never drop beneath the plate.
+    expect(wash.style.zIndex).toBe('-1');
+    expect(row.style.position).toBe('relative');
+    expect(row.style.isolation).toBe('isolate');
+    expect(wash.getAttribute('aria-hidden')).toBe('true');
+    expect(wash.textContent).toBe('');
   });
 });

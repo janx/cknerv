@@ -28,7 +28,7 @@ import {
 } from '../../nerve/consensusRouteHopPulse';
 import { formatBlockRef, formatOutpoint } from './cellFormat';
 import { HUD_COLORS, HUD_FONTS, HUD_MOTION, HUD_TYPE, rgba, STALE_OPACITY } from './hudTheme';
-import { DiamondMark, PLATE_EDGE_ALPHA, PLATE_ROW_RAIL_ALPHA } from './primitives';
+import { DiamondMark, FADING_WASH_HOST, FadingWash, PLATE_EDGE_ALPHA, PLATE_ROW_RAIL_ALPHA } from './primitives';
 import { SCROLL_GAUGE_EDGE_EPSILON_PX, syncScrollGauge, type ScrollGaugeNames } from './ScrollGauge';
 
 const CYAN = HUD_COLORS.cyanWire;
@@ -661,6 +661,7 @@ function EvidenceRouteLedger({
                   )?.focus();
                 }}
                 style={{
+                  ...FADING_WASH_HOST,
                   display: 'inline-flex',
                   alignItems: 'baseline',
                   gap: 2,
@@ -674,8 +675,10 @@ function EvidenceRouteLedger({
                       ? `1px solid ${sourceColor}88`
                       : 'none',
                   outlineOffset: 1,
+                  // The lock's gradient stands in its own child and fades
+                  // there (`FadingWash`); the flat grounds under it ease here.
                   background: locked
-                    ? `linear-gradient(90deg, ${sourceColor}38, ${LOCKED_GOLD}18)`
+                    ? 'transparent'
                     : active
                       ? `${sourceColor}24`
                       : `${nodeColor}0b`,
@@ -702,6 +705,11 @@ function EvidenceRouteLedger({
               >
                 <span style={{ opacity: 0.64 }}>{indexCopy}</span>
                 <span>#{cellId}</span>
+                <FadingWash
+                  paint={`linear-gradient(90deg, ${sourceColor}38, ${LOCKED_GOLD}18)`}
+                  opacity={locked ? 1 : 0}
+                  still={reducedMotion}
+                />
               </button>
             </span>
           );
@@ -1017,6 +1025,7 @@ function EvidenceLedger({
                 ));
               }}
               style={{
+                ...FADING_WASH_HOST,
                 display: 'grid',
                 gridTemplateColumns: '25px minmax(0, 1fr) auto',
                 alignItems: 'baseline',
@@ -1035,11 +1044,9 @@ function EvidenceLedger({
                     ? `1px solid ${sourceColor}${retained ? '26' : '44'}`
                     : 'none',
                 outlineOffset: -1,
-                background: previewed
-                  ? `linear-gradient(90deg, ${sourceColor}30, ${sourceColor}10 72%, transparent)`
-                  : active
-                    ? `linear-gradient(90deg, ${sourceColor}${retained ? '12' : '22'}, ${sourceColor}08 68%, transparent)`
-                    : 'transparent',
+                // The two washes stand in their own children and cross-fade
+                // there (`FadingWash`): a gradient flipped here cannot ease.
+                background: 'transparent',
                 boxShadow: previewed
                   ? `inset 3px 0 0 ${sourceColor}, 0 0 11px ${sourceColor}2c`
                   : active
@@ -1049,7 +1056,7 @@ function EvidenceLedger({
                 whiteSpace: 'nowrap',
                 textAlign: 'left',
                 cursor: onFocusChange && !lockedElsewhere ? 'pointer' : 'default',
-                transition: reducedMotion ? undefined : `background ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}, box-shadow ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`,
+                transition: reducedMotion ? undefined : `box-shadow ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`,
               }}
             >
               <span style={{ fontSize: HUD_TYPE.micro, color: sourceColor }}>
@@ -1103,6 +1110,16 @@ function EvidenceLedger({
                   </span>
                 </span>
               ) : null}
+              <FadingWash
+                paint={`linear-gradient(90deg, ${sourceColor}30, ${sourceColor}10 72%, transparent)`}
+                opacity={previewed ? 1 : 0}
+                still={reducedMotion}
+              />
+              <FadingWash
+                paint={`linear-gradient(90deg, ${sourceColor}${retained ? '12' : '22'}, ${sourceColor}08 68%, transparent)`}
+                opacity={active && !previewed ? 1 : 0}
+                still={reducedMotion}
+              />
             </button>
             {expanded ? (
               <EvidenceRouteLedger

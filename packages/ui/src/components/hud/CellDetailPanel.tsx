@@ -53,6 +53,8 @@ import {
 } from './hudTheme';
 import {
   DragAxisMark,
+  FADING_WASH_HOST,
+  FadingWash,
   PlateReadoutCaption,
   PlateReadoutRow,
   plateStateChip,
@@ -61,6 +63,7 @@ import {
   PLATE_ROW_RAIL_HOT_ALPHA,
   PLATE_ROW_RAIL_LIT_ALPHA,
   PLATE_ROW_SELECTED_WASH_ALPHA,
+  plateRowWashPaint,
   REVEAL_GHOST_OPACITY,
   revealStageAttributes,
   revealStageStyle,
@@ -887,7 +890,7 @@ const CellScanFact = memo(function CellScanFact({
       onBlur={() => setHot(false)}
       onClick={() => onActivate(field)}
       style={{
-        position: 'relative',
+        ...FADING_WASH_HOST,
         minWidth: 0,
         // A register of six two-line facts is a quarter of the column; the
         // slack inside each one bought nothing but height. The fact still
@@ -900,12 +903,7 @@ const CellScanFact = memo(function CellScanFact({
         borderLeft: `1px solid ${selected || lit
           ? rgba(accent, PLATE_ROW_RAIL_HOT_ALPHA)
           : rgba(accent, PLATE_ROW_RAIL_ALPHA)}`,
-        background: selected || lit
-          ? `linear-gradient(90deg,${rgba(
-            accent,
-            selected ? PLATE_ROW_SELECTED_WASH_ALPHA : PLATE_ROW_HOT_WASH_ALPHA,
-          )},transparent 88%)`
-          : 'transparent',
+        background: 'transparent',
         boxShadow: selected ? `-3px 0 10px ${rgba(accent, 0.22)}` : undefined,
         color: accent,
         font: 'inherit',
@@ -916,7 +914,7 @@ const CellScanFact = memo(function CellScanFact({
         // is least likely to know is a control at all.
         cursor: interactive ? 'pointer' : 'default',
         opacity: revealed ? 1 : REVEAL_GHOST_OPACITY,
-        transition: `opacity ${HUD_MOTION.reveal}ms ${HUD_MOTION.fadeEase}, background ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}, box-shadow ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`,
+        transition: `opacity ${HUD_MOTION.reveal}ms ${HUD_MOTION.fadeEase}, border-color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}, box-shadow ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`,
         pointerEvents: interactive ? 'auto' : 'none',
       }}
     >
@@ -926,7 +924,7 @@ const CellScanFact = memo(function CellScanFact({
           is 440px in a single column, so it can afford the larger pair — the
           peer card, at 340px and two facts to a row, cannot. Neither size is
           the "right" one to standardise on. */}
-      <span data-hud-fact-label style={{ display: 'block', fontSize: HUD_TYPE.label, letterSpacing: 1.2, color: lit ? HUD_COLORS.ink : HUD_COLORS.dim }}>
+      <span data-hud-fact-label style={{ display: 'block', fontSize: HUD_TYPE.label, letterSpacing: 1.2, color: lit ? HUD_COLORS.ink : HUD_COLORS.dim, transition: `color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}` }}>
         {label}
         {proof ? (
           <span
@@ -957,6 +955,12 @@ const CellScanFact = memo(function CellScanFact({
       <span
         aria-hidden="true"
         style={{ position: 'absolute', left: -2, top: 5, width: 3, height: 3, background: revealed ? accent : 'transparent', boxShadow: revealed ? `0 0 6px ${accent}` : undefined }}
+      />
+      {/* The wash stands and its opacity moves (`FadingWash`): a gradient
+          flipped in `background` cannot ease, and this one was declared to. */}
+      <FadingWash
+        paint={plateRowWashPaint(accent)}
+        opacity={selected ? PLATE_ROW_SELECTED_WASH_ALPHA : lit ? PLATE_ROW_HOT_WASH_ALPHA : 0}
       />
     </button>
   );

@@ -762,6 +762,70 @@ export const PLATE_ROW_RAIL_HOT_ALPHA = 1;
 export const PLATE_ROW_SELECTED_WASH_ALPHA = 0.17;
 export const PLATE_ROW_HOT_WASH_ALPHA = PLATE_ROW_SELECTED_WASH_ALPHA / 2;
 
+/**
+ * A wash that can fade — how a row in this overlay lights under a hand.
+ *
+ * The rows used to flip `background` between `'transparent'` and a
+ * `linear-gradient(…)` and declare a `background` transition over `flip`. A
+ * gradient is an IMAGE, and an image does not interpolate: `none ↔ gradient`
+ * and one gradient to another are both discrete, so the ease the row asked
+ * for never ran. Wash, rail and label all changed in the frame the pointer
+ * crossed the row, and a sweep down five stacked facts 21 px apart strobed
+ * (report C, 2).
+ *
+ * So the gradient STANDS, painted at full strength in a child that fills the
+ * row, and what moves is that child's `opacity`, which does interpolate. The
+ * host is `position: relative` (the child's frame) and `isolation: isolate`
+ * (so the child's `z-index: -1` lands under the host's own ink and not under
+ * the plate the host stands on). The child is out of flow and pointer-inert:
+ * the row's height and its hit box are exactly what they were.
+ */
+export const FADING_WASH_HOST: CSSProperties = { position: 'relative', isolation: 'isolate' };
+
+/** The standing wash itself, the host's LAST child: it paints under the host's
+ *  ink by its `z-index`, not by its place, and every reader that counts a
+ *  row's children from the front finds what it always found. `still` drops
+ *  its ease, for a host whose own reduced-motion rule turns its transitions
+ *  off. */
+export function FadingWash({ paint, opacity, still = false }: {
+  /** The wash at full strength — every alpha it is shown at is `opacity`. */
+  paint: string;
+  opacity: number;
+  still?: boolean;
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      data-hud-wash="true"
+      style={{
+        position: 'absolute',
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 0,
+        zIndex: -1,
+        pointerEvents: 'none',
+        background: paint,
+        opacity,
+        transition: still ? undefined : `opacity ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`,
+      }}
+    />
+  );
+}
+
+/** A pressable row's wash: its accent at the rail, gone by 88 % of the measure.
+ *  Shown at the rungs above — none at rest, half for a row pointed at, all of
+ *  it for the pressed one — so `linear-gradient(accent·α …)` and this at `α`
+ *  are the same pixels. */
+export function plateRowWashPaint(accent: string): string {
+  return `linear-gradient(90deg,${accent},transparent 88%)`;
+}
+
+export function plateRowWashOpacity(selected: boolean, hot: boolean): number {
+  if (selected) return PLATE_ROW_SELECTED_WASH_ALPHA;
+  return hot ? PLATE_ROW_HOT_WASH_ALPHA : 0;
+}
+
 export interface PlateReadoutRowProps {
   /** Plate accent — the rail's colour. */
   accent: string;
@@ -819,7 +883,14 @@ export function PlateReadoutRow({
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0 }}>
         <span
           data-hud-fact-label={onActivate === undefined ? undefined : 'true'}
-          style={{ flex: '0 0 auto', fontFamily: HUD_FONTS.tech, fontSize: HUD_TYPE.micro, letterSpacing: 1.4, color: lit ? HUD_COLORS.ink : HUD_COLORS.dim }}
+          style={{
+            flex: '0 0 auto',
+            fontFamily: HUD_FONTS.tech,
+            fontSize: HUD_TYPE.micro,
+            letterSpacing: 1.4,
+            color: lit ? HUD_COLORS.ink : HUD_COLORS.dim,
+            transition: onActivate === undefined ? undefined : `color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`,
+          }}
         >
           {label}
         </span>
@@ -864,6 +935,7 @@ export function PlateReadoutRow({
       onBlur={() => setHot(false)}
       onClick={onActivate}
       style={{
+        ...FADING_WASH_HOST,
         ...frame,
         display: 'block',
         width: '100%',
@@ -871,21 +943,17 @@ export function PlateReadoutRow({
         borderTop: 0,
         borderRight: 0,
         borderBottom: 0,
-        background: lit
-          ? `linear-gradient(90deg,${rgba(
-            accent,
-            selected ? PLATE_ROW_SELECTED_WASH_ALPHA : PLATE_ROW_HOT_WASH_ALPHA,
-          )},transparent 88%)`
-          : 'transparent',
+        background: 'transparent',
         boxShadow: selected ? `-3px 0 10px ${rgba(accent, 0.22)}` : undefined,
         color: 'inherit',
         font: 'inherit',
         textAlign: 'left',
         cursor: 'pointer',
-        transition: `background ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}, box-shadow ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`,
+        transition: `border-color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}, box-shadow ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`,
       }}
     >
       {body}
+      <FadingWash paint={plateRowWashPaint(accent)} opacity={plateRowWashOpacity(selected, hot)} />
     </button>
   );
 }
@@ -1120,6 +1188,7 @@ export function PlateFact({
             letterSpacing: 1.4,
             color: lit ? HUD_COLORS.ink : HUD_COLORS.dim,
             whiteSpace: 'nowrap',
+            transition: pressable ? `color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}` : undefined,
           }}
         >
           {label}
@@ -1228,25 +1297,22 @@ export function PlateFact({
       onBlur={() => setHot(false)}
       onClick={onActivate}
       style={{
+        ...FADING_WASH_HOST,
         ...frame,
         width: '100%',
         borderTop: 0,
         borderRight: 0,
-        background: lit
-          ? `linear-gradient(90deg,${rgba(
-            accent,
-            selected ? PLATE_ROW_SELECTED_WASH_ALPHA : PLATE_ROW_HOT_WASH_ALPHA,
-          )},transparent 88%)`
-          : 'transparent',
+        background: 'transparent',
         boxShadow: selected ? `-3px 0 10px ${rgba(accent, 0.22)}` : undefined,
         color: 'inherit',
         font: 'inherit',
         textAlign: 'left',
         cursor: disabled ? 'default' : 'pointer',
-        transition: `opacity ${HUD_MOTION.reveal}ms ${HUD_MOTION.fadeEase}, background ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}, box-shadow ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`,
+        transition: `opacity ${HUD_MOTION.reveal}ms ${HUD_MOTION.fadeEase}, border-color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}, box-shadow ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`,
       }}
     >
       {body}
+      <FadingWash paint={plateRowWashPaint(accent)} opacity={lit ? plateRowWashOpacity(selected, hot) : 0} />
     </button>
   );
 }

@@ -1221,6 +1221,11 @@ export function inspectionConnectorRestyleKey(
 
 /** Everything about the connector that does not depend on where the card
  * currently sits: axis, cleared edges, gradient, glow, accent, direction. */
+/** Connector dots this writer has painted at least once. A dot it has never
+ *  painted is not changing colour, it is being drawn — and the restyle key
+ *  cannot say which, because a re-measure empties it too. */
+const PAINTED_CONNECTOR_DOTS = new WeakSet<HTMLElement>();
+
 function restyleLeader(
   line: HTMLSpanElement,
   anchor: HTMLSpanElement,
@@ -1230,6 +1235,24 @@ function restyleLeader(
   directionDataKey: string,
 ): void {
   const horizontal = side === 'left' || side === 'right';
+  const firstPaint = !PAINTED_CONNECTOR_DOTS.has(anchor);
+  PAINTED_CONNECTOR_DOTS.add(anchor);
+  // A RE-TINT IS A STATE CHANGE, and rides `flip` like the fact that caused
+  // it: selecting a LINE FACT re-coloured the dot and both glows in the frame
+  // of the press while the row beside it eased (report C, 2). The first paint
+  // is not a change — React mounts the dot in chrome orange and this pass
+  // gives it the dialect's colour on the next frame — so it lands as drawn.
+  // Colour and glow only: the offsets below move with the side, and a side
+  // change is a jump the card makes, not a tint.
+  //
+  // ⚠️ The line's own gradient still steps: an image does not interpolate,
+  // and this pass writes it whole. Its glow eases with the dot's.
+  anchor.style.transition = firstPaint
+    ? 'none'
+    : `border-color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}, box-shadow ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`;
+  line.style.transition = firstPaint
+    ? 'none'
+    : `box-shadow ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`;
   line.style.width = horizontal ? `${gap}px` : '2px';
   line.style.height = horizontal ? '2px' : `${gap}px`;
   line.style.left = '';

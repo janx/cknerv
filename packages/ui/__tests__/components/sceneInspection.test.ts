@@ -500,6 +500,29 @@ describe('commitInspectionFrame', () => {
     expect(handles.leaderDot?.style.borderColor).toBe('rgb(255, 179, 71)');
   });
 
+  it('re-tints the dot and both glows on flip, and draws a new connector as it is', () => {
+    const handles = makeWiredHandles();
+    commitInspectionFrame(handles, RIGHT, 342, 250);
+    const leader = handles.leader as HTMLSpanElement;
+    const dot = handles.leaderDot as HTMLSpanElement;
+    // The first paint is not a change of colour: nothing eases into it.
+    expect(dot.style.transition).toBe('none');
+    expect(leader.style.transition).toBe('none');
+
+    // A selected fact re-tints the tether: a state change, on the flip rung.
+    handles.accent = '#FFB347';
+    commitInspectionFrame(handles, RIGHT, 342, 250);
+    expect(dot.style.transition)
+      .toBe(`border-color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}, box-shadow ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`);
+    expect(leader.style.transition).toBe(`box-shadow ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`);
+    expect(dot.style.borderColor).toBe('rgb(255, 179, 71)');
+
+    // A re-measure empties the restyle key; the dot is still the one drawn.
+    commitInspectionCardSize(handles, 500, 300);
+    commitInspectionFrame(handles, RIGHT, 342, 250);
+    expect(dot.style.transition).not.toBe('none');
+  });
+
   it('repaints a connector that a re-measure or a detach invalidated', () => {
     const handles = makeWiredHandles();
     commitInspectionFrame(handles, RIGHT, 342, 250);

@@ -6597,6 +6597,69 @@ describe('a hand, a press, and a pointer that can hover', () => {
   });
 });
 
+// ——— A wash that can fade ——————————————————————————————————————————————
+//
+// A gradient is an image and an image does not interpolate: `none ↔ gradient`
+// and one gradient to another are both discrete. Five surfaces declared a
+// `background` transition over a wash that came and went as a gradient — the
+// three fact dialects, the route hop chips and evidence rows, the BUILD chip —
+// so the ease the code asked for never ran (report C, 2). The wash stands in a
+// child now (`FadingWash`) and its opacity moves.
+
+/** A style property's value, read to the comma that ends it at depth zero —
+ *  across the lines of a ternary, through the commas of a gradient. */
+function styleValueAt(text: string, from: number): string {
+  let depth = 0;
+  for (let index = from; index < text.length; index += 1) {
+    const ch = text[index];
+    if (ch === '{' || ch === '(' || ch === '[') depth += 1;
+    else if (ch === '}' || ch === ')' || ch === ']') {
+      if (depth === 0) return text.slice(from, index);
+      depth -= 1;
+    } else if (ch === ',' && depth === 0) {
+      return text.slice(from, index);
+    }
+  }
+  return text.slice(from);
+}
+
+describe('a wash that can fade', () => {
+  it('no style object pairs a conditional gradient background with a background transition', () => {
+    const offenders: string[] = [];
+    let conditionalGradients = 0;
+    for (const source of [...PACKAGE_SOURCES, ...APP_SOURCES]) {
+      const text = code(source.text);
+      for (const match of text.matchAll(/(?<![\w$-])background:\s*/g)) {
+        const value = styleValueAt(text, (match.index ?? 0) + match[0].length);
+        // A gradient that comes, goes or changes with a condition — whether the
+        // condition picks the arm or sits inside the gradient's own stops.
+        if (!/gradient\(/.test(value) || !/\?/.test(value)) continue;
+        conditionalGradients += 1;
+        const style = enclosingObject(text, match.index ?? 0) ?? '';
+        for (const transition of style.matchAll(/(?<![\w$-])transition:/g)) {
+          const declared = motionValues(style.slice(transition.index ?? 0))[0] ?? '';
+          if (/(?<![\w-])background(?![\w-])/.test(declared)) {
+            offenders.push(`${source.name}: background ${value.replace(/\s+/g, ' ').slice(0, 60)}… eases over ${declared.replace(/\s+/g, ' ').slice(0, 60)}`);
+          }
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
+    // The sweep is reading real conditional gradients — the ones that are not
+    // asked to ease (a lens tint, a marker's side, two Jukebox rows) still stand.
+    expect(conditionalGradients).toBeGreaterThanOrEqual(4);
+
+    // …and the surfaces it was written for light through the standing wash.
+    const wearers = SOURCES
+      .filter((source) => /<FadingWash\b/.test(code(source.text)))
+      .map((source) => source.name)
+      .sort();
+    expect(wearers).toEqual([
+      'CellDetailPanel.tsx', 'ConsensusIdentityPlate.tsx', 'StatusStrip.tsx', 'primitives.tsx',
+    ]);
+  });
+});
+
 // ——— One entrance for five dialects ——————————————————————————————————————
 //
 // The inspection chassis is what the five card dialects share, and the one

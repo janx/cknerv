@@ -3499,19 +3499,23 @@ describe('the register says it is pressable', () => {
       probe.style.color = hex;
       return probe.style.color;
     };
-    const rest = { rail: lock.style.borderLeft, wash: lock.style.background, ink: label.style.color };
-    expect(rest.wash).toBe('transparent');
+    // The wash stands in its own child and its opacity is the state (a
+    // gradient flipped in `background` could not ease, and was declared to).
+    const wash = lock.querySelector('[data-hud-wash]') as HTMLElement;
+    const rest = { rail: lock.style.borderLeft, wash: wash.style.opacity, ink: label.style.color };
+    expect(Number(rest.wash)).toBe(0);
+    expect(lock.style.background).toBe('transparent');
     expect(rest.ink).toBe(asRendered(HUD_COLORS.dim));
 
     fireEvent.pointerEnter(lock);
     expect(lock.dataset.hudFactRail).toBe('hot');
     expect(lock.style.borderLeft).not.toBe(rest.rail);
-    expect(lock.style.background).not.toBe('transparent');
+    expect(Number(wash.style.opacity)).toBeGreaterThan(0);
     expect(label.style.color).toBe(asRendered(HUD_COLORS.ink));
 
     fireEvent.pointerLeave(lock);
     expect(lock.style.borderLeft).toBe(rest.rail);
-    expect(lock.style.background).toBe(rest.wash);
+    expect(wash.style.opacity).toBe(rest.wash);
     expect(label.style.color).toBe(rest.ink);
 
     // …and a keyboard reaches the same state, because it is the same question.
