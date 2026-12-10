@@ -67,7 +67,16 @@ await writeFile(resolve(root, 'ui-app/social-preview.svg'), socialSvg);
 // ground with room to breathe — a home screen sets icons much larger than a
 // tab, and the 32-unit mark's strokes go thin and its rounded square gets
 // clipped by the platform's own mask without the inset.
-const appIconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="180" height="180" fill="none">
+//
+// ⚠️ A viewBox and NO intrinsic size. With `width="180" height="180"` the
+// rasteriser drew a 180 px picture into every window it was given, so the
+// 512 tile held the mark as an 84 px speck in its top-left corner and the 192
+// tile was 6 px up and left of centre — only the 180 was right (report E,
+// E-2). Without them the document is the window, and every size is the same
+// picture scaled. The ground is full bleed and the mark sits inside the
+// central 47 %, well within a maskable icon's safe circle, so the manifest
+// offers the same raster for `maskable` too.
+const appIconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" fill="none">
   <title>${name}</title><rect width="180" height="180" fill="${colors.ground}"/>
   <g transform="translate(90 90) scale(0.83)" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6">
     <g stroke="${colors.cell}" opacity=".92"><path d="${full.cellOuter}"/><path opacity=".62" stroke-width="1.9" d="${full.cellInner}"/></g>
@@ -98,6 +107,10 @@ const manifest = {
     { src: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' },
     { src: '/app-icon-192.png', sizes: '192x192', type: 'image/png' },
     { src: '/app-icon-512.png', sizes: '512x512', type: 'image/png' },
+    // Its own entry, not `"any maskable"`: the same file under both purposes
+    // is the shape the platforms ask for, and a launcher that masks finds a
+    // full-bleed ground to crop instead of shrinking the tile onto a plate.
+    { src: '/app-icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
   ],
 };
 await writeFile(
