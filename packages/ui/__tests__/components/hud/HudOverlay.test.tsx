@@ -675,7 +675,7 @@ describe('HudOverlay', () => {
     expect(wrapper(container, 'dao').style.opacity).toBe('1');
   });
 
-  it('lights a module that arrives mid-count immediately, never retroactively', () => {
+  it('holds a module that arrives mid-count to the ghost and lights it after the roster, renumbering nobody', () => {
     vi.useFakeTimers();
     const { container, rerender } = render(
       <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} />,
@@ -696,11 +696,107 @@ describe('HudOverlay', () => {
     );
 
     // The roster was taken when the session opened; DAO·05 was not on it, so
-    // it takes no slot and renumbers nobody — it simply appears, lit, while
-    // PEER·02 is still waiting its turn.
-    expect(wrapper(container, 'dao').style.opacity).toBe('1');
+    // it takes no slot inside it and renumbers nobody. But its switch was on —
+    // the session meant to bring it up — so it is late, not news: it waits in
+    // the ghost while PEER·02 is still waiting its turn.
+    expect(wrapper(container, 'dao').style.opacity).toBe(BOOT_GHOST);
+    expect(wrapper(container, 'dao').style.pointerEvents).toBe('none');
     expect(wrapper(container, 'peers').style.opacity).toBe(BOOT_GHOST);
-    // …and the ritual still ends on its original four beats.
+    tick(3 * BOOT_BEAT_MS); // PEER·02, CELL·03, ECG·04 — the roster as captured
+    expect(wrapper(container, 'pulse').style.opacity).toBe('1');
+    expect(wrapper(container, 'dao').style.opacity).toBe(BOOT_GHOST);
+    expect(root.dataset.hudBoot).toBe('counting');
+    // …and one beat after the roster's last slot, DAO·05.
+    tick(BOOT_BEAT_MS);
+    expect(wrapper(container, 'dao').style.opacity).toBe('1');
+    expect(root.dataset.hudBoot).toBe('done');
+  });
+
+  it('lights CKB·01 first on an enriched boot, with DAO·05 one beat after the roster', () => {
+    // ⭐ THE BOOT AS IT HAPPENS (report E, E-3). DAO·05's record rides the
+    // semantics stream and validates a few milliseconds after the HUD's first
+    // render — while the rails still wait for the galaxy — so it was never on
+    // the roster and used to stand at full ink through the whole wait, the
+    // ritual opening on 05.
+    vi.useFakeTimers();
+    resetBootSequenceForTest();
+    for (const id of ['instrument', 'snapshot', 'decode', 'gl'] as const) completeBootPhase(id);
+    const { container, rerender } = render(
+      <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} />,
+    );
+    const root = container.firstElementChild as HTMLElement;
+    expect(root.dataset.hudBoot).toBe('waiting');
+    rerender(
+      <HudOverlay
+        chain={chain}
+        peers={peers}
+        localNode={localNode}
+        cellsStats={cellsStats}
+        enrichmentSource={enrichmentSource}
+        daoState={daoState}
+      />,
+    );
+    expect(wrapper(container, 'dao').style.opacity).toBe(BOOT_GHOST);
+
+    act(() => { completeBootPhase('first_light'); });
+    const ids = ['chain', 'peers', 'cells', 'pulse', 'dao'];
+    const lit = () => ids.filter((id) => wrapper(container, id).style.opacity === '1');
+    expect(lit()).toEqual([]);
+    // One module per beat, and the order the codes say.
+    const order: string[] = [];
+    for (let beat = 0; beat < ids.length; beat += 1) {
+      const before = lit();
+      tick(BOOT_BEAT_MS);
+      order.push(...lit().filter((id) => !before.includes(id)));
+      expect(lit()).toHaveLength(beat + 1);
+    }
+    expect(order).toEqual(['chain', 'peers', 'cells', 'pulse', 'dao']);
+    expect(root.dataset.hudBoot).toBe('done');
+  });
+
+  it('closes the count for good: a late record after the last beat is news, and a dead slot is never added', () => {
+    vi.useFakeTimers();
+    const { container, rerender } = render(
+      <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} />,
+    );
+    const root = container.firstElementChild as HTMLElement;
+    // A record that never comes adds no beat: four modules, four beats.
+    tick(4 * BOOT_BEAT_MS);
+    expect(root.dataset.hudBoot).toBe('done');
+
+    rerender(
+      <HudOverlay
+        chain={chain}
+        peers={peers}
+        localNode={localNode}
+        cellsStats={cellsStats}
+        enrichmentSource={enrichmentSource}
+        daoState={daoState}
+      />,
+    );
+    // The count is over: DAO·05 arrives lit, and nothing reopens the ritual.
+    expect(wrapper(container, 'dao').style.opacity).toBe('1');
+    expect(root.dataset.hudBoot).toBe('done');
+    tick(BOOT_SETTLED_MS);
+    expect(root.dataset.hudBoot).toBe('done');
+    expect(wrapper(container, 'dao').style.opacity).toBe('1');
+  });
+
+  it('keeps a dev instrument summoned mid-count out of the count, lit at once', () => {
+    vi.useFakeTimers();
+    const { container, getByRole } = render(
+      <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} />,
+    );
+    const root = container.firstElementChild as HTMLElement;
+    tick(BOOT_BEAT_MS); // CKB·01
+    // STAGE·07's switch was off when the session opened: it was never meant
+    // to come up with the HUD, so it is not late — it is a reader's request.
+    fireEvent.click(getByRole('button', { name: 'Configure HUD panels, 5 of 7 visible' }));
+    fireEvent.click(getByRole('menuitemcheckbox', { name: 'STAGE SAMPLE panel' }));
+    expect(root.dataset.hudBoot).toBe('counting');
+    expect(wrapper(container, 'stage').style.opacity).toBe('1');
+    expect(wrapper(container, 'peers').style.opacity).toBe(BOOT_GHOST);
+    // …and it adds no beat: the ritual still ends on its four.
     tick(3 * BOOT_BEAT_MS);
     expect(root.dataset.hudBoot).toBe('done');
   });

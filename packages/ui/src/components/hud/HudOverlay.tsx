@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import type {
   ActivityFeedRecord,
@@ -421,6 +421,10 @@ const BOOT_MODULE_ORDER: readonly HudPanelId[] = [
  *  four and is done in well under a second. It was 130, ten off the rung and
  *  a number nothing else in the HUD wore (E1). */
 const BOOT_SLOT_MS = HUD_MOTION.flip;
+/** Where the beat counter stands once the count-off has finished: past every
+ *  slot there is or could be, so a module that arrives afterwards is lit and
+ *  no later arrival can make the count run again. */
+const BOOT_COUNT_OVER = Number.POSITIVE_INFINITY;
 
 // ——— Boot readout linger ————————————————————————————————————
 /** How long the finished boot sequence keeps the top slot after its last line
@@ -766,6 +770,33 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
   // once, so nothing that arrives later can renumber a module mid-count.
   const [bootRoster] = useState<readonly HudPanelId[]>(() => BOOT_MODULE_ORDER
     .filter((id) => (id === 'dao' ? daoPanelVisible : panelVisibility[id])));
+  // ⚠️ …AND A MODULE THE SESSION MEANT TO BRING UP IS NOT NEWS. DAO·05's record
+  // rides the semantics stream and validates a few milliseconds after this
+  // first render, so on an enriched boot it missed the roster every time — and
+  // "absent from the roster" used to mean "appears, lit". It stood at full ink
+  // through the whole wait while CKB·01 → ECG·04 sat ghosted, so the ritual
+  // that exists to say 01 comes up first opened on 05 (report E, E-3). A module
+  // whose switch was on when the session opened but whose panel could not stand
+  // yet is LATE, not absent: it waits in the ghost with the others and takes one
+  // beat after the roster's last slot. The roster is still captured once and
+  // never renumbered — a late module counts after it, never inside it. A dev
+  // instrument summoned from the menu had its switch off at open, so it is not
+  // late; it was never part of this count and still simply appears, lit.
+  const [bootLate] = useState<readonly HudPanelId[]>(() => BOOT_MODULE_ORDER
+    .filter((id) => panelVisibility[id] && !bootRoster.includes(id)));
+  const bootLateStanding = bootLate.some(
+    (id) => (id === 'dao' ? daoPanelVisible : panelVisibility[id]),
+  );
+  /** The count's length: the roster, and one beat more only while a late
+   *  module is actually standing to take it — a DAO record that never comes
+   *  leaves no dead beat at the end, as a hidden panel leaves none inside. */
+  const bootBeats = bootRoster.length + (bootLateStanding ? 1 : 0);
+  // The beat that would light the last slot reads the length as it stands when
+  // it fires, so a record that lands mid-beat neither restarts the beat nor is
+  // dropped. Synced in a layout effect: before any timer can run, and without
+  // a render of its own.
+  const bootBeatsRef = useRef(bootBeats);
+  useLayoutEffect(() => { bootBeatsRef.current = bootBeats; }, [bootBeats]);
   const [bootLit, setBootLit] = useState(0);
   // ——— One clock, and it is the galaxy's ————————————————————————————————
   //
@@ -794,14 +825,19 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
   const bootFaulted = boot.phases.some((phase) => phase.state === 'failed');
   const bootWaiting = bootRitual && !boot.viewPresented && boot.active
     && !galaxyLit && !bootFaulted;
-  const bootCounting = bootRitual && !bootWaiting && bootLit < bootRoster.length;
+  const bootCounting = bootRitual && !bootWaiting && bootLit < bootBeats;
   // One timeout alive at a time, re-armed by its own result: the ritual costs
   // exactly one re-render per module and stops re-arming when the roster runs
   // out, leaving this body with no steady-state heartbeat at all — the 1 Hz
-  // clock lives in `hudClock` and reaches only the spans that print it.
+  // clock lives in `hudClock` and reaches only the spans that print it. The
+  // beat that lights the last slot closes the count for good (`BOOT_COUNT_OVER`):
+  // a late module whose record lands after that is news, and must not reopen a
+  // count that has already finished.
   useEffect(() => {
     if (!bootCounting) return;
-    const id = setTimeout(() => setBootLit((lit) => lit + 1), BOOT_SLOT_MS);
+    const id = setTimeout(() => setBootLit(
+      (lit) => (lit + 1 >= bootBeatsRef.current ? BOOT_COUNT_OVER : lit + 1),
+    ), BOOT_SLOT_MS);
     return () => clearTimeout(id);
   }, [bootCounting, bootLit]);
   /** One panel wrapper's dress during the count-off. Opacity and pointer-events
@@ -810,15 +846,17 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
    *  Deliberately *not* `revealStageAttributes`: a card's ghost is a fact the
    *  probe has not read yet and belongs out of the accessibility tree, but a
    *  booting panel is fully readable — flickering it out of that tree for half
-   *  a second would be pure hostility. A module absent from the roster (DAO·05
-   *  arriving with its record, a dev instrument summoned from the menu) was
-   *  never part of this count and simply appears, lit. */
+   *  a second would be pure hostility. A late module (above) takes the slot
+   *  after the roster's last; a module that is neither (a dev instrument
+   *  summoned from the menu) was never part of this count and simply appears,
+   *  lit. */
   const bootPanelStyle = (
     id: HudPanelId,
     base?: CSSProperties,
   ): CSSProperties | undefined => {
     if (!bootRitual) return base;
-    const slot = bootRoster.indexOf(id);
+    const rostered = bootRoster.indexOf(id);
+    const slot = rostered >= 0 ? rostered : bootLate.includes(id) ? bootRoster.length : -1;
     const lit = !(bootCounting || bootWaiting) || slot < 0 || slot < bootLit;
     const { opacity, transition } = revealStageStyle(lit);
     return { ...base, opacity, transition, pointerEvents: lit ? base?.pointerEvents : 'none' };
@@ -830,7 +868,7 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
     ? Object.fromEntries(MODULE_TAB_IDS.map((id) => [id, bootPanelStyle(id)])) as Partial<Record<ModuleTabId, CSSProperties>>
     : undefined),
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  [phone, bootRitual, bootRoster, bootCounting, bootWaiting, bootLit]);
+  [phone, bootRitual, bootRoster, bootLate, bootCounting, bootWaiting, bootLit]);
 
   // Menu order is module-number order — the codes ARE the registry, so the
   // list reads 01→08 regardless of which rail a panel docks on, and ·06 is in
