@@ -14,6 +14,7 @@ import {
   COMPANION_OPACITY,
   HUD_COLORS,
   HUD_FONTS,
+  HUD_MOTION,
   HUD_TYPE,
   rgba,
 } from './hudTheme';
@@ -32,6 +33,30 @@ export const CONSTELLATION_TAG: { [slot: string]: string } = {
   reader: 'SCAN·02',
   trace: 'SCAN·03',
 };
+
+/**
+ * The selected fact's colour, as the overlay's root writes it (`--cell-accent`
+ * and its three alphas, `CellInspectionOverlay`), read by the marks that tie
+ * the SELECTED fact to the Cell on stage (D-7, M-5): the analysis leader — its
+ * stroke, its dot, its tag — and the reticle. A fact pressed in SCAN·01 used to
+ * re-tint that plate alone while the line from it to the Cell stayed rose; the
+ * gesture "this fact → that thing" stopped at the plate's edge. The leaders to
+ * the other instruments stay rose: they tie the Cell to CELL SCAN and SCAN·02,
+ * not to the fact. Each falls back to the rose it wears at rest where no root
+ * writes the variable (a lab, a test of the bare marks).
+ */
+export const CELL_ACCENT_VAR = {
+  accent: `var(--cell-accent, ${CELL_CARD_ACCENT})`,
+  line: `var(--cell-accent-line, ${rgba(CELL_CARD_ACCENT, 0.72)})`,
+  chip: `var(--cell-accent-chip, ${rgba(CELL_CARD_ACCENT, 0.4)})`,
+  glow: `var(--cell-accent-glow, ${rgba(CELL_CARD_ACCENT, 0.35)})`,
+} as const;
+
+/** A re-tint is a state change: it crosses on `flip`, a DOM fade that reduced
+ *  motion keeps (`MOTION_POLICY`). */
+function accentFade(...properties: string[]): string {
+  return properties.map((property) => `${property} ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`).join(', ');
+}
 
 /**
  * The leaders that carry their module tag. On a phone the reading plate prints
@@ -77,6 +102,9 @@ function LeaderLabel({ handles, slot }: {
     observer.observe(node);
     return () => { observer.disconnect(); handle.label = null; };
   }, [handles, slot]);
+  // The analysis tag names the leader to the selected fact's plate: it wears
+  // the fact's colour with its line (`CELL_ACCENT_VAR`).
+  const tied = slot === 'analysis';
   return (
     <span
       ref={ref}
@@ -86,9 +114,10 @@ function LeaderLabel({ handles, slot }: {
         position: 'absolute', left: 0, top: 0, zIndex: 2, padding: '1px 6px',
         pointerEvents: 'none', willChange: 'transform', whiteSpace: 'nowrap',
         background: rgba(HUD_COLORS.stageGround, 0.92),
-        border: `1px solid ${rgba(CELL_CARD_ACCENT, 0.4)}`,
+        border: `1px solid ${tied ? CELL_ACCENT_VAR.chip : rgba(CELL_CARD_ACCENT, 0.4)}`,
         fontFamily: HUD_FONTS.mono, fontSize: HUD_TYPE.label, letterSpacing: 1.2,
-        color: CELL_CARD_ACCENT,
+        color: tied ? CELL_ACCENT_VAR.accent : CELL_CARD_ACCENT,
+        ...(tied ? { transition: accentFade('border-color', 'color') } : null),
       }}
     >
       {CONSTELLATION_TAG[slot]}
@@ -107,8 +136,9 @@ function bracket(corner: 'tl' | 'tr' | 'bl' | 'br'): CSSProperties {
     height: BRACKET_PX,
     [top ? 'top' : 'bottom']: 0,
     [left ? 'left' : 'right']: 0,
-    [top ? 'borderTop' : 'borderBottom']: `2px solid ${CELL_CARD_ACCENT}`,
-    [left ? 'borderLeft' : 'borderRight']: `2px solid ${CELL_CARD_ACCENT}`,
+    [top ? 'borderTop' : 'borderBottom']: `2px solid ${CELL_ACCENT_VAR.accent}`,
+    [left ? 'borderLeft' : 'borderRight']: `2px solid ${CELL_ACCENT_VAR.accent}`,
+    transition: accentFade('border-color'),
   };
 }
 
@@ -142,7 +172,8 @@ export function CellReticle({ handles }: { handles: CellConstellationHandles }) 
         height: CONSTELLATION_RETICLE_PX,
         pointerEvents: 'none',
         willChange: 'transform',
-        filter: `drop-shadow(0 0 3px ${rgba(HUD_COLORS.ground, 0.95)}) drop-shadow(0 0 7px ${rgba(CELL_CARD_ACCENT, 0.35)})`,
+        filter: `drop-shadow(0 0 3px ${rgba(HUD_COLORS.ground, 0.95)}) drop-shadow(0 0 7px ${CELL_ACCENT_VAR.glow})`,
+        transition: accentFade('filter'),
         zIndex: 4,
       }}
     >
@@ -464,6 +495,11 @@ function ConstellationLeader({ handles, slot, maskId }: {
       leader.dot = null;
     };
   }, [handles, slot]);
+  // The leader to SCAN·01 ties the selected fact to the Cell, so its stroke and
+  // its dot wear the fact's colour (`CELL_ACCENT_VAR`); the rest stay rose. The
+  // attributes stay as they were: a style over a presentation attribute wins,
+  // and the attribute is what a reader with no root sees.
+  const tied = slot === 'analysis';
   return (
     <g
       ref={groupRef}
@@ -490,11 +526,13 @@ function ConstellationLeader({ handles, slot, maskId }: {
         strokeLinejoin="round"
         stroke={rgba(CELL_CARD_ACCENT, 0.72)}
         strokeWidth={1.2}
+        style={tied ? { stroke: CELL_ACCENT_VAR.line, transition: accentFade('stroke') } : undefined}
       />
       <circle
         ref={dotRef}
         r={3}
         fill={CELL_CARD_ACCENT}
+        style={tied ? { fill: CELL_ACCENT_VAR.accent, transition: accentFade('fill') } : undefined}
         stroke={rgba(HUD_COLORS.ground, 0.85)}
         strokeWidth={1.5}
       />

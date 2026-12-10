@@ -1,9 +1,11 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  CELL_ACCENT_VAR,
   CellChipAge,
   CellConstellationLeaders,
   CellNameChip,
+  CellReticle,
   chipAgeReserve,
 } from '../../../src/components/hud/CellConstellationMarks';
 import { HUD_CLOCK_TICK_MS, resetHudClockForTest } from '../../../src/components/hud/hudClock';
@@ -13,7 +15,7 @@ import {
   createCellConstellationHandles,
 } from '../../../src/components/hud/cellConstellationFrame';
 import type { ConstellationSlot } from '../../../src/derives/cellConstellation.derive';
-import { HUD_THEME_STYLE_ID, injectHudTheme } from '../../../src/components/hud/hudTheme';
+import { CELL_CARD_ACCENT, HUD_MOTION, HUD_THEME_STYLE_ID, injectHudTheme, rgba } from '../../../src/components/hud/hudTheme';
 import { RAILS_1180 } from '../../fixtures/cellConstellationMatrix';
 
 afterEach(cleanup);
@@ -248,5 +250,63 @@ describe('the chip\'s outpoint a reader takes away', () => {
     expect(writeText).toHaveBeenCalledWith(whole);
     expect(control.querySelector('[data-hud-copy-word]')).toBe(word);
     expect(word?.getAttribute('data-hud-copy-word')).toBe('COPIED');
+  });
+});
+
+// T37 (M-5, D-7): a selected fact reaches the stage. The overlay root writes
+// the fact's colour once (`--cell-accent` and its alphas); the analysis leader
+// — stroke, dot, tag — and the reticle read it and cross on `flip`; the other
+// leaders stay rose.
+describe('a selected fact reaches the stage (T37)', () => {
+  const fade = (property: string) => `${property} ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`;
+
+  it('names the root\'s variables, falling back to the rose the marks wear at rest', () => {
+    expect(CELL_ACCENT_VAR).toEqual({
+      accent: `var(--cell-accent, ${CELL_CARD_ACCENT})`,
+      line: `var(--cell-accent-line, ${rgba(CELL_CARD_ACCENT, 0.72)})`,
+      chip: `var(--cell-accent-chip, ${rgba(CELL_CARD_ACCENT, 0.4)})`,
+      glow: `var(--cell-accent-glow, ${rgba(CELL_CARD_ACCENT, 0.35)})`,
+    });
+  });
+
+  it('dresses the analysis leader, its dot and its tag in the fact\'s colour, and leaves the others rose', () => {
+    const handles = createCellConstellationHandles();
+    const { container } = render(
+      <CellConstellationLeaders handles={handles} slots={['analysis', 'specimen', 'reader']} />,
+    );
+    const over = (slot: string) => container.querySelector<SVGPathElement>(`[data-cell-leader="${slot}"] [data-cell-leader-stroke="over"]`)!;
+    const dot = (slot: string) => container.querySelector<SVGCircleElement>(`[data-cell-leader="${slot}"] circle`)!;
+    const tag = (slot: string) => container.querySelector<HTMLElement>(`[data-cell-leader-label="${slot}"]`)!;
+    expect(over('analysis').style.stroke).toBe(CELL_ACCENT_VAR.line);
+    expect(over('analysis').style.transition).toBe(fade('stroke'));
+    expect(dot('analysis').style.fill).toBe(CELL_ACCENT_VAR.accent);
+    expect(dot('analysis').style.transition).toBe(fade('fill'));
+    expect(tag('analysis').style.color).toBe(CELL_ACCENT_VAR.accent);
+    expect(tag('analysis').style.border).toContain(CELL_ACCENT_VAR.chip);
+    expect(tag('analysis').style.transition).toBe(`${fade('border-color')}, ${fade('color')}`);
+    // The presentation attributes stay the rose a reader with no root sees.
+    expect(over('analysis').getAttribute('stroke')).toBe(rgba(CELL_CARD_ACCENT, 0.72));
+    for (const slot of ['specimen', 'reader']) {
+      expect(over(slot).getAttribute('style'), slot).toBeNull();
+      expect(dot(slot).getAttribute('style'), slot).toBeNull();
+      expect(over(slot).getAttribute('stroke'), slot).toBe(rgba(CELL_CARD_ACCENT, 0.72));
+      expect(tag(slot).style.color, slot).not.toContain('var(');
+    }
+  });
+
+  it('dresses the reticle\'s brackets and glow in it, crossing on flip', () => {
+    const handles = createCellConstellationHandles();
+    const { container } = render(<CellReticle handles={handles} />);
+    const reticle = container.querySelector<HTMLElement>('[data-cell-selection-reticle]')!;
+    const brackets = Array.from(reticle.children) as HTMLElement[];
+    expect(brackets).toHaveLength(4);
+    for (const bracket of brackets) {
+      const edges = [bracket.style.borderTop, bracket.style.borderBottom, bracket.style.borderLeft, bracket.style.borderRight].filter(Boolean);
+      expect(edges).toHaveLength(2);
+      for (const edge of edges) expect(edge).toContain(CELL_ACCENT_VAR.accent);
+      expect(bracket.style.transition).toBe(fade('border-color'));
+    }
+    expect(reticle.style.filter).toContain(CELL_ACCENT_VAR.glow);
+    expect(reticle.style.transition).toBe(fade('filter'));
   });
 });

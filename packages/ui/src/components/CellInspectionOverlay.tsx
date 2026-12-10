@@ -775,12 +775,15 @@ function CellInspectionOverlay(props: CellInspectionOverlayProps) {
           pointerEvents: 'none',
           color: HUD_COLORS.ink,
           fontFamily: HUD_FONTS.mono,
-          // The identity chain's colour, in one place: the reticle, the leaders
-          // and the register's frame read it, so a focused fact re-tints all
-          // three from a single write.
+          // The identity chain's colour, in one place: the reticle, the
+          // analysis leader with its dot and tag, and the register's frame read
+          // it (D-7, M-5), so a focused fact re-tints all of them from a single
+          // write, crossing on `flip`. The other leaders stay rose: they tie
+          // other instruments to the Cell, not the selected fact.
           ['--cell-accent' as string]: accent,
           ['--cell-accent-line' as string]: rgba(accent, 0.72),
           ['--cell-accent-chip' as string]: rgba(accent, 0.4),
+          ['--cell-accent-glow' as string]: rgba(accent, 0.35),
         }}
       >
         <CellConstellationLeaders handles={handles} slots={openSlots} phone={phone !== null} />

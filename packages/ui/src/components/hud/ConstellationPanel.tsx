@@ -5,9 +5,13 @@ import {
   type CellConstellationHandles,
 } from './cellConstellationFrame';
 import type { ConstellationSlot } from '../../derives/cellConstellation.derive';
-import { CELL_CARD_ACCENT, HUD_COLORS, HUD_FONTS, HUD_TYPE, rgba, SCROLL_GAUGE } from './hudTheme';
+import { CELL_CARD_ACCENT, HUD_COLORS, HUD_FONTS, HUD_MOTION, HUD_TYPE, rgba, SCROLL_GAUGE } from './hudTheme';
 import { CloseButton, spatialPlate, spatialPlateBackground } from './primitives';
 import { ScrollGauge, useScrollGauge } from './ScrollGauge';
+
+/** A plate's accent re-tint — its edge, its head's rule, its title — crosses
+ *  on `flip`, a DOM fade reduced motion keeps (`MOTION_POLICY`). */
+const ACCENT_RETINT = `border-color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}, color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`;
 
 /** The class the injected sheet keys the one scroller this layout can grow on.
  *
@@ -207,6 +211,10 @@ export default function ConstellationPanel({
         filter: `drop-shadow(0 6px 14px ${rgba(HUD_COLORS.ground, 0.56)})`,
         ...spatialPlate(accent),
         ...(windowed ? { background: 'transparent' } : null),
+        // A fact pressed re-tints SCAN·01's edge with the leader and the
+        // reticle, on the one `flip` (D-7); the ground's faint tail steps, as
+        // a gradient must (U-2).
+        transition: ACCENT_RETINT,
       }}
     >
       {pageTags != null ? (
@@ -223,6 +231,7 @@ export default function ConstellationPanel({
             gap: 8,
             padding: '7px 10px 6px 12px',
             borderBottom: `1px solid ${rgba(accent, 0.16)}`,
+            transition: ACCENT_RETINT,
             ...(windowed ? { background: spatialPlateBackground(accent) } : null),
           }}
         >
@@ -235,6 +244,7 @@ export default function ConstellationPanel({
               letterSpacing: 1.6,
               color: accent,
               whiteSpace: 'nowrap',
+              transition: ACCENT_RETINT,
             }}
           >
             {title}

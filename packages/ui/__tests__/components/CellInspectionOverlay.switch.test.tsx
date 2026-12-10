@@ -28,7 +28,7 @@ import CellInspectionOverlay, {
   rearmCellInspectionEntrance,
 } from '../../src/components/CellInspectionOverlay';
 import { setConstellationVisible } from '../../src/components/hud/cellConstellationFrame';
-import { HUD_MOTION } from '../../src/components/hud/hudTheme';
+import { CELL_CARD_ACCENT, HUD_MOTION, rgba } from '../../src/components/hud/hudTheme';
 import { CELL_PORTRAIT_INSET, cellPortraitBraidStands } from '../../src/components/hud/cellPortraitInsetChannel';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -172,5 +172,21 @@ describe('the braid leaves inside the card\'s exit (C-10)', () => {
     const gate = source.indexOf('if (!cellPortraitBraidStands(inset.exitStartedAtMs, inset.exitHoldMs, performance.now())) return;');
     expect(gate).toBeGreaterThan(-1);
     expect(gate).toBeLessThan(source.indexOf('renderer.render(braidScene, braidCamera);'));
+  });
+});
+
+// T37 (M-5, D-7): the root writes the selected fact's colour once — the rose
+// while nothing is selected — for the reticle, the analysis leader and the
+// register's frame to read.
+describe('the root carries the selected fact\'s colour (T37)', () => {
+  it('writes --cell-accent and its three alphas, rose at rest', () => {
+    const view = render(
+      <CellInspectionOverlay handles={createCellInspectionHandles()} cell={cellA} recentLinks={recentLinks} causalNavigation={null} onClose={onClose} />,
+    );
+    const root = view.container.querySelector<HTMLElement>('[data-cell-inspection-overlay]')!;
+    expect(root.style.getPropertyValue('--cell-accent')).toBe(CELL_CARD_ACCENT);
+    expect(root.style.getPropertyValue('--cell-accent-line')).toBe(rgba(CELL_CARD_ACCENT, 0.72));
+    expect(root.style.getPropertyValue('--cell-accent-chip')).toBe(rgba(CELL_CARD_ACCENT, 0.4));
+    expect(root.style.getPropertyValue('--cell-accent-glow')).toBe(rgba(CELL_CARD_ACCENT, 0.35));
   });
 });

@@ -6266,10 +6266,18 @@ const CELL_CARD_SURFACES: ReadonlyArray<{
     never: ['HUD_COLORS.orange', 'ORANGE', 'HUD_COLORS.cyanWire', 'CYAN', 'peerWire'],
   },
   {
+    // T37 (D-7): the reticle wears the SELECTED fact's colour, read from the
+    // overlay root's variable — whose own value, and whose fallback here, is
+    // the card's rose while no fact is selected.
     surface: 'the reticle that marks the selected Cell',
     file: 'components/hud/CellConstellationMarks.tsx',
-    within: ['const BRACKET_PX', 'export function CellNameChip'],
-    wears: ['2px solid ${CELL_CARD_ACCENT}', 'rgba(CELL_CARD_ACCENT, 0.35)'],
+    within: ['export const CELL_ACCENT_VAR', 'export function CellNameChip'],
+    wears: [
+      '2px solid ${CELL_ACCENT_VAR.accent}',
+      'drop-shadow(0 0 7px ${CELL_ACCENT_VAR.glow})',
+      'accent: `var(--cell-accent, ${CELL_CARD_ACCENT})`',
+      'glow: `var(--cell-accent-glow, ${rgba(CELL_CARD_ACCENT, 0.35)})`',
+    ],
     never: ['HUD_COLORS.cyanWire', 'CYAN', 'peerWire', 'HUD_COLORS.memory'],
   },
   {
