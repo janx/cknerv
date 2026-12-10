@@ -35,10 +35,29 @@ Clicking the chip replaces it with SoundCloud's official HTML5 player and
 requests playback of the selected track. Browser autoplay policy may still
 require a second tap, especially on mobile. The visible player is scaled and
 darkened inside a compact cknerv HUD shell, while its native controls and
-SoundCloud attribution remain intact.
+SoundCloud attribution remain intact. The chip goes at the press and the panel
+opens in place over one `reveal` (260 ms); the panel carries no backdrop
+blur.
 
-Closing the Jukebox removes the player, stops playback, and restores the
-floating chip.
+The panel's head says only what the player itself has said:
+
+| Head | Meaning |
+|---|---|
+| `SOUNDCLOUD CONNECTING` | The frame is mounted and the player has not answered yet |
+| `SOUNDCLOUD READY` | The player sent its own `ready` (the frame's `load` is not enough: an error page fires that too) |
+| `SOUNDCLOUD PLAYING` | The player sent `play`, until it sends `pause` |
+| `SOUNDCLOUD UNREACHABLE` | The player stayed silent for four `hold`s (9.6 s) |
+
+An unreachable player is replaced by a notice instead of the browser's error
+page seen through the player's filter, and the notice is taken back if the
+player answers late. The window is four holds because a healthy player was
+measured answering as late as 4.9 s after the press.
+
+Closing the Jukebox stops playback at the press, lets the panel leave over one
+`flip` (120 ms), removes the player, and then restores the floating chip.
+While the panel is leaving, its head, the notice and the player box hold what
+they showed at the press: the player is already torn down, and a fading panel
+does not fall back to `SOUNDCLOUD CONNECTING`.
 
 ## On a phone
 

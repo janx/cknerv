@@ -117,7 +117,8 @@ and an identity.
 
 Both WebSocket routes emit
 `{"kind":"heartbeat","revision":<last-confirmed-revision>}` every five seconds
-when no data frame is needed. `@cknerv/cache` reports each transport as
+when no data frame is needed, and once immediately to a subscription that
+connects with nothing to replay. `@cknerv/cache` reports each transport as
 connecting, live, retrying, resyncing, or stale; the default dashboard treats
 15 seconds without a valid data/heartbeat frame as stale. This browser
 freshness state is displayed separately from CKB IBD/tip sync, so a quiet chain

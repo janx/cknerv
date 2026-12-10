@@ -12,7 +12,10 @@ removed, then apply the route's existing ready marker. Test bundle delay,
 length, binary-to-JSON fallback, and request failure with browser interception.
 At 8 s without activity the shell must say `STILL WAITING FOR DATA`; at 30 s it
 must expose `RELOAD`. A new chunk withdraws the waiting copy. Capture widths
-1440, 768, 390, and 320 px plus narrow landscape, and repeat with reduced motion.
+1440, 768, 390, and 320 px plus narrow landscape, and repeat with reduced motion
+(the layer still fades there; only its loops stop). The HUD's boot count-off
+must not start under a visible wordmark: its first module lights after the
+layer is gone.
 The 390 and 320 px widths, and any landscape at most 500 px tall, wear the
 phone layout class, so the pose they must hold is the phone stage's.
 The App must remain at its fitted camera pose across handoff and resize, while a
@@ -107,7 +110,7 @@ two-sided geometry whose ordering a reader could in principle see:
 |---|---|---|
 | Portrait ribbon | `/?cell-relic-lab=1&cell=<id>` — the controlled matrix, reduced motion, one pinned source Cell | Yes, byte-identical across independent loads |
 | Selection glyph | `/?cell-proof-lab=1&stage=key&quality=high&cell=<id>` | Yes, byte-identical across independent loads |
-| Cohort lens at a close dolly | production, seven wheel notches in from the fitted pose | No — two captures of the SAME build differ by 47 % |
+| Cohort lens at a close dolly | production, seven wheel notches in from the fitted pose, shot once the eased dolly has landed (about a second after the last notch) | No — two captures of the SAME build differ by 47 % |
 | Contact wave on a landing | production, four shots 220 ms apart off `__blockFrameStats().count` | No — same-build floor 22 % |
 
 Pin a Cell that is still STAGED: the oldest staged native (the Lab's own
@@ -135,6 +138,20 @@ of the tier the eye is being asked about:
   visible, and whether a hover answers. The leaders and picking must come back
   within about 40 frames of the release, not 120; nothing about the leader
   geometry may differ from the pose's at-rest capture.
+
+**The camera's own motion** (`docs/canvas-rendering.md` §5.2) has no still
+pose either; it is read as a screencast and a per-frame change of the stage's
+centre. A cut is one frame several times its neighbours.
+
+- Three wheel notches in: the picture grows over several tenths of a second,
+  with no single-frame scale step. Under reduced motion each notch lands in
+  one frame.
+- A flick, then a press on the stage: the picture is still from the press on.
+- Switch a rail's panels off from PANELS before any drag: the camera flies to
+  the wider fit after the panels have left; it does not cut.
+- Orbit and pan away, then `H` (or a double-click on empty stage): the camera
+  swings round to the fitted view. A double-click inside a rail panel's box,
+  on a Cell or on a colony mark does not.
 
 Read both of these on a real GPU. A software rasterizer renders this scene at
 about a frame a second, which is neither a frame budget nor a damping tail.
@@ -228,6 +245,24 @@ frame a second, which is not enough to resolve a 240 ms journey or to let
 OrbitControls' per-frame damping tail come to rest. Record the measured frame
 interval with every per-frame capture, and read the counters rather than the
 frames where the two disagree.
+
+⚠️ A headless Chromium answers `(hover: none)` unless it is launched with
+`--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4`.
+Every HUD hover rule is asked inside `(hover: hover)`, so without that flag a
+hover capture reads nothing and proves nothing.
+
+⚠️ A clipboard reading needs `Browser.grantPermissions`
+(`clipboardReadWrite`, `clipboardSanitizedWrite`) sent on the browser's own
+DevTools endpoint, with that socket held open for the whole capture — the
+override ends with the session that set it. A page on `localhost` may write
+the clipboard under a user gesture with no grant at all, so a `BLOCKED`
+reading needs an explicit deny.
+
+Root opacity in the table above is read after the subject's entrance. A new
+or switched subject's root is held at `0` until its plates are seated or one
+`flip` (120 ms) has passed, then rises over `reveal`; on an ordinary open
+every plate is first visible while the root is still at `0`, so the
+instruments rise together.
 
 ## Phone Layout
 

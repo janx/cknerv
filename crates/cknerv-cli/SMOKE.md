@@ -222,7 +222,8 @@ node-derived content hash, and matching asset taxonomy. Replacing this record
 must not change the canonical cells projection revision or counters.
 
 Each route emits a `{"kind":"heartbeat","revision":N}` frame after roughly
-five seconds without a data frame. A heartbeat confirms browser transport
+five seconds without a data frame, and one immediately when a subscriber
+connects with nothing to replay. A heartbeat confirms browser transport
 freshness; it does not imply that the CKB node tip advanced.
 
 When `recent_links` is non-empty, each link must include
@@ -343,17 +344,27 @@ Open `http://localhost:7001` (or whatever `--port` you used):
 - [ ] The CELL MESH panel shows a cell count
 - [ ] Cells appear in the galaxy as the chain advances
 - [ ] Clicking a cell selects it (selection ring appears)
+- [ ] The wheel zooms the stage smoothly, over the stage and over a rail
+      panel's values; over a panel that scrolls it scrolls the panel
+- [ ] After orbiting, `H` or a double-click on empty stage flies the camera
+      back to the fitted view (the PANELS menu's KEYS line names the key)
 - [ ] No errors in browser DevTools console
 - [ ] Tip advances steadily (watch the chain panel's tip readout)
 - [ ] After ~30 min: chain entity tip matches `curl get_tip_block_number`
-- [ ] No transport warning banner remains after both streams connect
+- [ ] No `CONNECTING DATA PLANE` band appears during boot over an open,
+      current socket (a caught-up subscriber is told at once), and no
+      transport band remains after both streams connect
 - [ ] On an idle chain, transport remains nominal for more than 15 seconds
 - [ ] DevTools Network → WS shows both streams receiving a heartbeat about
-      every five seconds when there are no data frames
-- [ ] Stop cknerv while leaving the page open: transport becomes
-      `DATA RETRYING`, then `DATA STALE` / `DATA FROZEN` after about 15 seconds
-- [ ] Restart cknerv on the same port: both streams reconnect and return to
-      `DATA LIVE` without reloading the page
+      every five seconds when there are no data frames, the first one
+      immediately after a caught-up connect
+- [ ] Stop cknerv while leaving the page open: the band reads
+      `STREAM INTERRUPTED`, then `DATA FROZEN` after about 15 seconds, and the
+      tab title leads with `FROZEN · ` once the chain stream is stale
+- [ ] Restart cknerv on the same port: both streams reconnect without
+      reloading the page, the band reads `DATA PLANE LIVE` over the channels
+      the outage was about for a moment and then leaves, and the tab title
+      drops `FROZEN · `
 - [ ] CKB node sync/IBD state remains visually separate from transport health
 
 On a phone, or a phone emulated at 393×659 and 852×393 (the contract and its
@@ -455,7 +466,9 @@ reads):
 - [ ] `PEER MESH` appends the reach bar and the country and client-version
       strips as plain rows of the panel — no `NETWORK ATLAS` heading, no strip
       captioned as a sample, the bar's own total in its caption rather than the
-      strips', provenance and each cohort's meaning on hover — while retaining
+      strips', provenance in each bar's gloss (its caption under a pointer,
+      the bar under keyboard focus) and each cohort's meaning in its segment's
+      gloss, read in the legend's own line — while retaining
       direct peer count and head consensus and adding no crawler scene
       objects
 - [ ] A same-height block hash mismatch shows `INCOMPATIBLE`; chain/cells keep moving
@@ -490,7 +503,8 @@ For a shallow reorg within the 48-block exact rollback window:
 - [ ] Invalidated real Cell witnesses briefly fracture inward
 - [ ] Only replacement-chain `birth` deltas produce Cell re-entry
 - [ ] Orphaned causal links, selections, and queued pulses do not return
-- [ ] After replay, both transport channels return to `DATA LIVE`
+- [ ] After replay, both transport channels are live again and no band
+      remains
 
 For a correction deeper than the retained canonical-anchor window:
 

@@ -740,7 +740,9 @@ Connection recovery follows a subscribe-before-ring-snapshot rule:
    or a full snapshot.
 3. Deduplicate by cursor in the live loop to close the ring/broadcast race.
 4. Send an application heartbeat every 5 seconds so clients can distinguish a
-   quiet chain from a half-open transport.
+   quiet chain from a half-open transport. A subscription with nothing to
+   replay is sent one at once, so a caught-up client reads live immediately
+   instead of five seconds later.
 5. Report broadcast overrun as `lagged`; never pretend the client is current.
 
 ### 8.3 Cell Columnar Snapshot
@@ -762,7 +764,9 @@ Large Cell snapshots have a dedicated little-endian binary format:
   and the aggregate view statistics segment, which describes the full retained
   set regardless of which rows this buffer carries.
 
-The HTTP response also exposes revision through `x-snapshot-revision`. Browser
+The HTTP response also exposes revision through `x-snapshot-revision` and the
+decoded body length through `x-snapshot-raw-length`, which is what lets the
+boot shell draw a compressed download as a fraction. Browser
 bootstrap probes `cells/snapshot.bin` first and falls back to JSON on a 404 or
 decode failure. WebSocket sends a binary resync snapshot only when the client
 opts in with `bin=1`; ordinary deltas remain self-describing JSON frames.
@@ -915,7 +919,9 @@ The HTML carries a full-viewport static startup layer beside the inert React
 root, so bundle download, snapshot transfer, decoding, and Canvas preparation
 never expose an empty page. Chain and Cell requests are observed per actual
 attempt; a binary-to-JSON fallback starts a fresh byte count, and a percentage
-is shown only for an unencoded response with a usable `Content-Length`. Eight
+is shown only when the decoded length is known: a usable `Content-Length` on an
+unencoded response, or `x-snapshot-raw-length` on a compressed columnar
+snapshot. Eight
 seconds without response or body activity changes the copy to a waiting state;
 thirty seconds exposes a manual reload of the current URL. Activity resumes the
 ordinary receiving state without cancelling or retrying the request.
@@ -926,6 +932,9 @@ has actually drawn. That one-shot signal removes the layer and releases the
 React root independently of the diagnostic `first_light`, fabric, data-plane,
 and seeding phases. A rendered empty stage is a valid handoff and carries a DOM
 empty/populating explanation; low frame rate cannot hold the startup layer.
+The layer leaves by a 400 ms fade that begins once the HUD's label face has
+loaded, or after one 260 ms reveal at most, and that runs under reduced motion
+too; the HUD's boot count-off starts when the layer is gone.
 DOM-only empty Review Lab routes report after their empty-state commit because
 those legal branches do not create a Canvas.
 
@@ -941,8 +950,9 @@ those legal branches do not create a Canvas.
   reconnect directly instead of relying on a close handshake that may never
   complete.
 - Stream health moves through connecting, live, retrying, resyncing, and stale.
-  The server heartbeat is 5 seconds; the app treats 15 seconds without a valid
-  frame as stale.
+  The server heartbeat is 5 seconds, with the first one sent at once to a
+  subscriber that has nothing to replay; the app treats 15 seconds without a
+  valid frame as stale.
 
 ### 10.2 Pure Reducer Cache
 

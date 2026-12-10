@@ -407,7 +407,15 @@ a prefix, fetched from the node through
 shorter than the Cell, and it is there in every mode, index or none. A click on
 a segment row — in this same zone, a hand's width above the bytes it names —
 moves the dump to that segment's bytes and lights them; a click on a byte gives
-the reading back to the pointer. The dump and its foot line are the one thing
+the reading back to the pointer. The dump keeps one selection, its own: a
+mouse's drag extends it byte by byte and, past the dump's top or bottom edge, a
+row per move; Shift extends it from the anchor; the arrow keys move it; and the
+desktop dump takes no browser selection beside it (a phone's dump keeps the
+browser's, and a finger's drag scrolls). The byte under a mouse and its ASCII
+twin wear an outline in their segment's ink. `COPY` — or Ctrl/⌘+C on the dump —
+copies the selection, else the whole payload, as `0x…`; while the browser holds
+only part of what `COPY` names it reads `COPY HELD` and answers with the count
+it took (`COPIED 4,096 B`). The dump and its foot line are the one thing
 here that waits on the scan: they light at the instant the reading finishes
 decoding, because a dump lit before the line that says what its bytes mean would
 be read as noise. Hex only: a payload the chain stores as bytes is read as
@@ -698,8 +706,12 @@ the floating PEER and NODE cards, never to this rail. A valid atlas record adds
 a reach bar and country and client-version strips as more rows of that same
 panel rather than a titled sub-section: one network read at two distances, near
 rows measured over our own links and far rows indexed by the crawl. The shared
-`Crawler atlas · round N · as of #block` provenance waits on hover, which is
-also where a bar's whole segment list and a strip's whole bucket list wait.
+`CRAWLER ROUND N · AS OF #block` provenance is each bar's own gloss: the legend
+line under a bar gives way to it while a pointer rests on the bar's caption or
+a keyboard's focus stands on the bar. A segment answers in that same line —
+its name, its count and its share, and on the reach bar what the cohort means
+— under a pointer, an arrow key or a tap, so the slivers a legend cannot name
+are read one at a time in the HUD's own ink, never from a browser tooltip.
 
 The reach bar is `NAMED BY THE NETWORK · N PEERS`, three segments running from
 the peers no dial ever got an answer out of, through the peers that answered
@@ -716,10 +728,11 @@ three counts rather than only the ones that fired — which also means what it
 prints always adds up to the number in its own caption, and a reader can check
 that nothing was folded away.
 
-`verifiedUnavailablePeers` is on that bar's hover rather than in it. It is the
-one count here that cuts across two of the three segments instead of joining
-them, so it can never be a fourth width, and the hover is where it costs no
-line — the same place every other number on these rows says what it counts.
+`verifiedUnavailablePeers` is in that bar's gloss rather than in the bar. It is
+the one count here that cuts across two of the three segments instead of
+joining them, so it can never be a fourth width, and the bar's own gloss — its
+caption under a pointer, the bar under a keyboard's focus — is where it costs
+no line.
 
 What may appear here at all is a fact about the NETWORK; what may not is a fact
 about the crawl that read it. The median crawler dial went because it measured

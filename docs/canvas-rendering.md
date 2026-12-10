@@ -153,10 +153,11 @@ and Cell snapshot requests before loading the selected App/Review Lab,
 after both data responses and the two required modules (the view and
 `react-dom/client`) are ready and both diagnostic hooks have settled. The Cell
 bootstrap prefers the gzip-negotiated columnar endpoint and falls back to JSON
-if binary loading or decoding fails. Because browser fetch readers expose
-decoded bytes while `Content-Length` can describe encoded bytes, compressed
-progress stays byte-counted and indeterminate rather than showing a false
-percentage.
+if binary loading or decoding fails. Browser fetch readers expose decoded
+bytes while `Content-Length` describes encoded bytes, so a compressed
+response's progress is drawn against the decoded length the server names in
+`x-snapshot-raw-length`. A response that arrives without that header stays
+byte-counted and indeterminate rather than showing a false percentage.
 
 Module loading has its own boot-record states and clock. A required chunk's
 failure is shown by the static error surface with `RELOAD`; the two diagnostic
@@ -177,6 +178,12 @@ legal empty state and does not depend on the `first_light` smooth-frame gate,
 fabric rest, stream readiness, or optional enrichment. Review Lab Canvases use
 the same post-render signal; a Lab with no source Cell uses its committed DOM
 empty state as the equivalent presentation proof because it mounts no Canvas.
+Once presentation is proven the layer waits for the HUD's label face before it
+begins to leave, so the labels behind the fade are already set in their own
+face. The view chunk asks for that face as it evaluates (`primeHudLabelFace`),
+and the wait (`shellFaceWait`, `ui-app/src/boot-shell.ts`) never lasts longer
+than one `reveal` (260 ms); a missing `FontFaceSet` or a failed load leaves at
+once.
 A render error caught by the root boundary (`ui-app/src/startup.tsx`) is shown
 by that layer while it stands; once it is leaving or gone, the view's own
 `RenderFaultNotice` (the frame the GL-loss notice wears, with the error's text
@@ -326,7 +333,9 @@ The production Canvas uses:
 - scene background `#02030a`, with the same colour as CSS below the canvas for
   the window before the first frame;
 - quality-limited DPR, never below CSS-pixel density; and
-- damped orbit control with damping factor `0.08` and distance range `4..400`.
+- damped orbit control over the distance range `4..400`. The damping is
+  `0.08` per sixtieth of a second, written for each frame's length, and the
+  wheel is the stage's own eased dolly (the camera's physics, below).
 
 These are composition defaults rather than wire contracts. A change still
 requires desktop and narrow-layout review because camera composition controls
@@ -341,11 +350,49 @@ fills — while the HUD root stands inside the safe area and still bounds the
 hole, so the galaxy is never fitted under a notch or a home indicator. Both
 the camera and OrbitControls start from the same fitted pose, without a
 temporary default or a dependency on boot/data readiness. Only viewport
-dimensions and user-selected panel layouts can update that frame. Boot
-banners, panel reveals, fonts, and enrichment arrival do not reposition the
-camera. Inspection still uses live occlusion rectangles to place its cards. A
-user orbit or a memory-route flight takes camera ownership for the session,
-including after the gesture or flight has ended.
+dimensions and user-selected panel layouts can update that frame. A rail
+panel the reader switches off stands for its exit first, so the frame is read
+again once it has left. Boot banners, panel reveals, fonts, and enrichment
+arrival do not reposition the camera. Inspection still uses live occlusion
+rectangles to place its cards. A user orbit, a wheel notch or a memory-route
+flight takes camera ownership, including after the gesture or flight has
+ended, until the reader asks for HOME.
+
+The camera's physics is `ui-app/src/camera-physics.ts`: pure functions, run by
+two frame loops. `OrbitPhysics` in `App` runs at R3F priority `-2`, ahead of
+the controls' own update at `-1`; `CameraFraming` runs the fit.
+
+- **Damping is a rate.** `orbitDampingForDelta` writes the controls' damping
+  factor for each frame's length: `ORBIT_DAMPING_PER_60HZ_FRAME` (0.08) per
+  sixtieth of a second, so a release glides on one clock at 30, 60 or 120 Hz.
+  A frame after a stall is charged `CAMERA_MAX_STEP_SECONDS` (0.1). Under
+  reduced motion damping is off and the camera stops where the hand stopped.
+- **A press catches the glide.** A press on the stage that starts a gesture
+  spends the controls' pending rotate and pan without moving the camera
+  (`catchOrbitGlide`, through the controls' public surface) and lets the
+  wheel's dolly go. The catch's own two `change` events are not a gesture:
+  `gesture.catching` keeps them from the picker and from camera ownership.
+- **The wheel is eased.** `App` hears `wheel` on the window in capture and
+  takes only the stage's (`stageTakesWheel`): the canvas, and a rail panel's
+  leaves outside a pane that overflows. An overflowing pane scrolls. The Cell
+  card, the byte reader, the network cards, the PANELS menu, the Jukebox and a
+  phone's sheet keep their own wheel. A notch moves a target distance by
+  `WHEEL_NOTCH_SCALE` (0.95, by the sign of `deltaY`), held to `4..400`, and
+  the camera follows it in log distance toward the orbit target on the route
+  camera's law (`STAGE_CAMERA_RESPONSE`, 6.5 per second). Under reduced motion
+  a notch lands in the next frame. The controls report `start`, `change` and
+  `end` for a notch as they did, so picking, ownership and the sampler answer
+  it unchanged. A touch pinch stays with OrbitControls.
+- **A fit flies.** The first fit stands at once. Every later fit of a camera
+  nobody has taken flies to the new pose on the same law (`stepCameraFlight`:
+  the target slides and the camera swings round it), and lands at once under
+  reduced motion. A hand or a new route flight ends it where it stands.
+- **HOME.** `H`, or a double-click on empty stage, flies the camera to
+  `cameraPose(frame)` and gives it back to the frame; a route-camera session
+  ends with it. The key is bare `H` while nothing else holds the keyboard — a
+  field, a menu, the byte dump (`stageHomeKey`). The double-click is one R3F
+  found nothing under, outside every rail panel's box, and not a double tap
+  (`stageHomeDoubleClick`). The PANELS menu's KEYS line names the key.
 
 On the phone layout class (§5.4) the frame is the stage between the bar and
 the module tabs, and a sheet that opens over part of that stage does not refit
@@ -360,8 +407,12 @@ shifted projection. A view offset is not a pose, and a user-owned camera keeps
 its pose through it.
 
 The startup layer covers rather than hides the App, and `#root` is inert until
-the layer finishes its 400 ms fade (or is removed immediately for reduced
-motion). Canvas measurement and rendering therefore run at final geometry.
+the layer finishes its 400 ms fade. The fade runs under reduced motion too — a
+DOM surface may fade; only the layer's loops stop — and the fading layer
+carries no status line. The HUD's boot count-off starts from the layer's
+removal (`boot.shell`: `none`, `standing`, `gone`), not from the frame the fade
+begins, so no beat of the count runs under a visible wordmark. Canvas
+measurement and rendering therefore run at final geometry.
 The handoff does not replace the Canvas or camera, and it cannot reset a pose.
 
 Regression checks must compare camera position, orientation, and projection
@@ -430,6 +481,13 @@ clear route segment or appears once in its plate heading. The full-stage SVG
 draws leaders below the plates and masks every plate, the name chip, and
 visible HUD rectangles; this includes the transparent specimen window, so a
 line cannot show through the main-Canvas portrait.
+
+A fact selected in `SCAN·01` reaches the stage. The overlay root writes the
+fact's colour once (`--cell-accent` and its three alphas), and what ties the
+selected fact to the Cell reads it (`CELL_ACCENT_VAR`): the analysis leader with
+its dot and tag, the reticle, and the plate's own edge, head rule and title.
+They cross on `flip` together. The leaders to the other instruments stay rose:
+they tie the Cell to `CELL SCAN` and `SCAN·02`, not to the fact.
 
 A leader never vetoes a seat. Where the canonical orthogonal router cannot
 reach a seated plate, that plate keeps its seat and takes a DEGRADED leader:
@@ -545,7 +603,12 @@ instrument's own name and travels with the plate. A landing mid-journey
 retargets from the interpolated position, camera motion snaps every journey to
 its end, a first paint never travels, and a new Cell's instruments arrive with
 the overlay's own entrance rather than flying from the seats of the Cell just
-closed. Reduced motion writes the final transform at once. `seatTweens` counts
+closed. A Cell-to-Cell switch plays that same entrance: in the layout effect
+keyed on the Cell, the root drops dark before the new Cell is painted
+(`rearmCellInspectionEntrance`), the last Cell's seats are withdrawn so nothing
+stands or travels on them (`withdrawConstellationPicture`), and the register,
+keyed by Cell id, mounts dark for the walk to light. Reduced motion writes the
+final transform at once. `seatTweens` counts
 one per animated seat change, not one per plate.
 
 The frame writer locks valid plate coordinates while the projected Cell drifts.
@@ -561,8 +624,13 @@ inter-route clearance, labels, and masks. A viewport or HUD change can therefore
 retain a still-valid presentation while canonical work continues; a plate whose
 seat the current anchor has entered, or one off-stage, is withdrawn on its own
 and clears the portrait scissor with it, while a route-only failure hides the
-leaders. The root itself is never hidden because a solve is pending — only for
-an off-screen anchor and for the exit — and the early return that keeps a
+leaders. For a subject already shown, the root is never hidden because a solve
+is pending — only for an off-screen anchor and for the exit. A new subject is
+the exception: its root is held dark until every plate it seats is standing,
+or until one `flip` (120 ms) has passed since the frame writer first asked to
+show it (`holdConstellationReveal`, `constellationRevealHeld`), so the
+instruments arrive in one fade instead of cutting into a root already part-way
+up. The early return that keeps a
 finished picture accepts an `unavailable` layout as a complete answer. The
 cursor never drains synchronously to meet that
 presentation deadline. Stage, font or content measurements, open slots, and HUD
@@ -588,7 +656,7 @@ cursor and does not prepare, revalidate, or solve routes while the camera moves.
 gesture events: world position and orientation are converted to a conservative
 CSS-pixel drift at the selected Cell's distance, and the projection matrix is
 compared directly. This covers orbit dragging, its damping tail, wheel/dolly,
-route flights, resize/FOV changes, and standalone Labs. Motion opens on any
+route flights, fit and HOME flights, resize/FOV changes, and standalone Labs. Motion opens on any
 frame whose drift exceeds `CONSTELLATION_CAMERA_MOTION_PX` (3 CSS px) or whose
 projection changed. Rest requires `CONSTELLATION_CAMERA_SETTLE_FRAMES` (3)
 consecutive frames and `CONSTELLATION_CAMERA_SETTLE_MS` (40) at or under
@@ -616,7 +684,8 @@ hidden until a canonical, validated provisional, or panel-only presentation
 writes its complete placement; a matching previous placement signature alone
 does not make the replacement host ready. During motion, already positioned
 hosts remain visible, while fresh hosts wait and the reticle/name chip continue
-tracking the Cell. The portrait origin is available only while the current
+tracking the Cell (inside a new subject's reveal hold, at most one `flip`, the
+root that carries them is still dark). The portrait origin is available only while the current
 specimen host is present, positioned, and visible. Unmounting or removing a
 panel releases its positioned-host reference. A dossier rendered with no frame
 writer takes the DETACHED channel instead
@@ -737,6 +806,74 @@ The warm Cell palette is centralized in `packages/ui/src/visualPalette.ts`:
 rose, crimson, amber, ember, warm white, and violet. Peer scaffolding stays in
 the cyan, ice, blue, violet, and cold-white family. Collapsing those planes into
 one color family is a visual-language change, not a local styling adjustment.
+
+### 6.1 Time
+
+Time is a ladder like colour, type and alpha: `HUD_MOTION` in
+`packages/ui/src/components/hud/hudTheme.ts`, whose comment is the authority
+for each rung. A change picks its rung by what moves, not by how long it
+should take, and `hudDiscipline.test.ts` parses every `transition:` and
+`animation:` string in the overlay against it.
+
+| Rung | ms | What moves on it |
+|---|---|---|
+| `flip` | 120 | A state change with no travel, and every exit: a row's wash, a lamp, the QUALITY diamond sliding to the chosen tier, a card, menu or rail panel leaving |
+| `seat` | 240 | Something already here moving to a place it will keep: a plate's journey, the rails and the alarm when the room above them changes, a rail panel whose neighbour came or went, the PING strip's paper |
+| `reveal` | 260 | Something becoming visible in place: the card chassis, a staged row, a menu, a top-band tenant, a rail panel summoned after the page |
+| `enter` | 360 | Something arriving with a shape: every fill the rails draw (`barFillStyle`), the TIP numeral's kick on a block |
+| `linger` | 700 | A beat held so it can be read: `DATA PLANE LIVE` after an outage |
+| `grow` | 1,200 | A change with a shape to watch: births, nerve growth, the corona's arrival |
+| `hold` | 2,400 | A state kept alive after its cause is over: LINK LOST retention, a copy acknowledgement |
+
+The rules below are structure, not styling; each has a sweep or a pinned test.
+
+- **A surface that comes and goes has a presence.** `usePresence` and
+  `usePresenceSlot` (`packages/ui/src/hooks/usePresence.ts`) light a surface
+  on `reveal` when it opens after the page, fade it on `flip`, inert, before
+  it unmounts, and bring it back from where it was if it is reopened
+  mid-fade. The PANELS menu, the STAGE CELLS chip, the top band's tenants, the
+  replay plate, SND·06's panel and every desktop rail panel wear it. A
+  surface standing at the first frame owes no entrance.
+- **A thing known before it was lit comes up from the ghost.** The keyframe
+  `cknerv-hud-light` (`HUD_LIGHT_KEYFRAME`) starts at `REVEAL_GHOST_OPACITY`,
+  not at nothing: an evidence row whose record landed after the walk had
+  passed it, an outbound link's DOSSIER answering the rows it stood in ghost
+  ink while the crawler was asked, a rail panel summoned after the count-off.
+- **A rail that changes is not a cut.** The panels that stay travel to their
+  new places on `seat` by a measured FLIP (`RailMembershipFlip`,
+  `railFlip.tsx`): each standing panel's box is read before and after the
+  commit that changes the membership, and a Web Animation with no fill carries
+  it, so nothing is left on the element and the final box is the layout's.
+- **A reading arrives in ink, never in layout.** A line that comes and goes
+  holds its room (the NODE card's stance caption and lag box, the PEER card's
+  LINK LOST banner and mining question), a staged evidence row rests at the
+  ghost with its value dark until the walk reaches it, and ASSET reserves
+  ghost rows for a record on its way only when the Cell carries a type script.
+  `ExactOnTap` lays a figure's exact reading over the row beneath it
+  (`EXACT_READING_OVERLAY`) and takes no room.
+- **A clock holds its length while it counts.** Every age pads its second
+  unit (`1M 09S`, `2H 05M`), link uptime and stream silence included. The Cell
+  chip's AGE ticks in a leaf of its own inside the room of its tier's widest
+  age; a spent Cell's AGE is the span from its birth to its death and does not
+  tick. CELL·03 prints no rate it has not measured: until two samples span a
+  block its hero is a dim dash in the room the reading will take.
+- **An instrument writes on fixed paper.** The PING strip puts each sample in
+  the next of twenty-four slots and scrolls full paper left on `seat`; the
+  PULSE trace is sampled on the paper's own grid (a device pixel apart at a
+  scale of two or more), so a beat translates rigidly.
+- **The tip acknowledges a block.** CKB·01's numeral kicks once, on `enter`,
+  when the tip advances by exactly one (`tipAcknowledges`), and stays still
+  for a panel opening, a catch-up, a reorg, a replay and reduced motion.
+- **An outage ends by saying so.** A fault the band showed for a `hold` ends
+  with `DATA PLANE LIVE` over the channels it was about, for a `linger`, and
+  then the band leaves on `flip`. The tab title is a readout
+  (`hudDocumentTitle`): `CKNERV · #<tip>`, led by `FROZEN · ` only while the
+  tip itself is frozen — the chain stream stale, or the node unreachable
+  behind a live socket (`titleTipFrozen`).
+
+Reduced motion follows `MOTION_POLICY` (§17): a DOM surface may fade but not
+loop or travel, so a presence still fades while a FLIP, the diamond's slide
+and a fill land at once.
 
 ## 7. Cell Field Architecture
 
@@ -884,7 +1021,8 @@ bound (kept as the fallback for an index with no admitted entry). Galaxy spin
 keeps its exact per-cell bound.
 
 While the camera is being moved — by a drag, by OrbitControls' damping tail
-after a release, or by a `ConsensusRouteCamera` flight — the picker skips
+after a release, by the wheel's dolly, by a `ConsensusRouteCamera` flight, or
+by a fit or HOME flight — the picker skips
 hover probes (pointer moves) and rebuilds once, lazily, on the first probe
 after the motion settles. Pointer-down, click, double-click and context-menu
 raycasts are answered throughout, pointer-down from a precise snapshot, so a
@@ -1969,15 +2107,24 @@ not an expensive topology rebuild.
 
 ### 11.1 Ownership rules
 
-- Main `OrbitControls` owns background orbit gestures.
+- Main `OrbitControls` owns background orbit gestures: the drag, the pan and
+  a touch pinch. The wheel, the press that catches a glide, and HOME are
+  `App`'s (§5.2); `App` reports a wheel notch to the controls' listeners as
+  `start`, `change` and `end`.
 - `CellPicker` owns Cell click resolution but suspends its hover probes while
   the camera is in motion — a drag, the damping tail OrbitControls runs after
-  a release, or a route-camera flight. The window opens on the controls' own
+  a release, a route-camera flight, or a fit or HOME flight. The window opens on the controls' own
   `change` and closes on projected drift (§11.3), so the tail costs the picker
   three still frames rather than the 1.7–2.5 s the event latch used to run
   for. Design note: the hover affordance (cursor, focus envelope) is therefore
   absent while the scene is still visibly moving after a fling and returns as
-  soon as the drift is spent. Presses and clicks are never suspended: R3F takes a click's target
+  soon as the drift is spent. A still pointer is re-asked on each edge of that
+  window (`orbitHoverResync`, one `events.update()` from
+  `CameraMotionSentinel`): where motion begins, so the hover leaves the Cell
+  that slid away under a wheel zoom, and where it settles, so the Cell now
+  under the pointer answers — and once more on the frame the wheel's dolly
+  lands (`wheelDollyLandingResync`), because the window closes while the last
+  per cent of an eased notch is still moving. A touch pointer is not re-asked. Presses and clicks are never suspended: R3F takes a click's target
   from the pointer-down raycast and reports a click that hit nothing as a
   miss, so a click on a Cell during motion still selects it and
   `onPointerMissed` behaves exactly as at rest.
@@ -1987,8 +2134,10 @@ not an expensive topology rebuild.
   once per frame after the controls' update (`settleOrbitCameraFrame`), and
   `ConsensusRouteCamera` publishes
   `automationActiveRef` while a transition, release hold, or queued
-  transition is live. The picker consumes the OR of the three
-  (`orbitPickingSuspendedRef`); the adaptive-quality sampler consumes the
+  transition is live, and `CameraFraming` publishes `stageFlightActiveRef`
+  while a fit or HOME flight is. The route camera's flag is also
+  `CameraFraming`'s ownership signal; the stage flight's never is. The picker
+  consumes the OR of the four (`orbitPickingSuspendedRef`); the adaptive-quality sampler consumes the
   same OR widened by the un-moved press (`orbitInMotion` →
   `cameraMotionActiveRef`) and drops those frames from its sample (§13).
 - Selected-Cell leaders use their own actual camera pose/projection detector
@@ -1997,7 +2146,16 @@ not an expensive topology rebuild.
   seats remain available. A fresh selection or newly opened plate stays hidden
   until that exact DOM host receives a valid seat; after the bounded stable
   window, current geometry is revalidated and the resumable layout cursor
-  restores every valid leader.
+  restores every valid leader. A switch to another Cell withdraws the last
+  Cell's picture first (§5.3), so none of its plates stays up for the new one.
+- The stage cursor has one resolver, `cellCanvasCursor(picker, causal, peer,
+  stageHeld)`, and every writer of the canvas cursor calls it. At rest it is
+  the arrow, `pointer` over a pickable entity, and `grabbing` from the move
+  that turns a press into a drag until the release. The held word is
+  `data-stage-held` on the canvas (`stageHeldWord.ts`), written by `App`'s
+  window pointer listeners. It lives on the canvas because OrbitControls
+  listens on the document and takes no pointer capture, so the cursor a reader
+  sees is the hit-tested canvas's own.
 - The scissored Cell portrait owns pointer input within its DOM rectangle and
   disables main Galaxy controls until release.
 - Pointer miss and Escape clear inspection only when no other gesture owns the
@@ -2042,7 +2200,7 @@ pose change in CSS pixels at the orbit target's depth (`poseDriftPx`, the same
 reading the selected-Cell leaders settle on, §5.3) and closes the window after
 `ORBIT_CAMERA_SETTLE_FRAMES` (3) consecutive frames at or under
 `ORBIT_CAMERA_REST_DRIFT_PX` (1). Measured against the controls' own damping
-curve (`dampingFactor` 0.08, 1,158 px per radian at the default pose), a
+curve at 60 Hz (0.08 a frame, 1,158 px per radian at the default pose), a
 release of 0.02 / 0.1 / 0.3 / 1.0 radians closes at frame 19 / 38 / 51 / 66
 instead of 104 / 122 / 135 / 151 — 3.2x to 5.5x sooner, and a hand produces
 the weak end of that range, since a radian of pending orbit is a thousand
@@ -2062,6 +2220,80 @@ picking under itself. Correctness of the hit index is not this window's job in
 either case: the picker re-validates against its own drift envelope (1.5 px)
 on the first probe it answers, which is exactly the state closing early hands
 it.
+
+### 11.4 Answering the hand
+
+Every surface a pointer can land on answers it, and the answer takes time
+from the ladder in §6.1.
+
+- Hover is asked only of a pointer that can hover (the theme's
+  `(hover: hover)` block); every HUD control answers a press on the
+  down-stroke; the page draws no tap rectangle and no rubber band under the
+  instrument.
+- A row's hover and selection wash stands in a child of its own and fades by
+  opacity (`FadingWash`, `useRowHot`), because a background cannot ease
+  between transparent and a gradient.
+- On the stage, a hovered colony mark — a measured peer, a sighted bead, a
+  cohort's nucleus, the LOCAL anchor — rises and falls on one eased level
+  (`stageAnswerEase`), and the mark the pointer left keeps its place while it
+  fades: the colony owns one pair of hover slots (`makeColonyHoverUniforms`)
+  that every colony material reads. A selection reticle arrives on `flip`
+  instead of standing whole on its first frame.
+- A network card clicked away leaves through its fade as a Cell card does
+  (`useSceneInspectionExit`), and a card that mounts while another is leaving
+  enters on the chassis's one entrance. The Cell braid is canvas and cannot
+  take a CSS fade: it is told when the card's exit begins and stops at the
+  fade's middle (`cellPortraitBraidStands`), at once under reduced motion, so
+  it never stands alone on the stage after the card has gone.
+- The PANELS menu stands on an opaque ground and hears a press outside it in
+  capture, so a press on another control closes the menu through its fade and
+  still does what it was for.
+- A native `title` is kept for text a pointer finds clipped
+  (`titleWhenClipped`); the Cell card names no text a tooltip would only
+  repeat.
+- The two rails answer a pointer by one rule (`HUD_RAIL` and
+  `HUD_RAIL_POINTER_RULES` in `hudTheme.ts`). A panel's ground is the
+  stage's: a drag, a wheel and a hover over it reach the canvas on either
+  side of the screen. A pane (`RailPane`: a viewport and the scroller inside
+  it) takes the pointer only while it overflows, read from the same overflow
+  reading its gauge shows. A leaf that answers a pointer — a control, a link,
+  a titled value, a segment with a gloss (`data-hud-answers`) — opts back in,
+  and a panel that is counting in at boot or leaving answers nothing. A wheel
+  over such a leaf is still the stage's (§5.2); only a pane that overflows
+  keeps its wheel.
+- A desktop scroller wears the gauge a phone page wears (§5.4): the rails'
+  panes in the rails' orange and the capped Cell register in its plate's
+  accent, with the native bar hidden under it. The gauge's parts stand over
+  the scroller's edge, so a pane keeps its whole width, and the register's
+  foot fade is the gauge's after edge — it stands only while there is more
+  below.
+- A long value is taken with a press. The row, masthead id or transaction
+  line that prints it shortened is the control — never a `<button>`, so its
+  text stays selectable, and a press that ends a drag-select copies nothing.
+  The whole value goes to the clipboard through the one writer
+  (`useCopyAcknowledge`), and the label — or, on a line that has none, the
+  printed value — reads `COPIED` or `BLOCKED` for one `hold`, in a cell the
+  stylesheet reserves so the answer moves nothing. A row the scan has not
+  lit yet copies nothing. Peer, node and payout ids are shortened by one
+  function (`idHead`): eight characters after the constant `Qm` or `0x`.
+- An explanation is set by the HUD rather than by the browser. A segmented
+  bar's legend line is a gloss line (`glossLine.tsx`): under a pointer, a
+  keyboard's focus or a tap it reads the segment's name, count and share in
+  the segment's hue, crossed on `flip` in ink while the legend keeps its
+  box. The bar is one keyboard stop whose arrow keys walk its segments, and
+  the bar's own gloss carries what used to be its tooltip. The cohort card's
+  rows carry their sentences the same way: a row that has one wears a dim
+  `◇` one row gap after its word, and its sentence is read in a plate laid
+  over the card's footer (`GlossPlate`). The plate is out of flow, so the
+  card keeps its box in every state; it hangs below the card, or rises from
+  the footer's foot where it would leave the viewport (`glossPlateAnchor`,
+  read once when a gloss lights). The source chip prints the index's fault
+  cause while ckbadger is in error, incompatible or stale; on a phone the
+  cause gives way before the status word and is cut in its own dim ink.
+- A scene card stands on device pixels. Its frame writer rounds the card's
+  translate and its tether's offset to the device grid
+  (`snapToDevicePixel`), because a composited card left on a fraction of a
+  device pixel has all of its text resampled at a pixel ratio of 1.
 
 ## 12. Clock and Determinism
 
@@ -2236,9 +2468,10 @@ tier cascade only lowers GPU cost, so a step-down bought on a main-thread cost
 buys nothing back and the next block pays it again. A frame is inside a motion
 window when a pointer gesture is
 held (`OrbitControls` `start` to `end`, an un-moved press included), the
-camera moved during the last settled frame (a drag, or the damping tail after
-a release), or a route-camera flight owns the camera. `App` settles the OR of
-the three once per frame (`CameraMotionSentinel` → `cameraMotionActiveRef`,
+camera moved during the last settled frame (a drag, the damping tail after
+a release, or the wheel's dolly), or a flight is moving the camera — the
+route camera's, or the stage's own fit or HOME. `App` settles the OR once per
+frame (`CameraMotionSentinel` → `cameraMotionActiveRef`,
 §11.1) and hands it to `AdaptiveQualityController` as `motionActiveRef`, the
 same way replay hands it `hydrationActiveRef`. Rationale, measured
 2026-08-28: a 4 s orbit drag at 35 fps, counted, stepped a settled page
@@ -2368,8 +2601,10 @@ current staged structure.
   a bounded link list is trimmed once at finalize rather than front-shifted on
   every append.
 - The HUD's 1 Hz clock is a store with leaf subscribers (`hudClock`): the
-  uptime, freshness and silence readouts re-render per tick, while the overlay
-  root and its memoized panels render on data changes only. Producer standings
+  uptime, freshness and silence readouts and a live Cell chip's AGE
+  (`CellChipAge`) re-render per tick, while the overlay root and its memoized
+  panels render on data changes only. A spent Cell's AGE is a fixed span and
+  subscribes to nothing. Producer standings
   reach the colony by reference and are read once a frame by identity, so a
   block moves one instanced lane without a React render in the colony.
 - Render-set cursors turn adjacent journals into slot-local changes.
@@ -2583,7 +2818,7 @@ current staged structure.
   count, pick-size epoch, detail epoch, viewport, projection — allocates
   nothing when it does, budgets camera drift against its own envelope, and
   suspends hover probes while the camera is in motion: a drag, the damping
-  tail, or a route flight (§7.5, §11.1). Two of those inputs no longer cost a
+  tail, the wheel's dolly, or a flight (§7.5, §11.1). Two of those inputs no longer cost a
   whole re-projection. A DETAIL-epoch bump patches instead: the near set that
   crosses the detail line is capped at twelve identities, so the picker diffs
   one byte a slot, re-projects only the crossed slots through the index's own
@@ -2598,7 +2833,7 @@ current staged structure.
   patches, with no long task left in the tail. The gesture-start press is
   unchanged by design and still costs its rebuild.
 - Adaptive quality never samples a motion window: frames inside a held
-  gesture, the damping tail or a route flight are dropped from the sample the
+  gesture, the damping tail, the wheel's dolly or a flight are dropped from the sample the
   way hidden-tab and replay frames are (§13).
 - Diagnostics cost nothing when off: every probe site is a boolean gate and
   the always-on counters are integer increments (§19.5). The set includes the
@@ -2714,8 +2949,12 @@ Reduced motion preserves the complete semantic result:
 - input and camera response remain live; and
 - no extra event is generated to compensate for removed motion.
 
-The startup mark and ambient breath stop under `prefers-reduced-motion`, and a
-successful view handoff removes the startup layer without a fade.
+The startup mark and ambient breath stop under `prefers-reduced-motion`. A
+successful view handoff still fades the startup layer: a fade is allowed, a
+loop is not (`MOTION_POLICY`, `hudTheme.ts`). The same policy governs the HUD:
+a surface may fade in and out, while anything that travels — a rail panel's
+FLIP, the QUALITY diamond, a bar fill — lands at once, and a stage event shows
+its end state (the corona stands whole, the braid leaves with the card).
 
 Color is reinforced by geometry, timing, labels, and focus state. Warm versus
 cool palette separation is important, but provenance and selection must not be
@@ -3150,7 +3389,13 @@ A hidden-tab or frozen-tab return is its own gate (`run-hidden.mjs` /
 the tab for a long absence, then confirm on return that the chain caught up
 through patched applies with no full render-set rebuild (`__fabricStats().topology`
 shows 0 full/unchained/stale) — the real cost of a long absence is one large
-catch-up flush, not a rebuild storm.
+catch-up flush, not a rebuild storm. A visible headless page ignores
+`setWebLifecycleState frozen`; pausing it through the debugger
+(`Debugger.pause`) is what stops its frame clock. The first frame back carries
+the whole absence as its delta. The sim clock keeps that leap, and the two
+ambient turns do not: the canopy's turn and the colony's counter-turn are
+charged `AMBIENT_TURN_MAX_STEP_SECONDS` (0.1) at most for a frame
+(`ambientTurnSeconds`), so the scene a reader returns to has not swung.
 
 ## 20. Change Checklist
 
@@ -3236,6 +3481,14 @@ Before merging a Canvas change, answer:
 | A phone's entity cards: the held seat and the pages | `packages/ui/src/components/sceneInspection.tsx`, `packages/ui/src/derives/entityCardPages.derive.ts`, `packages/ui/src/components/hud/PhoneEntityCard.tsx` |
 | Paged plates and the scroll gauge | `packages/ui/src/components/hud/PlatePages.tsx`, `packages/ui/src/components/hud/ScrollGauge.tsx` |
 | HUD wall clock | `packages/ui/src/components/hud/hudClock.tsx` |
+| The motion ladder, the reduced-motion policy, the keyframes, and the sweep that holds them | `packages/ui/src/components/hud/hudTheme.ts`, `packages/ui/__tests__/components/hud/hudDiscipline.test.ts` |
+| Presence of a surface that comes and goes, and the rails' FLIP | `packages/ui/src/hooks/usePresence.ts`, `packages/ui/src/components/hud/railFlip.tsx` |
+| The stage cursor, the held word, and the eased stage answer | `packages/ui/src/derives/cellInteraction.derive.ts`, `packages/ui/src/components/stageHeldWord.ts`, `packages/ui/src/derives/stageAnswer.derive.ts` |
+| The startup layer's handoff, its face wait, and the boot count-off | `ui-app/src/boot-shell.ts`, `packages/ui/src/boot/bootSequence.ts` |
+| The tab title | `packages/ui/src/derives/documentTitle.derive.ts` |
+| The rails' pointer rule and their scroll panes | `packages/ui/src/components/hud/hudTheme.ts` (`HUD_RAIL`), `packages/ui/src/components/hud/railPane.tsx` |
+| Copy on press and the one id shortener | `packages/ui/src/hooks/useCopyAcknowledge.ts`, `packages/ui/src/components/hud/primitives.tsx` (`useCopyControl`, `CopyText`, `AcknowledgedWord`), `packages/ui/src/derives/idHead.derive.ts` |
+| Gloss lines | `packages/ui/src/components/hud/glossLine.tsx` |
 | Render diagnostics | `packages/ui/src/tweaks/RenderStatsSampler.tsx`, `packages/ui/src/tweaks/performanceProbeStore.ts`, `packages/ui/src/tweaks/gpuTimerQuery.ts`, `packages/ui/src/tweaks/nonEmptyGpuProbeCallbacks.ts`, `packages/ui/src/tweaks/gpuUploadLedger.ts`, `packages/ui/src/components/hud/RenderStatsPanel.tsx` |
 | Always-on churn counters and their window hook | `packages/ui/src/nerve/fabricStats.ts`, `packages/ui/src/nerve/blockFrameStats.ts`, `packages/ui/src/nerve/bridgeStats.ts`, `packages/ui/src/geometry/neighborGraphBuilderStats.ts`, `packages/ui/src/derives/colonyStats.ts`, `packages/ui/src/geometry/cellPickStats.ts`, `packages/ui/src/derives/producerOriginStats.ts`, `packages/ui/src/nerve/pulseStats.ts`, `ui-app/src/pulse-stats-hook.ts` |
 | Deterministic browser review | `ui-app/VISUAL_REVIEW.md`, `ui-app/src/ProtocolEventLab.tsx` |
@@ -3256,7 +3509,7 @@ Before merging a Canvas change, answer:
 | Rewrite echo | A compact visual witness of the invalidated canonical suffix |
 | Measured peer | A peer present in observed local-node entity state |
 | Inferred peer | A seeded presentation node used to make propagation context legible |
-| Motion window | The frames of a held pointer gesture, the orbit damping tail, or a route-camera flight; excluded from adaptive sampling, with hover picking suspended |
+| Motion window | The frames of a held pointer gesture, the orbit damping tail, the wheel's dolly, a route-camera flight, or a fit or HOME flight; excluded from adaptive sampling, with hover picking suspended |
 | Topology patch | A worker response carrying only what changed against the generation the main thread named — adjacency runs for the display graph, edges for the passive selection — applied in place |
 | Simulation time | The controlled semantic animation timeline, distinct from raw render-frame time |
 | Last hop | The block's crossing from a delivering node into the Cell field, drawn as a courier mote and plume in the block's carrier hue |
