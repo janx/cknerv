@@ -283,6 +283,15 @@ export interface CellConstellationHandles {
   lock: ConstellationLock;
   visible: boolean;
   leaving: boolean;
+  /**
+   * ⟨C-2⟩ The open waits for its picture. NaN: no hold. `Infinity`: a new
+   * subject was selected and its root is held dark, its deadline not yet
+   * stamped. Finite: held until this instant (`seatClock`) at the latest —
+   * see `constellationRevealHeld`.
+   */
+  revealHoldUntilMs: number;
+  /** A picture has been put up for the held subject since the hold began. */
+  revealLaidOut: boolean;
   /** Compatibility alias; invalidation clears all three signatures. */
   frameKey: string;
   layoutKey: string;
@@ -391,7 +400,9 @@ export function createCellConstellationHandles(
     reticleSeat: { node: null, x: Number.NaN, y: Number.NaN },
     chipSeat: { node: null, x: Number.NaN, y: Number.NaN },
     lock: createConstellationLock(),
-    visible: false, leaving: false, frameKey: '', layoutKey: '', connectorKey: '',
+    visible: false, leaving: false,
+    revealHoldUntilMs: Number.NaN, revealLaidOut: false,
+    frameKey: '', layoutKey: '', connectorKey: '',
     placementKey: '', maskKey: '',
     lastLayout: null, lastSpecimen: null, quadrant: {}, quadrantListeners: new Set(),
     layoutJob: null, refineJob: null, refinedKey: '', desiredRequest: null,
@@ -1540,7 +1551,6 @@ function applyLayout(handles: CellConstellationHandles,
   handles.provisionalBaseAnchorY = request.input.anchorY;
   handles.provisionalVisible = false;
   handles.presentationDirty = false;
-  setConstellationVisible(handles, true);
   setLeadersVisible(handles, true);
   publishLock(handles.lock, request.input.lock as ConstellationLock);
   const nextPlacementKey = placementSignature(layout.placements);
@@ -1578,6 +1588,9 @@ function applyLayout(handles: CellConstellationHandles,
   handles.lastSpecimen = specimen;
   noteSeatTravel(handles, travelling);
   if (quadrantsMoved) notifyQuadrants(handles);
+  // Shown AFTER the seats are written, so a held open is released on the very
+  // frame its picture lands (`constellationRevealHeld`).
+  showPicture(handles);
   return currentSpecimenPlacement(handles, specimen);
 }
 
@@ -1588,7 +1601,6 @@ function applyProvisionalRoutes(
   layout: ConstellationLayout,
   provisional = true,
 ): ConstellationPlacement | null {
-  setConstellationVisible(handles, true);
   setLeadersVisible(handles, true);
   const nextPlacementKey = placementSignature(layout.placements);
   const placementChanged = nextPlacementKey !== handles.placementKey;
@@ -1618,6 +1630,7 @@ function applyProvisionalRoutes(
   handles.presentationDirty = provisional;
   noteSeatTravel(handles, travelling);
   if (quadrantsMoved) notifyQuadrants(handles);
+  showPicture(handles);
   return currentSpecimenPlacement(handles, specimen);
 }
 
@@ -1629,7 +1642,6 @@ function applyPanelPresentation(
   handles: CellConstellationHandles,
   layout: ConstellationLayout,
 ): ConstellationPlacement | null {
-  setConstellationVisible(handles, true);
   setLeadersVisible(handles, false);
   handles.provisionalVisible = false;
   handles.presentationDirty = true;
@@ -1653,6 +1665,7 @@ function applyPanelPresentation(
   }
   noteSeatTravel(handles, travelling);
   if (quadrantsMoved) notifyQuadrants(handles);
+  showPicture(handles);
   return currentSpecimenPlacement(handles, specimen);
 }
 
@@ -1955,7 +1968,70 @@ export function advanceConstellationFrame(
     : landed;
 }
 
+/**
+ * ⟨C-2⟩ THE OPEN WAITS FOR ITS PICTURE.
+ *
+ * The root fades in over `reveal` on `enterEase`, which is three quarters up
+ * inside the first hundred milliseconds — so whatever is not standing when the
+ * root starts arrives as a cut over an almost-lit chassis. And the root used
+ * to start on the first frame anything asked: the anchor's off-screen test
+ * shows it on every on-screen frame, before any solve has run, and a plate
+ * that measures itself late (the specimen's portrait: 230 → 313 px measured
+ * live) is seated one solve after the others. On one open in eight the
+ * specimen turned visible over a root already at 0.26. "The instruments arrive
+ * once, together" (the root's own comment) was true of the reticle and the
+ * chip alone.
+ *
+ * So a new subject's root is held dark until its picture is up — a layout put
+ * up for THIS subject, every plate it has seated on its own host
+ * (`layoutFullyPresented`) — or until `HUD_MOTION.flip` has passed, so a slow
+ * solve never leaves a reader in front of nothing. The deadline is stamped on
+ * the first frame that asks to show the root, not at the click: on a first
+ * open the braid's shader compile can take the whole flip inside one frame,
+ * and a deadline that expired before the stage could draw anything would hold
+ * nothing. Only the SHOW is held: the off-screen test still hides, the exit
+ * still owns the fade out, held seats and provisional layouts are untouched.
+ *
+ * Mutates the hold: the first call that finds it over forgets it. Exported
+ * for the test; `setConstellationVisible` is the one caller.
+ */
+export function constellationRevealHeld(
+  handles: CellConstellationHandles,
+  nowMs: number,
+): boolean {
+  const until = handles.revealHoldUntilMs;
+  if (Number.isNaN(until)) return false;
+  if (handles.revealLaidOut && layoutFullyPresented(handles)) {
+    handles.revealHoldUntilMs = Number.NaN;
+    return false;
+  }
+  if (until === Number.POSITIVE_INFINITY) {
+    handles.revealHoldUntilMs = nowMs + HUD_MOTION.flip;
+    return true;
+  }
+  if (nowMs >= until) {
+    handles.revealHoldUntilMs = Number.NaN;
+    return false;
+  }
+  return true;
+}
+
+/** A new subject was selected: hold its root dark until its picture is up
+ *  (`constellationRevealHeld`). The overlay calls this beside forgetting the
+ *  last root's visibility, on `cell.id`. */
+export function holdConstellationReveal(handles: CellConstellationHandles): void {
+  handles.revealHoldUntilMs = Number.POSITIVE_INFINITY;
+  handles.revealLaidOut = false;
+}
+
+/** A picture was just put up — seats written — and the root may show it. */
+function showPicture(handles: CellConstellationHandles): void {
+  handles.revealLaidOut = true;
+  setConstellationVisible(handles, true);
+}
+
 export function setConstellationVisible(handles: CellConstellationHandles, visible: boolean): void {
+  if (visible && constellationRevealHeld(handles, handles.seatClock())) return;
   if (visible === handles.visible) return;
   handles.visible = visible;
   setStyleOnChange(handles.root, 'opacity', visible ? '1' : '0');

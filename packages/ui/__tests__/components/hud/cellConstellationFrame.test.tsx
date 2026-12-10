@@ -1,5 +1,7 @@
 // The channel between the anchor and the instruments, and the two bugs the
 // live leg found in it that no unit test could have missed twice.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Cell } from '@cknerv/types';
@@ -13,7 +15,9 @@ import {
   CONSTELLATION_WIDTH,
   advanceConstellationFrame,
   commitConstellationFrame,
+  constellationRevealHeld,
   createCellConstellationHandles,
+  holdConstellationReveal,
   invalidateConstellationFrame,
   resetConstellationSeats,
   setConstellationVisible,
@@ -849,6 +853,106 @@ describe('a stage with no legal seat is quiet (F2)', () => {
     }
     expect(snapshotConstellationWorkStats().fullSolves).toBeGreaterThanOrEqual(1);
     expect(handles.reticle?.style.transform).toBe('translate3d(374px, 194px, 0)');
+  });
+});
+
+// C-2: the root faded in from the first frame anything asked — the anchor's
+// off-screen test asks on every on-screen frame — so a plate seated three solves
+// later arrived as a cut over a chassis already three quarters lit (live: the
+// specimen at root 0.26, one open in eight). A new subject's root now waits for
+// its picture, or a flip.
+describe('the open waits for its picture', () => {
+  /** The overlay's frame, in order: the off-screen test asks to show, then the
+   *  writer advances. Returns whether a picture landed on it. */
+  function overlayFrame(
+    handles: ReturnType<typeof wired>['handles'],
+    frame: number,
+    now: () => number,
+  ): boolean {
+    const before = handles.connectorKey;
+    setConstellationVisible(handles, true);
+    advanceConstellationFrame(handles, 740, 420, 1920, 1080, SAFE_TOP, EDGE, [], 0, frame, now);
+    return before === '' && handles.connectorKey !== '';
+  }
+
+  it('holds a new subject\'s root dark through every frame before its picture, and shows it on the landing frame', () => {
+    const { handles, hosts } = wired();
+    let clock = 0;
+    handles.seatClock = () => clock;
+    handles.visible = false; // the overlay, on cell.id
+    holdConstellationReveal(handles);
+    let tick = 0;
+    const now = () => { tick += 2; return tick; };
+    const frames: { landed: boolean; opacity: string }[] = [];
+    for (let frame = 1; frame < 80; frame += 1) {
+      clock += 1; // well inside the flip: the picture, not the deadline, decides
+      const landed = overlayFrame(handles, frame, now);
+      frames.push({ landed, opacity: handles.root!.style.opacity });
+      if (landed) break;
+    }
+    const landing = frames.findIndex((f) => f.landed);
+    expect(landing).toBeGreaterThan(0);
+    // Before the picture: dark, although the off-screen test asked every frame.
+    for (const f of frames.slice(0, landing)) expect(f.opacity).not.toBe('1');
+    // On the landing frame: shown, with every plate already standing in it.
+    expect(frames[landing].opacity).toBe('1');
+    expect(hosts.analysis.style.visibility).not.toBe('hidden');
+    expect(hosts.specimen.style.visibility).not.toBe('hidden');
+    expect(handles.revealHoldUntilMs).toBeNaN();
+  });
+
+  it('shows a held root at the deadline when no picture has come, and stamps the deadline on the first frame that asks', () => {
+    const { handles } = wired();
+    let clock = 0;
+    handles.seatClock = () => clock;
+    handles.visible = false;
+    holdConstellationReveal(handles);
+    // The click was at 0; the first frame the stage could draw came at 500 —
+    // a first open's shader compile. The flip starts THERE.
+    clock = 500;
+    setConstellationVisible(handles, true);
+    expect(handles.root!.style.opacity).not.toBe('1');
+    expect(handles.revealHoldUntilMs).toBe(500 + HUD_MOTION.flip);
+    clock = 500 + HUD_MOTION.flip - 1;
+    setConstellationVisible(handles, true);
+    expect(handles.root!.style.opacity).not.toBe('1');
+    clock = 500 + HUD_MOTION.flip;
+    setConstellationVisible(handles, true);
+    expect(handles.root!.style.opacity).toBe('1');
+    // Only the show was held: hiding is the off-screen test's, as it was.
+    setConstellationVisible(handles, false);
+    expect(handles.root!.style.opacity).toBe('0');
+  });
+
+  it('is not released by a picture that has not seated every plate', () => {
+    // Live, the first landing often seats the register and not the specimen,
+    // whose portrait measures itself a solve later.
+    const { handles, hosts } = wired();
+    handles.revealHoldUntilMs = 1000;
+    handles.revealLaidOut = true;
+    handles.panels.analysis.positionedHost = hosts.analysis;
+    hosts.analysis.style.visibility = 'visible';
+    handles.panels.specimen.positionedHost = null;
+    hosts.specimen.style.visibility = 'hidden';
+    expect(constellationRevealHeld(handles, 10)).toBe(true);
+    handles.panels.specimen.positionedHost = hosts.specimen;
+    hosts.specimen.style.visibility = 'visible';
+    expect(constellationRevealHeld(handles, 11)).toBe(false);
+    expect(handles.revealHoldUntilMs).toBeNaN();
+    // …and a subject with no hold is never held.
+    expect(constellationRevealHeld(handles, 12)).toBe(false);
+  });
+
+  it('is armed by the overlay on every new subject, beside forgetting the last root', () => {
+    const overlay = readFileSync(
+      resolve(process.cwd(), 'src/components/CellInspectionOverlay.tsx'),
+      'utf8',
+    ).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    expect(overlay).toMatch(
+      /handles\.visible = false;\s*holdConstellationReveal\(handles\);\s*invalidateConstellationFrame\(handles\);\s*return \(\) => \{ handles\.root = null; \};\s*\}, \[handles, cell\.id\]\);/,
+    );
+    // The off-screen test is untouched: it still asks on every frame.
+    expect(overlay).toContain('setConstellationVisible(handles, visible);');
   });
 });
 

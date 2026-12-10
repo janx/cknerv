@@ -29,6 +29,7 @@ import {
 import {
   advanceConstellationFrame,
   createCellConstellationHandles,
+  holdConstellationReveal,
   invalidateConstellationFrame,
   resetConstellationSeats,
   setConstellationVisible,
@@ -616,6 +617,9 @@ function CellInspectionOverlay(props: CellInspectionOverlayProps) {
     // live on the seventh selection, with the braid still drawing into a
     // scissored box the DOM around it never showed.
     handles.visible = false;
+    // …and the new subject's root waits for its picture (C-2): it is held
+    // dark until every plate it seats is standing, or a flip has passed.
+    holdConstellationReveal(handles);
     invalidateConstellationFrame(handles);
     return () => { handles.root = null; };
   }, [handles, cell.id]);
