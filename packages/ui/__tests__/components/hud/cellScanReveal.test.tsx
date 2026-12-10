@@ -259,7 +259,8 @@ describe('the scan reveal runs on a clock the leaves hold', () => {
     const semantics = () => container.querySelector(
       '[data-cell-semantics-phase]',
     ) as HTMLElement;
-    expect(semantics().style.opacity).toBe('0');
+    // Waiting for its step at the ghost, as every known row does (T26b).
+    expect(semantics().style.opacity).toBe('0.18');
 
     // …and the two extra steps still land where the walk always said they
     // would, measured from the original epoch: the context stage at step 7,

@@ -918,6 +918,12 @@ export const HUD_MOTION = {
 export const STALE_OPACITY = 0.88;
 export const COMPANION_OPACITY = 0.88;
 
+/** The ghost every unreached stage wears — present, placed, and plainly not
+ *  read yet (`revealStageStyle`, `primitives.tsx`, re-exports it). One number
+ *  so no two stages can disagree about what dark means — and so the light
+ *  keyframe below comes up from exactly it. */
+export const REVEAL_GHOST_OPACITY = 0.18;
+
 // ——— Reduced motion, which is a policy and was a courtesy ————————————————
 //
 // `prefers-reduced-motion` was honoured by whatever file happened to think of
@@ -1197,7 +1203,7 @@ export function injectHudTheme(doc: Document = document): void {
     : FONT_FACES;
   style.textContent =
     faces.join('') + `\n:root{${vars}}` +
-    // THE FIVE KEYFRAMES, and the ONE breathe. The application ran two —
+    // THE SIX KEYFRAMES, and the ONE breathe. The application ran two —
     // this one and a `cknerv-jukebox-breathe` (.72 → 1 over 3.4 s) injected by
     // SND·06's own stylesheet, one idea drawn twice at two depths four hundred
     // milliseconds apart (report E, E-1). The chip wears this one now, and
@@ -1210,8 +1216,14 @@ export function injectHudTheme(doc: Document = document): void {
     // its own opacity. A transition cannot do it, having no start state on an
     // element's first paint; and no `to`, so a surface drawn at
     // `STALE_OPACITY` arrives at `STALE_OPACITY`.
+    //
+    // The sixth is LIGHT: the same arrival for a thing that was KNOWN before it
+    // was lit, so it comes up from the ghost (`REVEAL_GHOST_OPACITY`) and
+    // not from nothing — a Cell card's row whose record landed after the walk
+    // had passed its step (`stagedInk`), which used to cut in at full ink.
     `\n@keyframes cknerv-hud-flash{50%{opacity:.45}}`
     + `\n@keyframes cknerv-hud-arrive{from{opacity:0}}`
+    + `\n@keyframes cknerv-hud-light{from{opacity:${REVEAL_GHOST_OPACITY}}}`
     + `\n@keyframes cknerv-hud-breathe{0%,100%{opacity:.82}50%{opacity:1}}`
     + `\n@keyframes cknerv-cell-specimen-sweep{0%{transform:translate3d(0,0,0);opacity:0}12%{opacity:.82}88%{opacity:.72}100%{transform:translate3d(0,100%,0);opacity:0}}`
     + `\n@keyframes cknerv-route-hop-lock-pulse{0%{filter:brightness(1) drop-shadow(0 0 0 transparent)}18%{filter:brightness(1.58) drop-shadow(0 0 7px var(--route-hop-pulse-color,${rgba(HUD_COLORS.goldInk, 0.76)}))}52%{filter:brightness(1.16) drop-shadow(0 0 3px var(--route-hop-pulse-color,${rgba(HUD_COLORS.goldInk, 0.42)}))}100%{filter:brightness(1) drop-shadow(0 0 0 transparent)}}`

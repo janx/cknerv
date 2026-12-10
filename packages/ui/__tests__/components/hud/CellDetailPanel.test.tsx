@@ -51,6 +51,9 @@ vi.mock('../../../src/components/hud/CellNucleusPortrait', async () => {
 
 import CellDetailPanel, {
   cellScanFactAccent,
+  STAGED_LIGHT_KEYFRAME,
+  stagedInk,
+  stagedValueInk,
   type CellInspectionFacet,
 } from '../../../src/components/hud/CellDetailPanel';
 import {
@@ -66,7 +69,7 @@ const PANEL_SOURCE = readFileSync(resolve(
   'src/components/hud/CellDetailPanel.tsx',
 ), 'utf8');
 import { measureHudOcclusionRectsForTest } from '../../../src/components/hudOcclusion';
-import { PLATE_ROW_RAIL_ALPHA, PLATE_ROW_SELECTED_WASH_ALPHA } from '../../../src/components/hud/primitives';
+import { PLATE_ROW_RAIL_ALPHA, PLATE_ROW_SELECTED_WASH_ALPHA, REVEAL_GHOST_OPACITY } from '../../../src/components/hud/primitives';
 import {
   formatBlockRef,
   formatOutpoint,
@@ -1218,6 +1221,102 @@ describe('CellDetailPanel', () => {
     expect(typeCluster().childElementCount).toBe(before);
   });
 
+  // C-4 (T26b), measured live: a known row rested at 0, so the ghost dashes
+  // that held its slot went the frame the record landed and the slot stood
+  // EMPTY until the walk came (~1.2–1.9 s); and a record that landed after the
+  // walk had passed its step cut its rows in at full ink.
+  describe('a row that is known rests at the ghost, and one that arrives lit comes up from it', () => {
+    it('is a rule of three states: waiting, lit by the walk, lit on the frame it mounted', () => {
+      const transition = `opacity ${HUD_MOTION.reveal}ms ${HUD_MOTION.fadeEase}`;
+      expect(stagedInk(false, false)).toEqual({ opacity: REVEAL_GHOST_OPACITY, transition });
+      expect(stagedInk(false, true)).toEqual({ opacity: REVEAL_GHOST_OPACITY, transition });
+      expect(stagedInk(true, false)).toEqual({ opacity: 1, transition });
+      expect(stagedInk(true, true)).toEqual({
+        opacity: 1,
+        transition,
+        animation: `${STAGED_LIGHT_KEYFRAME} ${HUD_MOTION.reveal}ms ${HUD_MOTION.fadeEase}`,
+      });
+      expect(stagedValueInk(false).opacity).toBe(0);
+      expect(stagedValueInk(true).opacity).toBe(1);
+    });
+
+    it('holds the slot in ghost ink from the ghost stack to the walk, never empty', () => {
+      const performanceNow = vi.spyOn(performance, 'now').mockReturnValue(0);
+      const source: EnrichmentSourceStatus = { source: 'ckbadger', status: 'ready', capabilities: ['cell_detail'] };
+      const { container, rerender } = render(
+        <CellDetailPanel cell={typed} semanticSource={source} semanticPhase="loading" onClose={() => {}} />,
+      );
+      const ghostInk = () => Array.from(container.querySelectorAll('[data-cell-evidence-slot="lock"] > *'))
+        .map((el) => (el as HTMLElement).style.opacity);
+      expect(ghostInk()).toEqual(['0.18']);
+      // The record lands before the walk reaches LOCK: its rows stand where the
+      // dashes stood, in the same ghost ink, their values still dark.
+      rerender(
+        <CellDetailPanel
+          cell={typed}
+          semanticSource={source}
+          semanticPhase="ready"
+          semanticRecord={{
+            out_point: typed.out_point,
+            source: 'ckbadger',
+            as_of: { block: typed.birth_block, hash: '0xanchor' },
+            observed_at_block: typed.birth_block,
+            updated_at_ms: 1,
+            address: 'ckt1qyqarrived0000000000',
+            lock_script: { script_hash: '0xlock', code_hash: '0xcode', hash_type: 'type', args: '0x1234' },
+            facets: [],
+          }}
+          onClose={() => {}}
+        />,
+      );
+      expect(container.querySelector('[data-cell-evidence-ghost]')).toBeNull();
+      expect(ghostInk()).toEqual(['0.18', '0.18', '0.18']);
+      for (const value of Array.from(container.querySelectorAll('[data-cell-evidence-slot="lock"] [data-cell-evidence-ink]'))) {
+        expect((value as HTMLElement).style.opacity).toBe('0');
+      }
+      // The walk lights them by their transition — never the arrival keyframe.
+      settleScan(performanceNow);
+      const owner = container.querySelector('[data-cell-evidence-row="owner"]') as HTMLElement;
+      expect(owner.style.opacity).toBe('1');
+      expect(owner.style.animation).toBe('');
+      performanceNow.mockRestore();
+    });
+
+    it('brings up a record that lands after the walk from the ghost, on reveal', () => {
+      const performanceNow = vi.spyOn(performance, 'now').mockReturnValue(0);
+      const source: EnrichmentSourceStatus = { source: 'ckbadger', status: 'ready', capabilities: ['cell_detail'] };
+      const { container, rerender } = render(
+        <CellDetailPanel cell={typed} semanticSource={source} semanticPhase="loading" onClose={() => {}} />,
+      );
+      settleScan(performanceNow);
+      rerender(
+        <CellDetailPanel
+          cell={typed}
+          semanticSource={source}
+          semanticPhase="ready"
+          semanticRecord={{
+            out_point: typed.out_point,
+            source: 'ckbadger',
+            as_of: { block: typed.birth_block, hash: '0xanchor' },
+            observed_at_block: typed.birth_block,
+            updated_at_ms: 1,
+            address: 'ckt1qyqarrived0000000000',
+            lock_script: { script_hash: '0xlock', code_hash: '0xcode', hash_type: 'type', args: '0x1234' },
+            facets: [],
+          }}
+          onClose={() => {}}
+        />,
+      );
+      const rows = Array.from(container.querySelectorAll('[data-cell-evidence-slot="lock"] [data-cell-evidence-row]')) as HTMLElement[];
+      expect(rows).toHaveLength(3);
+      for (const row of rows) {
+        expect(row.style.opacity).toBe('1');
+        expect(row.style.animation).toBe(`${STAGED_LIGHT_KEYFRAME} ${HUD_MOTION.reveal}ms ${HUD_MOTION.fadeEase}`);
+      }
+      performanceNow.mockRestore();
+    });
+  });
+
   it('lights the reader\'s frame from the first frame and stages only its bytes', () => {
     // D-4. The section used to ghost as a whole, so for the first two thirds of
     // every walk the card drew a rose plate and a CKBYTES title at 0.18 — a
@@ -1626,16 +1725,19 @@ describe('CellDetailPanel', () => {
     const owner = () => container.querySelector('[data-cell-evidence-row="owner"]') as HTMLElement;
     const scripts = () => container.querySelector('[data-cell-evidence-row="lock-args"]') as HTMLElement;
     const budget = () => container.querySelector('[data-cell-byte-budget]') as HTMLElement;
-    // While the lattice is still scanning, the deeper enrichment stays dark.
-    expect(owner().style.opacity).toBe('0');
-    expect(scripts().style.opacity).toBe('0');
+    // While the lattice is still scanning, the deeper enrichment waits — at
+    // the ghost, as the fact above it does, its value dark (C-4, T26b).
+    expect(owner().style.opacity).toBe('0.18');
+    expect(scripts().style.opacity).toBe('0.18');
+    expect((owner().querySelector('[data-cell-evidence-ink]') as HTMLElement).style.opacity).toBe('0');
     expect(budget().getAttribute('data-byte-budget-reveal-state')).toBe('scanning');
     // One step after the sixth landmark: context rows and the byte layout
     // light (the budget bar is context, step 1); script evidence waits.
     performanceNow.mockReturnValue(PROBE_STEP_S * 6.6 * 1000);
     act(() => { vi.advanceTimersByTime(80); });
     expect(owner().style.opacity).toBe('1');
-    expect(scripts().style.opacity).toBe('0');
+    expect((owner().querySelector('[data-cell-evidence-ink]') as HTMLElement).style.opacity).toBe('1');
+    expect(scripts().style.opacity).toBe('0.18');
     expect(budget().getAttribute('data-byte-budget-reveal-state')).toBe('resolved');
     // Two steps after: the whole enrichment block is lit.
     performanceNow.mockReturnValue(PROBE_STEP_S * 7.7 * 1000);
@@ -1972,8 +2074,9 @@ describe('CellDetailPanel', () => {
     ) as HTMLElement;
 
     // Enrichment is present from the first frame and still waits its turn —
-    // in ink. A record that is already in hand never re-lays the card out.
-    expect(owner.style.opacity).toBe('0');
+    // in ink, at the ghost (T26b). A record that is already in hand never
+    // re-lays the card out.
+    expect(owner.style.opacity).toBe('0.18');
     expect(budget.getAttribute('data-byte-budget-reveal-state')).toBe('scanning');
     // Nothing is reserved: the rows themselves are the reservation.
     expect(container.querySelector('[data-cell-evidence-ghost]')).toBeNull();

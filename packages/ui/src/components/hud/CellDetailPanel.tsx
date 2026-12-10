@@ -369,10 +369,54 @@ function clampUnit(value: number): number {
   return Math.max(0, Math.min(1, value));
 }
 
-/** What one staged step of the walk does to a row: ink, and only ink. The row
- *  is already standing at its final size — this turns it up. */
-function revealInk(revealed: boolean): CSSProperties {
+/** The keyframe a staged row that is mounted ALREADY LIT comes up through
+ *  (`hudTheme.ts`): from the ghost to its own ink. */
+export const STAGED_LIGHT_KEYFRAME = 'cknerv-hud-light';
+
+/**
+ * What one staged step of the walk does to a row: ink, and only ink. The row
+ * is already standing at its final size — this turns it up.
+ *
+ * ⚠️ A ROW THAT IS KNOWN RESTS AT THE GHOST, as the fact it hangs under does.
+ * It rested at 0: the ghost dashes that held its slot while the record was on
+ * its way went the frame the record landed, and the slot then stood EMPTY
+ * until the walk reached it — measured live at ~1.9 s on a card whose record
+ * was in hand at open, ~1.2 s on one whose lookup took 800 ms. Less was shown
+ * once the answer was known than while it was not (C-4).
+ *
+ * ⚠️ …AND A ROW THAT ARRIVES LIT COMES UP FROM THE GHOST. A record that lands
+ * after the walk has passed its step mounts its rows already revealed, and a
+ * transition has no start state on an element's first paint: they cut in at
+ * full ink (measured: every row of a record that took 3 s). So a row that was
+ * lit on the frame it mounted plays the light keyframe once, on `reveal`. A
+ * row that mounted dark and was lit by the walk never plays it — the
+ * transition is its light.
+ */
+export function stagedInk(revealed: boolean, mountedLit: boolean): CSSProperties {
+  const transition = `opacity ${HUD_MOTION.reveal}ms ${HUD_MOTION.fadeEase}`;
+  if (!revealed) return { opacity: REVEAL_GHOST_OPACITY, transition };
+  return mountedLit
+    ? { opacity: 1, transition, animation: `${STAGED_LIGHT_KEYFRAME} ${HUD_MOTION.reveal}ms ${HUD_MOTION.fadeEase}` }
+    : { opacity: 1, transition };
+}
+
+/** A staged row's VALUE: dark until the walk reaches it, inside a row that
+ *  rests at the ghost — the fact's own grammar (`CellScanFact`): a ghosted
+ *  but readable value reads as a sluggish card, not as a discovery. */
+export function stagedValueInk(revealed: boolean): CSSProperties {
   return { opacity: revealed ? 1 : 0, transition: `opacity ${HUD_MOTION.reveal}ms ${HUD_MOTION.fadeEase}` };
+}
+
+/** One leaf's staged ink: whether its step is lit, and whether it was lit on
+ *  the frame the leaf first mounted (the late record's case). That second
+ *  answer is a memory of the mount, taken once and never moved — a ref, not
+ *  state: nothing re-renders for it, and no walking value gets into a card
+ *  that renders once per selection by it (`cellScanReveal.test.tsx` counts
+ *  this file's states). */
+function useStagedInk(revealAt: number): { revealed: boolean; ink: CSSProperties } {
+  const revealed = useCellScanStepLit(revealAt);
+  const mountedLit = useRef(revealed).current;
+  return { revealed, ink: stagedInk(revealed, mountedLit) };
 }
 
 function portraitBracket(corner: 'tl' | 'tr' | 'bl' | 'br'): CSSProperties {
@@ -714,18 +758,21 @@ function ClusterRow({
   revealAt,
   style,
 }: ClusterRowProps) {
-  const revealed = useCellScanStepLit(revealAt ?? 0);
-  const inkStyle = revealAt === undefined
-    ? style
-    : { ...style, ...revealInk(revealed) };
+  const { revealed, ink } = useStagedInk(revealAt ?? 0);
+  const staged = revealAt !== undefined;
+  const inkStyle = staged ? { ...style, ...ink } : style;
   return (
     <PlateReadoutRow
       accent={accent}
       label={label}
-      value={value}
+      value={staged
+        ? <span data-cell-evidence-ink style={stagedValueInk(revealed)}>{value}</span>
+        : value}
       valueColor={valueColor}
       valueSize={valueSize}
-      title={title}
+      // The value is wrapped while it is staged; the hover text it carried as
+      // plain text is handed on as it was.
+      title={title ?? value}
       badge={badge}
       rowAttributes={{ 'data-cell-evidence-row': row }}
       valueAttributes={{ 'data-cell-evidence-value': row }}
@@ -760,7 +807,7 @@ function CompositionBlock({ tier, mix, issues, title, revealAt }: {
   title?: string;
   revealAt: number;
 }) {
-  const revealed = useCellScanStepLit(revealAt);
+  const { ink } = useStagedInk(revealAt);
   const color = compositionTierColor(tier);
   return (
     <div
@@ -779,7 +826,7 @@ function CompositionBlock({ tier, mix, issues, title, revealAt }: {
         // block off the plate it belongs to, which is the one thing the plate
         // grammar does not allow.
         background: rgba(color, 0.07),
-        ...revealInk(revealed),
+        ...ink,
       }}
     >
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0 }}>
@@ -992,9 +1039,9 @@ function CellScanStagedBlock({ revealAt, attributes, style, children }: {
   style?: CSSProperties;
   children: ReactNode;
 }) {
-  const revealed = useCellScanStepLit(revealAt);
+  const { ink } = useStagedInk(revealAt);
   return (
-    <div {...attributes} style={{ ...style, ...revealInk(revealed) }}>
+    <div {...attributes} style={{ ...style, ...ink }}>
       {children}
     </div>
   );
@@ -1006,8 +1053,8 @@ function CellScanFacetRow({ facet, accent, revealAt }: {
   accent: string;
   revealAt: number;
 }) {
-  const revealed = useCellScanStepLit(revealAt);
-  return <FacetEvidenceRow facet={facet} accent={accent} style={revealInk(revealed)} />;
+  const { ink } = useStagedInk(revealAt);
+  return <FacetEvidenceRow facet={facet} accent={accent} style={ink} />;
 }
 
 /** The walk's own progress, and only while there is a walk. One span of text

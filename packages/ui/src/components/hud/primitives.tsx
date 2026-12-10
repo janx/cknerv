@@ -1,5 +1,5 @@
 import { useMemo, useState, type CSSProperties, type FocusEvent, type PointerEvent, type ReactNode } from 'react';
-import { CJK_BASELINE_LIFT, COMPANION_OPACITY, DIAMOND_ROTATION, HUD_COLORS, HUD_FONTS, HUD_MOTION, HUD_TYPE, rgba } from './hudTheme';
+import { CJK_BASELINE_LIFT, COMPANION_OPACITY, DIAMOND_ROTATION, HUD_COLORS, HUD_FONTS, HUD_MOTION, HUD_TYPE, REVEAL_GHOST_OPACITY, rgba } from './hudTheme';
 import { useReducedMotion } from './useReducedMotion';
 
 // ——— The shape grammar ————————————————————————————————————————————————
@@ -1039,8 +1039,11 @@ export function PlateReadoutCaption({ tone, style, children }: {
 // pushed everything under it down while somebody was reading it.
 
 /** The ghost every unreached stage wears — present, placed, and plainly not
- *  read yet. One number so no two stages can disagree about what dark means. */
-export const REVEAL_GHOST_OPACITY = 0.18;
+ *  read yet. One number so no two stages can disagree about what dark means.
+ *  It is DECLARED in the theme (`hudTheme.ts`), beside the other opacities,
+ *  because the theme's light keyframe comes up from it and the theme cannot
+ *  import this module; it is read from here, as it always was. */
+export { REVEAL_GHOST_OPACITY };
 
 /** The style of one staged reveal step. Ghosted stages are pointer-inert:
  *  nothing under the probe can be clicked before the probe reaches it. */

@@ -1,4 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { STAGED_LIGHT_KEYFRAME } from '../../../src/components/hud/CellDetailPanel';
+import { REVEAL_GHOST_OPACITY } from '../../../src/components/hud/primitives';
 import { HUD_COLORS, HUD_CONTROL_FILTER_TRANSITION, HUD_FONTS, HUD_LABEL_FACE, HUD_LABEL_FACE_BOLD, HUD_LABEL_FACES_STYLE_ID, HUD_MOTION, injectHudTheme, HUD_THEME_STYLE_ID, primeHudLabelFace, rgba, warmHudFaceAtIdle } from '../../../src/components/hud/hudTheme';
 
 describe('hudTheme', () => {
@@ -113,6 +117,21 @@ describe('hudTheme', () => {
     expect(css).toContain('@media (max-width:1100px)');
     expect(css).not.toContain('@import');
     expect(css).not.toContain('fontsapi.zeoseven.com');
+  });
+
+  // The comment above the keyframes counts them, and names each one's reason;
+  // a seventh added without a sentence there is how the count starts lying.
+  it('registers the six keyframes its comment counts, the sixth lighting from the ghost', () => {
+    injectHudTheme(document);
+    const css = document.getElementById(HUD_THEME_STYLE_ID)?.textContent ?? '';
+    expect(css.match(/@keyframes /g)).toHaveLength(6);
+    const source = readFileSync(resolve(__dirname, '../../../src/components/hud/hudTheme.ts'), 'utf8');
+    expect(source).toContain('THE SIX KEYFRAMES');
+    const light = css.match(/@keyframes cknerv-hud-light\{from\{opacity:([\d.]+)\}\}/);
+    expect(light).not.toBeNull();
+    // From the ghost every staged reveal rests at, and nowhere else.
+    expect(Number(light?.[1])).toBe(REVEAL_GHOST_OPACITY);
+    expect(STAGED_LIGHT_KEYFRAME).toBe('cknerv-hud-light');
   });
 });
 
