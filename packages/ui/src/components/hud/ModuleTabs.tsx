@@ -7,6 +7,7 @@ import { useHudClockSelector } from './hudClock';
 import {
   CELL_PANEL_ACCENT,
   HUD_COLORS,
+  HUD_CONTROL_FILTER_TRANSITION,
   HUD_FONTS,
   HUD_TYPE,
   rgba,
@@ -159,6 +160,12 @@ function ModuleTabs({
               color: HUD_COLORS.ink,
               cursor: 'pointer',
               ...bootStyles?.[tab.id],
+              // The count-off's fade is written inline and would take the
+              // control class's own transition with it: the press eases on a
+              // tab exactly as on every other control (`hudTheme.ts`).
+              transition: [bootStyles?.[tab.id]?.transition, HUD_CONTROL_FILTER_TRANSITION]
+                .filter(Boolean)
+                .join(', '),
             }}
           >
             <span style={{ fontSize: HUD_TYPE.section, letterSpacing: 0.6, lineHeight: 1, color: CODE_INK[tab.id] }}>

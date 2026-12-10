@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import ModuleTabs, { MODULE_TABS_HEIGHT_PX } from '../../../src/components/hud/ModuleTabs';
 import { deriveModuleTabs, type ModuleTabId } from '../../../src/derives/moduleTabs.derive';
-import { TOUCH_TARGET_MIN_PX } from '../../../src/components/hud/hudTheme';
+import { HUD_CONTROL_FILTER_TRANSITION, TOUCH_TARGET_MIN_PX } from '../../../src/components/hud/hudTheme';
 
 const tabs = deriveModuleTabs({
   tip: 21_026_045,
@@ -97,5 +97,24 @@ describe('ModuleTabs', () => {
     const { container } = render(<Host />);
     expect(tab(container, 'chain').getAttribute('aria-label')).toBe('CKB·01 COMMON KNOWLEDGE BASE, 21.02M');
     expect(tab(container, 'pulse').getAttribute('aria-label')).toBe('ECG·04 PULSE, seconds since the last block');
+  });
+
+  it('keeps the control class\'s press easing when the count-off writes a transition of its own', () => {
+    // An inline `transition` beats the theme's, so a tab dressed by the boot
+    // count-off would have lost the filter ease the class declares.
+    const fade = 'opacity 260ms ease';
+    const { container } = render(
+      <ModuleTabs
+        tabs={tabs}
+        open={null}
+        onPress={() => {}}
+        dock="bottom"
+        lastBlockTsMs={null}
+        bootStyles={{ chain: { opacity: 1, transition: fade } }}
+      />,
+    );
+    expect(tab(container, 'chain').style.transition).toBe(`${fade}, ${HUD_CONTROL_FILTER_TRANSITION}`);
+    expect(tab(container, 'peers').style.transition).toBe(HUD_CONTROL_FILTER_TRANSITION);
+    expect(tab(container, 'chain').className).toBe('cknerv-hud-control-button');
   });
 });

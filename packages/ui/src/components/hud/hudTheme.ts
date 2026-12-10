@@ -1160,6 +1160,24 @@ const MEMORY_ROUTE_SCROLL_GAUGE_RULES = scrollGaugeRules({
 
 export const HUD_THEME_STYLE_ID = 'cknerv-hud-theme';
 
+/**
+ * How `.cknerv-hud-control-button` answers a hand, and why the answer has a
+ * name of its own.
+ *
+ * The class brightens under a pointer that can hover and brighter still under
+ * a press, and both changes ride on `flip`. The rule set lives in the sheet
+ * below — but a sheet's `transition` loses to an inline one, and three of the
+ * class's wearers write their own (the QUALITY tiers and AUTO ease their ink;
+ * a phone's module tabs carry the boot count-off's fade). On those the filter
+ * would have cut while the sheet said it eased, so a wearer that writes a
+ * `transition` lists this in it. `hudDiscipline.test.ts` holds every inline
+ * one to that.
+ *
+ * Under reduced motion it stays: a brightness change is a fade, and a DOM
+ * surface may fade (`MOTION_POLICY`).
+ */
+export const HUD_CONTROL_FILTER_TRANSITION = `filter ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`;
+
 export function injectHudTheme(doc: Document = document): void {
   if (doc.getElementById(HUD_THEME_STYLE_ID)) return;
   const style = doc.createElement('style');
@@ -1178,7 +1196,35 @@ export function injectHudTheme(doc: Document = document): void {
     + `\n@keyframes cknerv-hud-breathe{0%,100%{opacity:.82}50%{opacity:1}}`
     + `\n@keyframes cknerv-cell-specimen-sweep{0%{transform:translate3d(0,0,0);opacity:0}12%{opacity:.82}88%{opacity:.72}100%{transform:translate3d(0,100%,0);opacity:0}}`
     + `\n@keyframes cknerv-route-hop-lock-pulse{0%{filter:brightness(1) drop-shadow(0 0 0 transparent)}18%{filter:brightness(1.58) drop-shadow(0 0 7px var(--route-hop-pulse-color,${rgba(HUD_COLORS.goldInk, 0.76)}))}52%{filter:brightness(1.16) drop-shadow(0 0 3px var(--route-hop-pulse-color,${rgba(HUD_COLORS.goldInk, 0.42)}))}100%{filter:brightness(1) drop-shadow(0 0 0 transparent)}}`
-    + `\n.cknerv-hud-control-button:hover{filter:brightness(1.35)}`
+    // ——— A HAND, A PRESS, AND A POINTER THAT CAN HOVER ———————————————————
+    //
+    // Hover is a pointer's question and a finger has no pointer: a tap enters,
+    // and on a phone or an iPad the browser then keeps the tapped control in
+    // `:hover` until something else is touched. So the tapped QUALITY tier,
+    // MENU row or module tab stood 35 % brighter after the tap, which reads as
+    // a selection that is not one (report E, E-4; lane A, 5). Every `:hover`
+    // in this sheet is asked inside `(hover: hover)`, which a touch screen
+    // answers no — `hudDiscipline.test.ts` holds the sheet to it.
+    //
+    // A press is acknowledged on the down-stroke, by everything that can
+    // press: brighter than hover, so a mouse feels the click through the
+    // hover it is already in, and outside the media block, so a finger gets
+    // the only answer it can see. `CloseButton` states the same rule for its
+    // own glyph ("a finger has no hover, so the press IS the feedback").
+    // A disabled control is not pressed and not offered, so neither answer
+    // reaches it. Both ride `flip` (`HUD_CONTROL_FILTER_TRANSITION`), on the
+    // class itself so the way back eases as the way in does.
+    + `\n.cknerv-hud-control-button{transition:${HUD_CONTROL_FILTER_TRANSITION}}`
+    + `\n@media (hover:hover){`
+    + `.cknerv-hud-control-button:not(:disabled):hover{filter:brightness(1.35)}`
+    + `.cknerv-hud-link:hover{color:${HUD_COLORS.cyanInk};text-decoration-color:currentColor}`
+    + `}`
+    + `\n.cknerv-hud-control-button:not(:disabled):active{filter:brightness(1.6)}`
+    // …and the page's own gestures stay off the controls. A double tap on a
+    // button is two presses, not a zoom (`manipulation` keeps pan and pinch),
+    // and a long press on one raises no system callout. Element selector,
+    // for the focus ring's reason below: no button has to opt in.
+    + `\nbutton{touch-action:manipulation;-webkit-touch-callout:none}`
     // ——— WHAT A HAND CAN REACH, WHICH IS NOT WHAT THE INSTRUMENT DRAWS ———
     //
     // Measured on an 11" iPad in landscape: every one of the eleven controls
@@ -1205,8 +1251,10 @@ export function injectHudTheme(doc: Document = document): void {
     + `.cknerv-touch-target{position:relative}`
     + `.cknerv-touch-target::after{content:'';position:absolute;left:0;right:0;top:50%;height:${TOUCH_TARGET_MIN_PX}px;transform:translateY(-50%)}`
     + `}`
-    + `\n.cknerv-hud-link{color:${HUD_COLORS.dim};text-decoration:underline;text-decoration-color:${rgba(HUD_COLORS.cyanWire, 0.25)};text-underline-offset:3px}`
-    + `\n.cknerv-hud-link:hover,.cknerv-hud-link:focus-visible{color:${HUD_COLORS.cyanInk};text-decoration-color:currentColor}`
+    + `\n.cknerv-hud-link{color:${HUD_COLORS.dim};text-decoration:underline;text-decoration-color:${rgba(HUD_COLORS.cyanWire, 0.25)};text-underline-offset:3px;transition:color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase},text-decoration-color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}}`
+    // A keyboard's focus is not a hover, so it lights the link wherever it is
+    // asked; the pointer's half of this rule is in the `(hover: hover)` block.
+    + `\n.cknerv-hud-link:focus-visible{color:${HUD_COLORS.cyanInk};text-decoration-color:currentColor}`
     + `\n.cknerv-hud-link:focus-visible{outline:1px solid ${rgba(HUD_COLORS.cyanWire, 0.55)};outline-offset:2px}`
     // THE FOCUS RING IS THE HUD'S, ON EVERY BUTTON.
     //

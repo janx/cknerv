@@ -6457,6 +6457,146 @@ describe('one cursor for a pressable', () => {
   });
 });
 
+// ——— A hand, a press, and a pointer that can hover ——————————————————————
+//
+// The top bar is the most-pressed surface in the instrument and it answered a
+// finger with the browser's tap rectangle and then a hover that stuck: the
+// tapped tier stood 35 % brighter until something else was touched, which
+// reads as a selection that is not one (report E, E-4; lane A, 5). Hover is a
+// question only a hovering pointer can answer, and a press is the one answer
+// every hand gets. Three rules, and the third is the trap the first two walk
+// into: an inline `transition` beats the sheet's.
+
+/** The injected sheet as a flat list of style rules, each with the at-rule
+ *  preludes it stands inside and its own declarations. The sheet is generated
+ *  text with no comments and no brace inside a value, so a brace walk is a
+ *  whole parser for it. */
+function sheetRules(css: string): Array<{ selector: string; within: string[]; body: string }> {
+  const rules: Array<{ selector: string; within: string[]; body: string }> = [];
+  const open: Array<string | number> = [];
+  let buffer = '';
+  for (const ch of css) {
+    if (ch === '{') {
+      const prelude = buffer.trim();
+      buffer = '';
+      if (prelude.startsWith('@')) {
+        open.push(prelude);
+      } else {
+        rules.push({
+          selector: prelude,
+          within: open.filter((entry): entry is string => typeof entry === 'string'),
+          body: '',
+        });
+        open.push(rules.length - 1);
+      }
+    } else if (ch === '}') {
+      const closing = open.pop();
+      if (typeof closing === 'number') rules[closing].body = buffer.trim();
+      buffer = '';
+    } else {
+      buffer += ch;
+    }
+  }
+  return rules;
+}
+
+/** The opening tag a JSX attribute stands in, from its `<` to its `>`. */
+function openingTagAround(text: string, inside: number): string {
+  let start = inside;
+  while (start > 0 && !(text[start] === '<' && /[A-Za-z]/.test(text[start + 1] ?? ''))) start -= 1;
+  let depth = 0;
+  for (let index = start + 1; index < text.length; index += 1) {
+    const ch = text[index];
+    if (ch === '{') depth += 1;
+    else if (ch === '}') depth -= 1;
+    else if (ch === '>' && depth === 0 && text[index - 1] !== '=') return text.slice(start, index + 1);
+  }
+  return text.slice(start);
+}
+
+const HOVER_MEDIA = /\(\s*hover\s*:\s*hover\s*\)/;
+
+describe('a hand, a press, and a pointer that can hover', () => {
+  const themeRules = (): ReturnType<typeof sheetRules> => {
+    const document_ = document.implementation.createHTMLDocument('t');
+    injectHudTheme(document_);
+    return sheetRules(document_.getElementById(HUD_THEME_STYLE_ID)?.textContent ?? '');
+  };
+
+  it('every :hover in the injected sheet sits in a (hover: hover) block', () => {
+    const rules = themeRules();
+    // The walk reads a real sheet: ninety-odd rules, inside media blocks too.
+    expect(rules.length).toBeGreaterThan(60);
+    expect(rules.some((rule) => rule.within.length > 0)).toBe(true);
+
+    const hovers = rules.filter((rule) => rule.selector.includes(':hover'));
+    expect(hovers.map((rule) => rule.selector)).toEqual([
+      '.cknerv-hud-control-button:not(:disabled):hover',
+      '.cknerv-hud-link:hover',
+    ]);
+    expect(
+      hovers
+        .filter((rule) => !rule.within.some((prelude) => HOVER_MEDIA.test(prelude)))
+        .map((rule) => rule.selector),
+    ).toEqual([]);
+
+    // …and the sheet is the only place a hover is written: a second sheet, an
+    // inline `<style>` or the shell's own would walk around the media block.
+    const shell = readFileSync(resolve(process.cwd(), '../../ui-app/index.html'), 'utf8');
+    const elsewhere = [
+      ...PACKAGE_SOURCES.filter((source) => !source.name.endsWith('hud/hudTheme.ts')),
+      ...APP_SOURCES,
+      { name: 'ui-app/index.html', text: shell.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '') },
+    ].filter((source) => code(source.text).includes(':hover'));
+    expect(elsewhere.map((source) => source.name)).toEqual([]);
+  });
+
+  it('a pressed rule exists for the control class, for every hand', () => {
+    const rules = themeRules();
+    const pressed = rules.filter(
+      (rule) => rule.selector.includes('.cknerv-hud-control-button') && rule.selector.includes(':active'),
+    );
+    expect(pressed).toHaveLength(1);
+    // Outside every media block: a finger, which has no hover, gets it.
+    expect(pressed[0].within).toEqual([]);
+    const level = (body: string) => Number(/^filter:brightness\(([\d.]+)\)$/.exec(body)?.[1]);
+    const hover = rules.find((rule) => rule.selector === '.cknerv-hud-control-button:not(:disabled):hover');
+    // Brighter than hover, so a mouse already in hover still feels the click.
+    expect(level(pressed[0].body)).toBeGreaterThan(level(hover?.body ?? ''));
+    // …and the class carries the ease both ways, from the motion table.
+    expect(rules.find((rule) => rule.selector === '.cknerv-hud-control-button')?.body)
+      .toBe(`transition:filter ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`);
+  });
+
+  it('a control that writes its own transition keeps the filter ease in it', () => {
+    // The sheet's `transition` loses to an inline one. A wearer of the class
+    // that eases its own ink would have cut the press the sheet says eases.
+    const wearers: string[] = [];
+    const offenders: string[] = [];
+    for (const source of [
+      ...SOURCES.map((entry) => ({ ...entry, name: `hud/${entry.name}` })),
+      ...APP_SOURCES,
+    ]) {
+      const text = code(source.text);
+      for (const match of text.matchAll(/className=(?:"|\{[`'])[^"`'}]*\bcknerv-hud-control-button\b/g)) {
+        const tag = openingTagAround(text, match.index ?? 0);
+        wearers.push(source.name);
+        for (const transition of tag.matchAll(/(?<![\w$-])transition:/g)) {
+          const value = motionValues(tag.slice(transition.index ?? 0))[0] ?? '';
+          if (!value.includes('HUD_CONTROL_FILTER_TRANSITION')) offenders.push(`${source.name}: ${value.trim()}`);
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
+    // The sweep reads the wearers it is about: the strip's, the phone's tabs
+    // and MENU, the stage notice and the Jukebox.
+    expect(wearers.length).toBeGreaterThanOrEqual(12);
+    expect(new Set(wearers)).toEqual(new Set([
+      'hud/StatusStrip.tsx', 'hud/ModuleTabs.tsx', 'StageNotice.tsx', 'Jukebox.tsx',
+    ]));
+  });
+});
+
 // ——— One entrance for five dialects ——————————————————————————————————————
 //
 // The inspection chassis is what the five card dialects share, and the one

@@ -23,6 +23,7 @@ import { useCoarsePointer } from '../../hooks/useCoarsePointer';
 import { BrandMark } from '../BrandMark';
 import {
   HUD_COLORS,
+  HUD_CONTROL_FILTER_TRANSITION,
   HUD_FONTS,
   HUD_MOTION,
   HUD_TYPE,
@@ -117,8 +118,11 @@ function BuildChip({ build, compact = false, named = false, reach = 'bar' }: {
       title={build.version}
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
-      onMouseEnter={() => setHot(true)}
-      onMouseLeave={() => setHot(false)}
+      // Hover belongs to a pointer that hovers, as on `PlateFact`: a finger's
+      // tap enters and never leaves, and the chip stood lit after it until
+      // something else was touched.
+      onPointerEnter={(event) => { if (event.pointerType === 'mouse') setHot(true); }}
+      onPointerLeave={() => setHot(false)}
       className="cknerv-touch-target"
       data-build-chip
       style={{
@@ -960,7 +964,7 @@ function CellDisplayControl({
           letterSpacing: 0.6,
           textShadow: `0 0 7px ${rgba(accent, 0.45)}`,
           cursor: 'pointer',
-          transition: `color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}, text-shadow ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`,
+          transition: `color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}, text-shadow ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}, ${HUD_CONTROL_FILTER_TRANSITION}`,
         }}
       >
         <DiamondMark color={accent} size={4} fill="wash" />
@@ -1281,7 +1285,7 @@ function RenderQualityControl({ compact = false, reach = 'bar' }: {
                   ? `0 0 7px ${rgba(accent, 0.5)}`
                   : 'none',
                 cursor: 'pointer',
-                transition: `color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}, text-shadow ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`,
+                transition: `color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}, text-shadow ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}, ${HUD_CONTROL_FILTER_TRANSITION}`,
               }}
             >
               {index > 0 ? (

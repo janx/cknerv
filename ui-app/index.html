@@ -48,7 +48,16 @@
          a 44 px row). The HUD sizes its own type; the browser is told to
          leave it at 100%. Both spellings: Safari reads only the prefix. */
       html { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
-      body { margin:0; overflow:hidden; background:#02030a; color:#7c8794; font-family:'Share Tech Mono','JetBrains Mono Local',ui-monospace,monospace; }
+      /* The page announces itself under the instrument in two more ways, and
+         both are switched off here, before any of it is drawn. A touch paints
+         the browser's own tap rectangle — Android's blue, iOS's grey — over
+         whatever was pressed, on a surface whose press is the HUD's to answer
+         (`hudTheme.ts`, the control class). And a drag on chrome that does not
+         scroll rubber-bands the document, sliding the fixed HUD off the stage
+         and showing the ground under it; nothing on this page scrolls the
+         page, so there is nothing for the overscroll to chain to. */
+      html { -webkit-tap-highlight-color:transparent; overscroll-behavior:none; }
+      body { margin:0; overflow:hidden; overscroll-behavior:none; background:#02030a; color:#7c8794; font-family:'Share Tech Mono','JetBrains Mono Local',ui-monospace,monospace; }
       /* `dvh`, not `vh`. `100vh` is the LARGE viewport — the page box as it
          would be if the browser's own chrome retracted — and a browser toolbar
          is not a safe-area inset: on an 11" iPad in landscape Safari reports

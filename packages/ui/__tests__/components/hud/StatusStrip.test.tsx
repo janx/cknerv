@@ -582,6 +582,30 @@ describe('StatusStrip', () => {
 // the row (`useStatusStripFold.ts`). These pins are the difference between a
 // measurement and a second status bar: the probe must carry the row's content
 // and none of its presence.
+describe('the BUILD chip under a hand', () => {
+  it('lights under a mouse, and a finger\'s tap leaves it unlit', () => {
+    const { container } = render(
+      <StatusStrip build={{ version: '1.3.0@6ad098e', href: 'https://example.invalid' }} />,
+    );
+    const build = container.querySelector<HTMLElement>('[data-build-chip]')!;
+    const rest = build.style.borderLeftColor;
+    const enter = (pointerType: string) => {
+      const event = new MouseEvent('pointerover', { bubbles: true });
+      Object.defineProperty(event, 'pointerType', { value: pointerType });
+      fireEvent(build, event);
+    };
+    const leave = () => fireEvent(build, new MouseEvent('pointerout', { bubbles: true }));
+    // A tap enters and never leaves: it may not light the chip.
+    enter('touch');
+    expect(build.style.borderLeftColor).toBe(rest);
+    leave();
+    enter('mouse');
+    expect(build.style.borderLeftColor).not.toBe(rest);
+    leave();
+    expect(build.style.borderLeftColor).toBe(rest);
+  });
+});
+
 describe('StatusStrip as a probe', () => {
   const probeProps = {
     build: { version: '1.0.1@61922ba', href: 'https://github.com/janx/cknerv/commit/61922ba' },

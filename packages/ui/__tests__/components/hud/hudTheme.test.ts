@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { HUD_COLORS, HUD_FONTS, HUD_MOTION, injectHudTheme, HUD_THEME_STYLE_ID, rgba } from '../../../src/components/hud/hudTheme';
+import { HUD_COLORS, HUD_CONTROL_FILTER_TRANSITION, HUD_FONTS, HUD_MOTION, injectHudTheme, HUD_THEME_STYLE_ID, rgba } from '../../../src/components/hud/hudTheme';
 
 describe('hudTheme', () => {
   beforeEach(() => { document.getElementById(HUD_THEME_STYLE_ID)?.remove(); });
@@ -30,6 +30,28 @@ describe('hudTheme', () => {
     expect(css).toContain(`[data-hud-occlusion="true"]{transition:opacity ${HUD_MOTION.reveal}ms ${HUD_MOTION.fadeEase}}`);
     // …and the ease is motion, so it answers to the OS setting like the rest.
     expect(css).toContain('@media (prefers-reduced-motion:reduce){[data-hud-occlusion="true"]{transition:none}}');
+  });
+
+  it('asks hover only of a pointer that can hover, and answers a press on the down-stroke', () => {
+    injectHudTheme(document);
+    const css = document.getElementById(HUD_THEME_STYLE_ID)?.textContent ?? '';
+
+    // Both pointer brightenings live in one `(hover: hover)` block, which a
+    // touch screen answers no: the tapped control does not stay lit.
+    expect(css).toContain(
+      '@media (hover:hover){.cknerv-hud-control-button:not(:disabled):hover{filter:brightness(1.35)}'
+      + `.cknerv-hud-link:hover{color:${HUD_COLORS.cyanInk};text-decoration-color:currentColor}}`,
+    );
+    // The press is outside it, brighter than hover, and eases both ways on the
+    // class itself.
+    expect(css).toContain('\n.cknerv-hud-control-button:not(:disabled):active{filter:brightness(1.6)}');
+    expect(HUD_CONTROL_FILTER_TRANSITION).toBe(`filter ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`);
+    expect(css).toContain(`\n.cknerv-hud-control-button{transition:${HUD_CONTROL_FILTER_TRANSITION}}`);
+    expect(css.indexOf(':active{')).toBeGreaterThan(css.indexOf('@media (hover:hover)'));
+    // A keyboard's focus still lights a link wherever it is.
+    expect(css).toContain(`\n.cknerv-hud-link:focus-visible{color:${HUD_COLORS.cyanInk};text-decoration-color:currentColor}`);
+    // …and no button is a zoom or a callout under a finger.
+    expect(css).toContain('\nbutton{touch-action:manipulation;-webkit-touch-callout:none}');
   });
 
   it('injects a single idempotent <style> with font imports + css vars', () => {
