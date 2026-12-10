@@ -1,4 +1,4 @@
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type {
   AssetEcosystemRecord,
@@ -9,6 +9,21 @@ import type {
 import CellCensusReadout from '../../../src/components/hud/CellCensusReadout';
 import { INVENTORY_COLORS } from '../../../src/derives/scriptFamilies.derive';
 import { STALE_OPACITY } from '../../../src/components/hud/hudTheme';
+
+/** T34b (B-1): what a bar says as a whole is its gloss now — the caption under
+ *  a mouse lights it in the legend's own line (jsdom: a MouseEvent carrying the
+ *  pointer's type). */
+function glossOfCaption(caption: Element): string {
+  const over = new MouseEvent('pointerover', { bubbles: true });
+  Object.defineProperty(over, 'pointerType', { value: 'mouse' });
+  fireEvent(caption, over);
+  const line = caption.closest('[data-taxonomy-bar], [data-network-atlas-strip]')?.querySelector('[data-hud-gloss-line]');
+  const text = line?.textContent ?? '';
+  const out = new MouseEvent('pointerout', { bubbles: true });
+  Object.defineProperty(out, 'pointerType', { value: 'mouse' });
+  fireEvent(caption, out);
+  return text;
+}
 
 afterEach(cleanup);
 
@@ -181,7 +196,9 @@ describe('CellCensusReadout', () => {
     expect(legend(container, 'TYPES')).toBe(
       'CKB 66% · TOKENS 4% · OBJECTS 6% · DAO 2% · SCRIPTS 22% · +1 <1%',
     );
-    expect(bar(container, 'TYPES')?.title).toBe(
+    // Every family, the tail's too, on the bar's own gloss (was its title).
+    expect(bar(container, 'TYPES')?.hasAttribute('title')).toBe(false);
+    expect(glossOfCaption(bar(container, 'TYPES')!.querySelector('[data-hud-answers]')!)).toBe(
       'CKB 66% · TOKENS 4% · OBJECTS 6% · IDENTITIES <1% · DAO 2% · SCRIPTS 22%',
     );
     const widths = segments(container, 'TYPES').map((segment) => parseFloat(segment.style.width));

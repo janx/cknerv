@@ -27,6 +27,12 @@ afterEach(() => {
 });
 
 const travel = (edge: string) => `${edge} ${HUD_MOTION.enter}ms ${HUD_MOTION.enterEase}`;
+/** T34b (B-1): a segment that answers a pointer with a gloss also brightens or
+ *  dims on `flip` — ink beside its travel, and the only thing left of its
+ *  transition under reduced motion. */
+const inkFade = `filter ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`;
+const answering = (edge: string) => `${travel(edge)}, ${inkFade}`;
+const ANSWERING = '[data-reach-segment], [data-atlas-bucket], [data-taxonomy-segment], [data-transaction-hour-count]';
 
 function askForStillness(): void {
   vi.stubGlobal('matchMedia', (query: string) => ({
@@ -97,6 +103,11 @@ describe('barFillStyle', () => {
       expect(barFillStyle(edge, true)).toEqual({ transition: 'none' });
     }
   });
+
+  it('adds the ink of a segment that answers a pointer beside its travel, and keeps only the ink when motion stops', () => {
+    expect(barFillStyle('width', false, true)).toEqual({ transition: answering('width') });
+    expect(barFillStyle('height', true, true)).toEqual({ transition: inkFade });
+  });
 });
 
 describe('every fill the rails draw travels to its measure (report A, 1)', () => {
@@ -148,7 +159,9 @@ describe('every fill the rails draw travels to its measure (report A, 1)', () =>
       ...Array.from(container.querySelectorAll<HTMLElement>('[data-atlas-bucket]')),
     ];
     expect(fills.length).toBe(3 + 1 + 3 + 4);
-    for (const fill of fills) expect(fill.style.transition).toBe(travel('width'));
+    for (const fill of fills) {
+      expect(fill.style.transition).toBe(fill.matches(ANSWERING) ? answering('width') : travel('width'));
+    }
 
     const sg = container.querySelector<HTMLElement>('[data-atlas-bucket="SG"]')!;
     const sgBefore = sg.style.width;
@@ -163,7 +176,7 @@ describe('every fill the rails draw travels to its measure (report A, 1)', () =>
   it('CKB·01\'s census bar', () => {
     const { container, rerender } = render(<TaxonomyBar title="CELL TYPES" buckets={[bucket('sudt', 30, HUD_COLORS.cyanWire), bucket('dao', 70, HUD_COLORS.orange)]} />);
     const sudt = container.querySelector<HTMLElement>('[data-taxonomy-segment="sudt"]')!;
-    expect(sudt.style.transition).toBe(travel('width'));
+    expect(sudt.style.transition).toBe(answering('width'));
     rerender(<TaxonomyBar title="CELL TYPES" buckets={[bucket('sudt', 40, HUD_COLORS.cyanWire), bucket('dao', 60, HUD_COLORS.orange)]} />);
     expect(container.querySelector('[data-taxonomy-segment="sudt"]')).toBe(sudt);
     expect(sudt.style.width).toBe('40%');
@@ -173,7 +186,7 @@ describe('every fill the rails draw travels to its measure (report A, 1)', () =>
     const { container, rerender } = render(<TransactionHorizonReadout source={enrichmentSource} record={horizon(100)} />);
     const hours = () => Array.from(container.querySelectorAll<HTMLElement>('[data-transaction-hour-count]'));
     expect(hours()).toHaveLength(24);
-    for (const hour of hours()) expect(hour.style.transition).toBe(travel('height'));
+    for (const hour of hours()) expect(hour.style.transition).toBe(answering('height'));
     const now = hours()[23];
     const before = now.style.height;
     rerender(<TransactionHorizonReadout source={enrichmentSource} record={horizon(500)} />);
@@ -209,6 +222,7 @@ describe('every fill the rails draw travels to its measure (report A, 1)', () =>
       '[data-fill], [data-top-band-fill], [data-consensus-segment], [data-network-sync-fill], [data-reach-segment], [data-atlas-bucket], [data-taxonomy-segment], [data-transaction-hour-count], [data-funnel-fill], [data-mix-segment]',
     ));
     expect(fills.length).toBeGreaterThan(40);
-    for (const fill of fills) expect(fill.style.transition).toBe('none');
+    // Nothing travels; a segment with a gloss keeps its ink fade (a DOM fade).
+    for (const fill of fills) expect(fill.style.transition).toBe(fill.matches(ANSWERING) ? inkFade : 'none');
   });
 });

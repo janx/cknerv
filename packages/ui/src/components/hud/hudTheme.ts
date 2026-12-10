@@ -1376,7 +1376,9 @@ export function injectHudTheme(doc: Document = document): void {
     // Element selector, not a class, because the point is that no button has
     // to opt in. The class rule stays for the SAME ring at higher specificity
     // on the controls that also brighten — one declaration, one appearance.
-    + `\nbutton:focus-visible,.cknerv-hud-control-button:focus-visible,.${HUD_COPY_CONTROL_CLASS}:focus-visible{outline:1px solid ${rgba(HUD_COLORS.cyanWire, 0.55)};outline-offset:1px}`
+    // …and on the two composite controls that are not buttons by their tag:
+    // a copy control (B-2) and a segmented bar the arrow keys walk (B-1).
+    + `\nbutton:focus-visible,.cknerv-hud-control-button:focus-visible,.${HUD_COPY_CONTROL_CLASS}:focus-visible,[data-hud-gloss-bar]:focus-visible{outline:1px solid ${rgba(HUD_COLORS.cyanWire, 0.55)};outline-offset:1px}`
     // A selected hex string is a reading being COPIED, which is the one thing
     // the reader can do with the card that leaves the page. The browser's
     // default highlight is the OS accent — the last unbranded surface in the

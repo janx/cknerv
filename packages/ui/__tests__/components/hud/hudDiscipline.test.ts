@@ -6771,6 +6771,71 @@ describe('both rails answer a pointer by one rule', () => {
   });
 });
 
+// ——— A bar answers in its own line ————————————————————————————————————————
+//
+// The rails' segmented bars explained themselves in one OS tooltip for the
+// whole bar (B-1). Each segment now answers a pointer, a keyboard and a tap
+// with a gloss in the line the bar already prints under itself (`GlossLine`,
+// T34b), so the rule is stated over the construct: every segment of every
+// segmented bar in the rails spreads the gloss's segment props and wears its
+// ink, every one of those bars stands a gloss line, and none of them hands
+// its explanation to the browser.
+
+describe('a segmented bar answers in its own line', () => {
+  const SEGMENTED = {
+    'TaxonomyBar.tsx': 'data-taxonomy-segment',
+    'NetworkAtlasReadout.tsx': 'data-reach-segment',
+    'TransactionHorizonReadout.tsx': 'data-transaction-hour-count',
+  } as const;
+
+  it('every segment answers by the gloss, and every segmented bar stands a gloss line', () => {
+    const segmentAttributes = ['data-taxonomy-segment', 'data-reach-segment', 'data-atlas-bucket', 'data-transaction-hour-count'];
+    const tags: string[] = [];
+    for (const source of SOURCES) {
+      const text = code(source.text);
+      for (const attribute of segmentAttributes) {
+        for (const match of text.matchAll(new RegExp(`\\b${attribute}=\\{`, 'g'))) {
+          const tag = openingTagAround(text, match.index ?? 0);
+          tags.push(`${source.name}:${attribute}`);
+          expect(tag, `${source.name} ${attribute} does not answer`).toContain('{...gloss.segmentProps(');
+          expect(tag, `${source.name} ${attribute} wears no gloss ink`).toContain('glossSegmentFilter(gloss.hot, index)');
+          expect(tag, `${source.name} ${attribute} fades its ink off the ladder`).toMatch(/barFillStyle\('(width|height)', reduced, true\)/);
+        }
+      }
+    }
+    // The population: five bars in three files, read off the construct.
+    expect(tags.sort()).toEqual([
+      'NetworkAtlasReadout.tsx:data-atlas-bucket',
+      'NetworkAtlasReadout.tsx:data-reach-segment',
+      'TaxonomyBar.tsx:data-taxonomy-segment',
+      'TransactionHorizonReadout.tsx:data-transaction-hour-count',
+    ]);
+    // A bar the keyboard reaches wears the HUD's ring, not the browser's.
+    const document_ = document.implementation.createHTMLDocument('t');
+    injectHudTheme(document_);
+    const ring = sheetRules(document_.getElementById(HUD_THEME_STYLE_ID)?.textContent ?? '')
+      .find((rule) => rule.selector.split(',').includes('button:focus-visible'));
+    expect(ring?.selector.split(',')).toContain('[data-hud-gloss-bar]:focus-visible');
+    for (const [file] of Object.entries(SEGMENTED)) {
+      const text = code(SOURCES.find((source) => source.name === file)?.text ?? '');
+      expect(text, `${file} stands no gloss line`).toContain('<GlossLine');
+      expect(text, `${file} has no keyboard stop`).toContain('{...gloss.barProps}');
+    }
+  });
+
+  it('and no segmented bar hands its explanation to the browser', () => {
+    for (const file of ['TaxonomyBar.tsx', 'NetworkAtlasReadout.tsx']) {
+      const text = code(SOURCES.find((source) => source.name === file)?.text ?? '');
+      expect(text, `${file} still writes a title`).not.toMatch(/\stitle=\{/);
+    }
+    // TX HORIZON's full form carries none; its folded HEADER (no bars, no
+    // line to gloss in) keeps its sentence until it has somewhere to go.
+    const horizon = code(SOURCES.find((source) => source.name === 'TransactionHorizonReadout.tsx')?.text ?? '');
+    expect(horizon.match(/\stitle=\{visual\.title\}/g)).toHaveLength(1);
+    expect(horizon).not.toContain('aria-hidden="true"');
+  });
+});
+
 // ——— One entrance for five dialects ——————————————————————————————————————
 //
 // The inspection chassis is what the five card dialects share, and the one

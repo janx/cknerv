@@ -460,8 +460,13 @@ export type BarFillEdge = 'width' | 'height' | 'left';
  *  what it showed before this rule existed: nothing is withheld, only the
  *  journey. The identity plate's route-progress diamond makes the same call
  *  (its `left`, off when reduced) for the same reason. */
-export function barFillStyle(edge: BarFillEdge, reducedMotion: boolean): CSSProperties {
-  return { transition: reducedMotion ? 'none' : `${edge} ${HUD_MOTION.enter}ms ${HUD_MOTION.enterEase}` };
+export function barFillStyle(edge: BarFillEdge, reducedMotion: boolean, answers = false): CSSProperties {
+  // A fill that answers a pointer (a segment with a gloss, `glossLine.tsx`)
+  // also brightens and dims on `flip` — ink, never its measure — and keeps
+  // that fade under reduced motion, where only the travel stops.
+  const travel = reducedMotion ? null : `${edge} ${HUD_MOTION.enter}ms ${HUD_MOTION.enterEase}`;
+  const ink = answers ? `filter ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}` : null;
+  return { transition: [travel, ink].filter(Boolean).join(', ') || 'none' };
 }
 
 /** Something already standing moves DOWN OR UP because something above it
@@ -1466,7 +1471,7 @@ export interface PlateFactProps {
 
 /** Focus a reader can see — a keyboard's, not a tap's (`:focus-visible`). An
  *  engine that cannot answer the question is taken at its word: lit. */
-function focusIsVisible(element: Element): boolean {
+export function focusIsVisible(element: Element): boolean {
   try {
     return element.matches(':focus-visible');
   } catch {

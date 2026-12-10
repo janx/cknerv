@@ -11,8 +11,10 @@ import {
   deriveNetworkAtlasVisual,
   networkAtlasVisualState,
 } from '../../derives/networkAtlas.derive';
+import type { CSSProperties } from 'react';
 import { HUD_COLORS, HUD_FONTS, HUD_TYPE, rgba, STALE_OPACITY } from './hudTheme';
 import { barFillStyle } from './primitives';
+import { GlossLine, glossSegmentFilter, useGloss } from './glossLine';
 import { useReducedMotion } from './useReducedMotion';
 
 const fmt = (value: number) => value.toLocaleString('en-US');
@@ -73,11 +75,53 @@ const REACH_LABEL: Record<NetworkAtlasReachOutcome, string> = {
   reachable: 'THIS CHAIN',
 };
 
+/** …and what each outcome MEANS, as its segment's gloss says it: short
+ *  enough that the cohort, its count, its share and its meaning stand on the
+ *  legend's one line (the legend's own 54-character budget). */
 const REACH_MEANING: Record<NetworkAtlasReachOutcome, string> = {
-  exhausted: 'every address the crawler holds was tried and none returned an identify',
-  foreign: 'dialed, and it identified itself on a different network',
-  reachable: 'dialed, and it identified itself on this network',
+  exhausted: 'NO ADDRESS ANSWERED A DIAL',
+  foreign: 'IDENTIFIED ON ANOTHER NETWORK',
+  reachable: 'IDENTIFIED ON THIS NETWORK',
 };
+
+/** A share of a strip's total, as a gloss prints it: a count that exists is
+ *  never `0%`. */
+function shareOf(count: number, total: number): string {
+  if (total <= 0) return '0%';
+  const pct = (count / total) * 100;
+  return count > 0 && pct < 0.5 ? '<1%' : `${Math.round(pct)}%`;
+}
+
+/** The legend line's type, worn by the gloss that crosses it. */
+const LEGEND_LINE: CSSProperties = { fontFamily: HUD_FONTS.mono, fontSize: HUD_TYPE.nav, color: HUD_COLORS.legendInk, marginTop: 3, lineHeight: 1.45 };
+
+/** What a reach segment says under a pointer (B-1): the cohort, its peers, its
+ *  share of the round, and what the cohort MEANS — the sentence that was the
+ *  bar's tooltip, said where the bar is read. */
+export function reachSegmentGloss(segment: NetworkAtlasReachSegment, total: number): { name: string; rest: string } {
+  return {
+    name: REACH_LABEL[segment.outcome],
+    rest: ` ${fmt(segment.peers)} · ${shareOf(segment.peers, total)} · ${REACH_MEANING[segment.outcome]}`,
+  };
+}
+
+/** …and the bar as a whole: the one count that cannot be a segment because it
+ *  cuts across two of them — first, because it is printed nowhere else — then
+ *  where the round's numbers come from. */
+export function reachBarGloss(provenance: string, remembered: number): string {
+  return `${fmt(remembered)} STILL HELD VERIFIED FROM AN EARLIER ROUND · ${provenance}`;
+}
+
+/** What a bucket says under a pointer: its name, its peers and its share. */
+export function bucketSegmentGloss(bucket: NetworkAtlasBucket, total: number): { name: string; rest: string } {
+  return { name: bucket.label, rest: ` ${fmt(bucket.count)} · ${shareOf(bucket.count, total)}` };
+}
+
+/** …and the strip as a whole: where its numbers come from and how many groups
+ *  it draws — each group names itself under the pointer, or the arrow keys. */
+export function bucketBarGloss(provenance: string, buckets: NetworkAtlasBucket[]): string {
+  return `${provenance} · ${buckets.length} GROUPS`;
+}
 
 /**
  * A legend line under a segmented bar.
@@ -96,7 +140,7 @@ function LegendLine({ entries, tinted }: { entries: LegendEntry[]; tinted: boole
   return (
     <div
       data-atlas-legend={tinted ? 'qualitative' : 'ordinal'}
-      style={{ fontFamily: HUD_FONTS.mono, fontSize: HUD_TYPE.nav, color: HUD_COLORS.legendInk, marginTop: 3, lineHeight: 1.45 }}
+      style={LEGEND_LINE}
     >
       {entries.map((entry, index) => (
         <span key={entry.label}>
@@ -138,8 +182,9 @@ function LegendLine({ entries, tinted }: { entries: LegendEntry[]; tinted: boole
  *  too much of the panel to say what a bar says at a glance. Four of those rows
  *  are here. The fifth — the peers still held verified from an earlier round —
  *  could never be a segment: it cuts across two of these three rather than
- *  joining them, and adding it would count those peers twice. It is on the
- *  hover instead, worded on its own verb, where it costs no lines at all. */
+ *  joining them, and adding it would count those peers twice. It is the
+ *  bar's own gloss instead (its caption under a pointer, the bar under a
+ *  keyboard's focus), worded on its own verb, where it costs no lines at all. */
 function ReachStrip({ segments, total, remembered, provenance }: {
   segments: NetworkAtlasReachSegment[];
   total: number;
@@ -147,33 +192,29 @@ function ReachStrip({ segments, total, remembered, provenance }: {
   provenance: string;
 }) {
   const reduced = useReducedMotion();
+  const gloss = useGloss(segments.length, 'NAMED BY THE NETWORK');
   // A round that considered nobody. There is no shape to draw and no
   // denominator to draw it against; the panel's own measured rows are still
   // the whole story above.
   if (total === 0) return null;
   const named = (segment: NetworkAtlasReachSegment): LegendEntry =>
     ({ label: REACH_LABEL[segment.outcome], count: fmt(segment.peers), color: segment.color });
-  const meanings = segments
-    .map((segment) => `${REACH_LABEL[segment.outcome]}: ${REACH_MEANING[segment.outcome]}`)
-    .join(' · ');
+  const lit = typeof gloss.hot === 'number' ? segments[gloss.hot] : null;
+  // An ORDINAL bar: its names are captions, so its gloss is in caption ink.
+  const said = lit
+    ? (() => { const { name, rest } = reachSegmentGloss(lit, total); return `${name}${rest}`; })()
+    : gloss.hot === 'bar' ? reachBarGloss(provenance, remembered) : null;
   return (
-    <div
-      style={{ marginTop: 6 }}
-      title={
-        `${provenance} · every peer the round considered — advertised by somebody, dialed or not`
-        + ` · ${meanings}`
-        + ` · ${fmt(remembered)} of them are still held verified from an earlier round,`
-        + ' drawn from the two cohorts that did not answer here rather than beside them'
-      }
-    >
+    <div style={{ marginTop: 6 }} data-network-atlas-strip="reach">
       <div style={{ fontFamily: HUD_FONTS.tech, fontSize: HUD_TYPE.micro, letterSpacing: 1.2, color: HUD_COLORS.dim, marginBottom: 2 }}>
-        NAMED BY THE NETWORK · {fmt(total)} PEERS
+        <span {...gloss.captionProps}>NAMED BY THE NETWORK · {fmt(total)} PEERS</span>
       </div>
-      <div style={{ display: 'flex', height: 6, background: HUD_COLORS.trackGround, border: `1px solid ${rgba(HUD_COLORS.peerWire, 0.14)}` }}>
-        {segments.map((segment) => (
+      <div {...gloss.barProps} style={{ display: 'flex', height: 6, background: HUD_COLORS.trackGround, border: `1px solid ${rgba(HUD_COLORS.peerWire, 0.14)}` }}>
+        {segments.map((segment, index) => (
           <span
             key={segment.outcome}
             data-reach-segment={segment.outcome}
+            {...gloss.segmentProps(index)}
             // No glow, unlike the qualitative strips below. Theirs separates
             // unrelated hues; here the neighbours are one hue two steps apart,
             // and a 5px bleed would smear exactly the edge the ranking is read
@@ -182,13 +223,15 @@ function ReachStrip({ segments, total, remembered, provenance }: {
             // argument is that a cohort resolving to zero stays on screen in
             // the LEGEND — so a zero here draws nothing, and a non-zero one
             // never disappears under a rounding.
-            style={{ width: `${(segment.peers / total) * 100}%`, minWidth: segment.peers > 0 ? 1 : 0, background: segment.color, ...barFillStyle('width', reduced) }}
+            style={{ width: `${(segment.peers / total) * 100}%`, minWidth: segment.peers > 0 ? 1 : 0, background: segment.color, filter: glossSegmentFilter(gloss.hot, index), ...barFillStyle('width', reduced, true) }}
           />
         ))}
       </div>
       {/* Ordinal: three steps of one hue in a fixed progression, so the ORDER
           is the mapping and the words stay captions. */}
-      <LegendLine entries={segments.map(named)} tinted={false} />
+      <GlossLine id={gloss.glossId} gloss={said} lineStyle={LEGEND_LINE}>
+        <LegendLine entries={segments.map(named)} tinted={false} />
+      </GlossLine>
     </div>
   );
 }
@@ -200,18 +243,24 @@ function BucketStrip({ label, buckets, total, provenance }: {
   provenance: string;
 }) {
   const reduced = useReducedMotion();
+  const gloss = useGloss(buckets.length, label);
   if (total === 0) return null;
-  const detail = buckets.map((bucket) => `${bucket.label} ${bucket.count}`).join(' · ');
+  const lit = typeof gloss.hot === 'number' ? buckets[gloss.hot] : null;
+  // A QUALITATIVE bar: the name is the key, in its segment's hue.
+  const said = lit
+    ? (() => { const { name, rest } = bucketSegmentGloss(lit, total); return <><span style={{ color: lit.color }}>{name}</span>{rest}</>; })()
+    : gloss.hot === 'bar' ? bucketBarGloss(provenance, buckets) : null;
   return (
-    <div style={{ marginTop: 6 }} title={`${provenance} · ${detail}`}>
+    <div style={{ marginTop: 6 }} data-network-atlas-strip={label}>
       <div style={{ fontFamily: HUD_FONTS.tech, fontSize: HUD_TYPE.micro, letterSpacing: 1.2, color: HUD_COLORS.dim, marginBottom: 2 }}>
-        {label}
+        <span {...gloss.captionProps}>{label}</span>
       </div>
-      <div style={{ display: 'flex', height: 6, background: HUD_COLORS.trackGround, border: `1px solid ${rgba(HUD_COLORS.peerWire, 0.14)}` }}>
-        {buckets.map((bucket) => (
+      <div {...gloss.barProps} style={{ display: 'flex', height: 6, background: HUD_COLORS.trackGround, border: `1px solid ${rgba(HUD_COLORS.peerWire, 0.14)}` }}>
+        {buckets.map((bucket, index) => (
           <span
             key={bucket.label}
             data-atlas-bucket={bucket.label}
+            {...gloss.segmentProps(index)}
             style={{
               width: `${(bucket.count / total) * 100}%`,
               // A bar that omits what its legend names breaks the promise this
@@ -221,12 +270,15 @@ function BucketStrip({ label, buckets, total, provenance }: {
               minWidth: bucket.count > 0 ? 1 : 0,
               background: bucket.color,
               boxShadow: `0 0 5px ${rgba(bucket.color, 0.25)}`,
-              ...barFillStyle('width', reduced),
+              filter: glossSegmentFilter(gloss.hot, index),
+              ...barFillStyle('width', reduced, true),
             }}
           />
         ))}
       </div>
-      <LegendLine entries={legend(buckets)} tinted />
+      <GlossLine id={gloss.glossId} gloss={said} lineStyle={LEGEND_LINE}>
+        <LegendLine entries={legend(buckets)} tinted />
+      </GlossLine>
     </div>
   );
 }
@@ -235,8 +287,9 @@ function BucketStrip({ label, buckets, total, provenance }: {
 // over our own links, these are indexed by the crawler's last round. Same
 // network, so they join the panel flow as ordinary rows — a titled sub-frame
 // would only split one subject into two instruments. The provenance every
-// indexed number shares waits on hover instead of spending a line, and
-// staleness speaks only when it is true.
+// indexed number shares costs no line: it is each strip's own gloss (its
+// caption under a pointer, the bar under a keyboard's focus — `GlossLine`,
+// B-1), and staleness speaks only when it is true.
 //
 // Strictly additive: with no usable crawler record the panel's own measured
 // rows are the whole story, so absence renders nothing rather than a substitute
@@ -268,7 +321,8 @@ export default function NetworkAtlasReadout({ source, record }: {
   const visual = deriveNetworkAtlasVisual(record);
   if (!visualState || !visual) return null;
   const stale = visualState === 'stale';
-  const provenance = `Crawler atlas · round ${fmt(record.crawl_round)} · as of #${fmt(record.as_of.block)}`;
+  // Said in the HUD's own line now (the strips' gloss, B-1), so in its case.
+  const provenance = `CRAWLER ROUND ${fmt(record.crawl_round)} · AS OF #${fmt(record.as_of.block)}`;
 
   return (
     <div

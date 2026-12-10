@@ -1,7 +1,22 @@
 import { emptyScriptCensus } from '@cknerv/cache';
 import type { ScriptCensus } from '@cknerv/types';
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+
+/** T34b (B-1): what a bar says as a whole is its gloss now — the caption under
+ *  a mouse lights it in the legend's own line (jsdom: a MouseEvent carrying the
+ *  pointer's type). */
+function glossOfCaption(caption: Element): string {
+  const over = new MouseEvent('pointerover', { bubbles: true });
+  Object.defineProperty(over, 'pointerType', { value: 'mouse' });
+  fireEvent(caption, over);
+  const line = caption.closest('[data-taxonomy-bar], [data-network-atlas-strip]')?.querySelector('[data-hud-gloss-line]');
+  const text = line?.textContent ?? '';
+  const out = new MouseEvent('pointerout', { bubbles: true });
+  Object.defineProperty(out, 'pointerType', { value: 'mouse' });
+  fireEvent(caption, out);
+  return text;
+}
 
 import StageCapacityPanel from '../../../src/components/hud/StageCapacityPanel';
 import {
@@ -517,8 +532,10 @@ describe('the block', () => {
     // tail count and survives in full on the bar's tooltip.
     expect(text).not.toContain('JoyID');
     expect(text).toContain('+17 <1%');
-    const bars = Array.from(container.querySelectorAll<HTMLElement>('[title]'));
-    expect(bars.some((bar) => bar.title.includes('JoyID <1%'))).toBe(true);
+    // …on the bar's own gloss, which was its tooltip (T34b).
+    const glosses = Array.from(container.querySelectorAll<HTMLElement>('[data-taxonomy-bar] [data-hud-answers]:not([data-taxonomy-segment])'))
+      .map((caption) => glossOfCaption(caption));
+    expect(glosses.some((gloss) => gloss.includes('JoyID <1%'))).toBe(true);
   });
 
   it('shows the plain retained count for a consumer that derives no model', () => {

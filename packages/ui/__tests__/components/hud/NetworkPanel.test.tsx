@@ -1,4 +1,4 @@
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, it, expect } from 'vitest';
 import type { EnrichmentSourceStatus, NetworkAtlasRecord } from '@cknerv/types';
 import NetworkPanel from '../../../src/components/hud/NetworkPanel';
@@ -8,6 +8,21 @@ import type {
   ProducerStanding,
 } from '../../../src/derives/blockProducers.derive';
 import { HUD_COLORS, STALE_OPACITY } from '../../../src/components/hud/hudTheme';
+
+/** T34b (B-1): what a bar says as a whole is its gloss now — the caption under
+ *  a mouse lights it in the legend's own line (jsdom: a MouseEvent carrying the
+ *  pointer's type). */
+function glossOfCaption(caption: Element): string {
+  const over = new MouseEvent('pointerover', { bubbles: true });
+  Object.defineProperty(over, 'pointerType', { value: 'mouse' });
+  fireEvent(caption, over);
+  const line = caption.closest('[data-taxonomy-bar], [data-network-atlas-strip]')?.querySelector('[data-hud-gloss-line]');
+  const text = line?.textContent ?? '';
+  const out = new MouseEvent('pointerout', { bubbles: true });
+  Object.defineProperty(out, 'pointerType', { value: 'mouse' });
+  fireEvent(caption, out);
+  return text;
+}
 
 afterEach(cleanup);
 
@@ -194,10 +209,10 @@ describe('NetworkPanel', () => {
     // What the legend prints IS the caption's total, so the reader's own check
     // is the one asserted here rather than a restatement of the string above.
     expect([79, 0, 57].reduce((sum, count) => sum + count, 0)).toBe(136);
-    // And the cross-cut, on the hover, at zero — the row that used to say
-    // `Verified, not reached 0` costs no line now and still says it.
+    // And the cross-cut, on the bar's own gloss, at zero — the row that used
+    // to say `Verified, not reached 0` costs no line now and still says it.
     const bar = container.querySelector<HTMLElement>('[data-network-atlas-rows] > *');
-    expect(bar?.title).toContain('0 of them are still held verified from an earlier round');
+    expect(glossOfCaption(bar!.querySelector('[data-hud-answers]')!)).toContain('0 STILL HELD VERIFIED FROM AN EARLIER ROUND');
     // Structurally, so a segment cannot be hidden by rendering an empty bar.
     const segments = Array.from(
       container.querySelectorAll<HTMLElement>('[data-reach-segment]'),
@@ -380,8 +395,9 @@ describe('NetworkPanel', () => {
     expect(atlas.tagName).toBe('DIV');
     expect(atlas.style.borderTop).toBe('');
 
-    // Provenance stopped spending a line and moved onto hover — every atlas
-    // element can still answer where its numbers came from.
+    // Provenance spends no line: it is each strip's own gloss now (T34b, was
+    // its title) — every atlas strip can still answer where its numbers came
+    // from, in the legend's own line, by a pointer on its caption.
     expect(text).not.toContain('ROUND 7');
     expect(text).not.toContain('AS OF #100');
     const rows = Array.from(
@@ -389,20 +405,23 @@ describe('NetworkPanel', () => {
     );
     expect(rows).toHaveLength(3);
     for (const row of rows) {
-      expect(row.title).toContain('Crawler atlas · round 7 · as of #100');
+      expect(row.hasAttribute('title')).toBe(false);
+      expect(glossOfCaption(row.querySelector('[data-hud-answers]')!)).toContain('CRAWLER ROUND 7 · AS OF #100');
     }
-    // The bar says what each of its segments counts on the same hover, because
-    // three widths of one number are only readable if a reader can tell which
-    // cohort each one is — and it carries the count that is NOT a segment
-    // there too, worded on its own verb so nothing invites adding it in.
-    expect(rows[0]?.title).toContain('every peer the round considered');
-    expect(rows[0]?.title).toContain('identified itself on a different network');
-    expect(rows[0]?.title).toContain(
-      '33 of them are still held verified from an earlier round',
+    // The bar carries the count that is NOT a segment, worded on its own verb
+    // so nothing invites adding it in…
+    expect(glossOfCaption(rows[0].querySelector('[data-hud-answers]')!)).toContain(
+      '33 STILL HELD VERIFIED FROM AN EARLIER ROUND',
     );
-    // The strips keep their whole bucket list behind the same provenance.
-    expect(rows[1]?.title).toContain('SG 28 · US 14');
-    expect(rows[2]?.title).toContain('0.119.0 30 · 0.118.0 12');
+    // …and each segment says what it counts and what it means, under the
+    // pointer, because three widths of one number are only readable if a
+    // reader can tell which cohort each one is.
+    const foreign = rows[0].querySelector('[data-reach-segment="foreign"]')!;
+    expect(glossOfCaption(foreign)).toContain('ANOTHER CHAIN');
+    expect(glossOfCaption(foreign)).toContain('IDENTIFIED ON ANOTHER NETWORK');
+    // The strips name every bucket they fold, each by its own segment.
+    expect(glossOfCaption(rows[1].querySelector('[data-atlas-bucket="SG"]')!)).toContain('SG 28');
+    expect(glossOfCaption(rows[2].querySelector('[data-atlas-bucket="0.119.0"]')!)).toContain('0.119.0 30');
   });
 
   it('speaks measured network truth only — the scene colony is STAGE·07\'s', () => {
