@@ -332,6 +332,18 @@ fn census_pair(script: &ScriptId) -> LookupScriptPair {
     }
 }
 
+/// Whether a failed `scripts/lookup` was the index refusing the question
+/// (an HTTP 4xx) rather than failing to answer it. The status travels as the
+/// `reqwest::Error` under `lookup_pairs`' context; a connection or decode
+/// failure carries no status and a 5xx is the index's own trouble, so
+/// neither is a refusal.
+fn lookup_was_refused(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<reqwest::Error>()
+        .and_then(reqwest::Error::status)
+        .is_some_and(|status| status.is_client_error())
+}
+
 /// ckbadger answers `resolutionState: "resolved"` once it has located the
 /// code cell, and names it `"Unknown"` when it has no family for it — so
 /// "resolved" means "I found the deployment", not "I know what it is". Eight
@@ -1045,11 +1057,7 @@ impl CkbadgerEnrichmentSource {
         match self.lookup_pairs(pairs, Some(&cell.tx_hash)).await {
             Ok(lookups) => lookups,
             Err(error) => {
-                let refused = error
-                    .downcast_ref::<reqwest::Error>()
-                    .and_then(reqwest::Error::status)
-                    .is_some_and(|status| status.is_client_error());
-                if refused {
+                if lookup_was_refused(&error) {
                     tracing::warn!(
                         target: "cknerv-adapter-ckbadger",
                         "ckbadger refused the script lookup that names a Cell's scripts; \
@@ -1106,7 +1114,7 @@ impl CkbadgerEnrichmentSource {
             }
             // The status travels as the `reqwest::Error` underneath, so a
             // caller can tell a refusal (4xx) from an outage without parsing
-            // this message.
+            // this message: see `lookup_was_refused`.
             if let Err(refusal) = response.error_for_status_ref() {
                 return Err(anyhow::Error::new(refusal)
                     .context(format!("ckbadger script lookup returned HTTP {status}")));
@@ -9650,6 +9658,92 @@ mod tests {
             })]
         );
         server.abort();
+    }
+
+    /// Cell detail logs a lookup the index refused at `warn` and any other
+    /// failure at `debug`, and [`lookup_was_refused`] is what tells the two
+    /// apart. A refusal is never transient; at `debug` it is how a changed
+    /// request shape once left every Cell nameless without a visible line. So
+    /// each kind of failure is produced by the real `lookup_pairs` and
+    /// classified: a 400 is a refusal, a 500 and a connection nobody answers
+    /// are not.
+    #[tokio::test]
+    async fn a_refused_lookup_is_told_apart_from_an_outage() {
+        let valid = || LookupScriptPair {
+            code_hash: LOCK_CODE_HASH.to_string(),
+            hash_type: "type".to_string(),
+        };
+
+        // A 400: the strict mock refuses a hash type outside CKB's four
+        // words, as ckbadger v1.0.1 does.
+        let (lookup, asked) = strict_lookup_route(serde_json::json!({}));
+        let (api_base, server) = spawn_script_registry_api(lookup).await;
+        let source = CkbadgerEnrichmentSource::new(api_base).unwrap();
+        let refused = source
+            .lookup_pairs(
+                vec![LookupScriptPair {
+                    code_hash: LOCK_CODE_HASH.to_string(),
+                    hash_type: "Type".to_string(),
+                }],
+                Some(TX_HASH),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(asked.lock().unwrap().len(), 1, "the index was asked");
+        assert!(
+            refused.to_string().contains("400"),
+            "a 400 from the strict mock, got: {refused:#}"
+        );
+        assert!(
+            lookup_was_refused(&refused),
+            "a 400 is a refusal: {refused:#}"
+        );
+        server.abort();
+
+        // A 500: the index failed to answer a question it accepted.
+        let lookup = post(|| async {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": "internal", "message": "store" })),
+            )
+        });
+        let (api_base, server) = spawn_script_registry_api(lookup).await;
+        let source = CkbadgerEnrichmentSource::new(api_base).unwrap();
+        let failed = source
+            .lookup_pairs(vec![valid()], Some(TX_HASH))
+            .await
+            .unwrap_err();
+        assert!(
+            failed.to_string().contains("500"),
+            "a 500 from the mock, got: {failed:#}"
+        );
+        assert!(
+            !lookup_was_refused(&failed),
+            "a 500 is not a refusal: {failed:#}"
+        );
+        server.abort();
+
+        // A transport failure: nothing listens, so there is no status at all.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        drop(listener);
+        let source =
+            CkbadgerEnrichmentSource::new(Url::parse(&format!("http://{address}/api/v1")).unwrap())
+                .unwrap();
+        let unreachable = source
+            .lookup_pairs(vec![valid()], Some(TX_HASH))
+            .await
+            .unwrap_err();
+        assert!(
+            unreachable
+                .downcast_ref::<reqwest::Error>()
+                .is_some_and(reqwest::Error::is_connect),
+            "a connection nobody answers, got: {unreachable:#}"
+        );
+        assert!(
+            !lookup_was_refused(&unreachable),
+            "a connection nobody answers is not a refusal: {unreachable:#}"
+        );
     }
 
     /// The index answers an upper-case code hash under its lower-case key, so
