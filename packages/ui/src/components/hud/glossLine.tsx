@@ -10,7 +10,7 @@ import {
   type PointerEvent,
   type ReactNode,
 } from 'react';
-import { HUD_MOTION, HUD_RAIL } from './hudTheme';
+import { HUD_COLORS, HUD_FONTS, HUD_GLOSS_RESERVE, HUD_MOTION, HUD_RAIL, HUD_TYPE } from './hudTheme';
 import { focusIsVisible } from './primitives';
 
 // ——— EXPLANATIONS SET BY THE HUD (B-1, D-9) ——————————————————————————————
@@ -152,25 +152,45 @@ export function useGloss(count: number, label: string): {
  * `lineStyle` is the legend's own type (face, size, line height, margin), worn
  * by the gloss too, so the two are one line of the same height.
  */
-export function GlossLine({ id, gloss, lineStyle, children }: {
+export function GlossLine({ id, gloss, lineStyle, wrap = false, reserve, children }: {
   id: string;
   /** What the lit thing says, or `null` at rest. */
   gloss: ReactNode | null;
   lineStyle: CSSProperties;
+  /** A gloss of sentences rather than a reading: it wraps instead of clipping. */
+  wrap?: boolean;
+  /** Every gloss this line can be asked for, laid out unseen in the same cell,
+   *  so the cell is as tall as the longest from the first frame and a gloss
+   *  never grows the surface it stands in. Only a wrapping line needs it. The
+   *  sheet draws each as a pseudo-element's content (`HUD_GLOSS_RESERVE`), so
+   *  none of it is in the page's text, a selection or the accessibility tree. */
+  reserve?: readonly string[];
   /** The legend: what the line says at rest. */
   children: ReactNode;
 }) {
   // The last gloss stays standing at nothing while it fades out, so the way
-  // back is a fade too and not an empty line. Before the first there is none,
-  // and the line's box is the legend's (they share the cell): no text at rest.
+  // back is a fade too and not an empty line — and is let go once the fade is
+  // over, so at rest the line holds no text at all (its box is the legend's:
+  // they share the cell) and a sentence read once is not left in the page.
   const shown = useRef<ReactNode>(null);
   if (gloss !== null) shown.current = gloss;
+  const [, letGo] = useState(0);
+  const resting = gloss === null;
+  useEffect(() => {
+    if (!resting || shown.current === null) return undefined;
+    const timer = window.setTimeout(() => { shown.current = null; letGo((n) => n + 1); }, HUD_MOTION.flip);
+    return () => window.clearTimeout(timer);
+  }, [resting]);
   const fade = `opacity ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`;
   return (
     <div data-hud-gloss={gloss === null ? 'rest' : 'gloss'} style={{ display: 'grid', minWidth: 0 }}>
       <div style={{ gridArea: '1 / 1', minWidth: 0, opacity: gloss === null ? 1 : 0, transition: fade }}>
         {children}
       </div>
+      {reserve?.map((text, index) => (
+        // eslint-disable-next-line react/no-array-index-key
+        <div key={index} aria-hidden="true" {...{ [HUD_GLOSS_RESERVE]: text }} style={{ ...lineStyle, gridArea: '1 / 1', minWidth: 0, visibility: 'hidden', pointerEvents: 'none' }} />
+      ))}
       <div
         id={id}
         aria-live="polite"
@@ -179,9 +199,7 @@ export function GlossLine({ id, gloss, lineStyle, children }: {
           ...lineStyle,
           gridArea: '1 / 1',
           minWidth: 0,
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          whiteSpace: 'nowrap',
+          ...(wrap ? null : { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' as const }),
           pointerEvents: 'none',
           opacity: gloss === null ? 0 : 1,
           transition: fade,
@@ -190,5 +208,77 @@ export function GlossLine({ id, gloss, lineStyle, children }: {
         {shown.current}
       </div>
     </div>
+  );
+}
+
+// ——— A CARD'S ROWS, GLOSSED IN ITS FOOTER (T34c) ——————————————————————————
+//
+// The cohort card keeps its explanations off its face — rightly: a paragraph
+// between a reader and the next number — and put them in ten OS tooltips,
+// which on this dialect, whose whole subject is the precision of its claims,
+// was the one text in the instrument not set by the instrument (report C, 6).
+// They are glosses now: a row that carries one wears the proof's dim `◇`
+// (`GlossMark`), and under a pointer, a keyboard's focus or a tap the card's
+// footer plate reads the row's sentence in place of its own, then returns.
+
+/** What a row that carries a gloss spreads: it answers a pointer, takes a
+ *  keyboard stop and is described by the line its sentence appears in. */
+export interface RowAnswer {
+  tabIndex: number;
+  'aria-describedby': string;
+  [HUD_RAIL.answers]: true;
+  'data-hud-hot'?: 'true';
+  onPointerEnter: (event: PointerEvent<HTMLElement>) => void;
+  onPointerLeave: (event: PointerEvent<HTMLElement>) => void;
+  onPointerDown: (event: PointerEvent<HTMLElement>) => void;
+  onFocus: (event: FocusEvent<HTMLElement>) => void;
+  onBlur: (event: FocusEvent<HTMLElement>) => void;
+}
+
+/** One card's lit row, and what each glossed row spreads. A row's focus — a
+ *  keyboard's or a press's — lights it, since a row has only one thing to say. */
+export function useGlossRows<K extends string>(): {
+  hot: K | null;
+  glossId: string;
+  rowAnswer: (key: K) => RowAnswer;
+} {
+  const [hot, setHot] = useState<K | null>(null);
+  const glossId = useId();
+  const tap = useRef<number | null>(null);
+  useEffect(() => () => { if (tap.current !== null) window.clearTimeout(tap.current); }, []);
+  const release = (key: K) => setHot((current) => (current === key ? null : current));
+  return {
+    hot,
+    glossId,
+    rowAnswer: (key) => ({
+      tabIndex: 0,
+      'aria-describedby': glossId,
+      [HUD_RAIL.answers]: true,
+      ...(hot === key ? { 'data-hud-hot': 'true' as const } : null),
+      onPointerEnter: (event) => { if (event.pointerType === 'mouse') setHot(key); },
+      onPointerLeave: (event) => { if (event.pointerType === 'mouse') release(key); },
+      onPointerDown: (event) => {
+        if (event.pointerType === 'mouse') return;
+        if (tap.current !== null) window.clearTimeout(tap.current);
+        setHot(key);
+        tap.current = window.setTimeout(() => { tap.current = null; release(key); }, GLOSS_TAP_HOLD_MS);
+      },
+      onFocus: () => setHot(key),
+      onBlur: () => release(key),
+    }),
+  };
+}
+
+/** The mark a row that carries a gloss wears beside its label: the identity
+ *  proof's unread `◇`, dim — "there is more here", never a word at rest. */
+export function GlossMark() {
+  return (
+    <span
+      aria-hidden="true"
+      data-hud-gloss-mark="true"
+      style={{ flex: '0 0 auto', fontFamily: HUD_FONTS.mono, fontSize: HUD_TYPE.micro, color: HUD_COLORS.dim }}
+    >
+      ◇
+    </span>
   );
 }

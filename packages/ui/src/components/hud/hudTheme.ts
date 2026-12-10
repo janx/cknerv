@@ -1248,6 +1248,11 @@ export const HUD_RAIL = {
   answers: 'data-hud-answers',
 } as const;
 
+/** A wrapping gloss line's reservation (`GlossLine`'s `reserve`): an unseen
+ *  box per sentence the line can be asked for, whose text is the sheet's
+ *  `content` and never the page's. */
+export const HUD_GLOSS_RESERVE = 'data-hud-gloss-reserve';
+
 /** The two rules, as the sheet writes them (and `hudDiscipline` reads them). */
 export const HUD_RAIL_POINTER_RULES = [
   `[${HUD_RAIL.pane}][data-scrollable="true"]:not([${HUD_RAIL.inert}])>[${HUD_RAIL.scroller}]{pointer-events:auto}`,
@@ -1417,6 +1422,7 @@ export function injectHudTheme(doc: Document = document): void {
     // only while it overflows; a leaf that answers one opts back in.
     + `\n${HUD_RAIL_POINTER_RULES[0]}`
     + `\n${HUD_RAIL_POINTER_RULES[1]}`
+    + `\n[${HUD_GLOSS_RESERVE}]::before{content:attr(${HUD_GLOSS_RESERVE})}`
     + `\n.cknerv-chain-cluster::-webkit-scrollbar{height:5px}`
     + `\n.cknerv-chain-cluster::-webkit-scrollbar-thumb{background:${rgba(HUD_COLORS.orange, 0.35)};border-radius:3px}`
     + `\n.cknerv-chain-cluster::-webkit-scrollbar-track{background:transparent}`

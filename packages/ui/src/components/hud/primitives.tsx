@@ -1154,6 +1154,28 @@ export interface PlateReadoutRowProps {
   /** What the copy control's accessible name calls the value; the label by
    *  default. */
   copyName?: string;
+  /** A mark beside the label — a row that carries a gloss wears its `◇`. */
+  mark?: ReactNode;
+  /** What a row that answers a pointer with a gloss spreads (`useGlossRows`,
+   *  `glossLine.tsx`): joined with the row's own handlers, never in place of
+   *  them. */
+  answer?: object;
+}
+
+/** Several sets of props on one element, a handler in two sets called in
+ *  turn — so a row that both copies and glosses answers both ways. */
+export function joinProps(...sets: Array<object | null | undefined>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const set of sets) {
+    if (!set) continue;
+    for (const [key, value] of Object.entries(set)) {
+      const prior = out[key];
+      out[key] = typeof value === 'function' && typeof prior === 'function'
+        ? (...args: unknown[]) => { (prior as (...a: unknown[]) => void)(...args); (value as (...a: unknown[]) => void)(...args); }
+        : value;
+    }
+  }
+  return out;
 }
 
 export function PlateReadoutRow({
@@ -1174,6 +1196,8 @@ export function PlateReadoutRow({
   selected = false,
   copy,
   copyName,
+  mark,
+  answer,
 }: PlateReadoutRowProps) {
   // A LEAF's state, for `CellDetailPanel`'s reason: one row re-renders on a
   // pointer move, never the plate around it. Rows that are not controls never
@@ -1206,6 +1230,7 @@ export function PlateReadoutRow({
         >
           <AcknowledgedWord said={said} active={copyRow}>{label}</AcknowledgedWord>
         </span>
+        {mark}
         {badge}
         <span
           {...valueAttributes}
@@ -1242,9 +1267,7 @@ export function PlateReadoutRow({
     const ownTransition = style?.transition;
     return (
       <div
-        {...rowAttributes}
-        {...control}
-        {...(armed ? copyHand : null)}
+        {...joinProps(rowAttributes, control, armed ? copyHand : null, answer)}
         data-hud-copy-row={armed ? 'armed' : 'held'}
         style={{
           ...FADING_WASH_HOST,
@@ -1263,7 +1286,7 @@ export function PlateReadoutRow({
     );
   }
   if (onActivate === undefined) {
-    return <div {...rowAttributes} style={frame}>{body}</div>;
+    return <div {...joinProps(rowAttributes, answer)} style={frame}>{body}</div>;
   }
   return (
     <button

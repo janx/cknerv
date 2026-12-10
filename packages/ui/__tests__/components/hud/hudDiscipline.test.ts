@@ -6836,6 +6836,30 @@ describe('a segmented bar answers in its own line', () => {
   });
 });
 
+// ——— A card's sentences are glosses ——————————————————————————————————————
+//
+// The cohort card's ten careful sentences lived in the browser's tooltip — the
+// one text in the instrument not set by it (report C, 6). Every row of the
+// card's record now carries its sentence as a GLOSS (the footer's line, T34c),
+// and a title on a row is only ever the whole of a value it prints shortened.
+
+describe('the cohort card\'s sentences are glosses', () => {
+  it('every row of the record glosses, and a row\'s title is only the value it shortens', () => {
+    const text = code(SOURCES.find((source) => source.name === 'MinerNodeCard.tsx')?.text ?? '');
+    const rows = [...text.matchAll(/<MinerReadout\b/g)].map((match) => openingTagAround(text, (match.index ?? 0) + 1));
+    expect(rows).toHaveLength(9);
+    for (const tag of rows) {
+      expect(tag, 'a row of the record carries no gloss').toMatch(/answer=\{answer\('\w+'\)\}/);
+      for (const title of tag.matchAll(/\stitle=\{([^}]*)\}/g)) {
+        expect(['producer.key', 'week?.address ?? undefined'], `a row's title explains: ${title[1]}`).toContain(title[1].trim());
+      }
+      expect(tag, 'a row hangs a title off its box').not.toMatch(/rowAttributes=\{\{[^}]*title:/);
+    }
+    expect(text).toContain('<GlossLine');
+    expect(text).toContain('reserve={');
+  });
+});
+
 // ——— One entrance for five dialects ——————————————————————————————————————
 //
 // The inspection chassis is what the five card dialects share, and the one

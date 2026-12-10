@@ -19,8 +19,10 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import MinerNodeCard, {
+  minerRowGlosses,
   type MinerNodeSubject,
 } from '../../../src/components/hud/MinerNodeCard';
+import { HUD_MOTION } from '../../../src/components/hud/hudTheme';
 import type {
   ProducerLedgerStanding,
   ProducerLedgerWindow,
@@ -112,6 +114,20 @@ function titleOf(container: HTMLElement, row: string): string | null {
   return container.querySelector(`[data-miner-probe-value="${row}"]`)?.getAttribute('title') ?? null;
 }
 
+/** T34c (B-1): a row's sentence is its GLOSS now — under a mouse it takes the
+ *  footer's line (jsdom: a MouseEvent carrying the pointer's type). */
+function glossOf(container: HTMLElement, row: string): string {
+  const target = container.querySelector(`[data-miner-probe-fact="${row}"]`)!;
+  const over = new MouseEvent('pointerover', { bubbles: true });
+  Object.defineProperty(over, 'pointerType', { value: 'mouse' });
+  fireEvent(target, over);
+  const text = container.querySelector('[data-miner-probe-footer] [data-hud-gloss-line]')?.textContent ?? '';
+  const out = new MouseEvent('pointerout', { bubbles: true });
+  Object.defineProperty(out, 'pointerType', { value: 'mouse' });
+  fireEvent(target, out);
+  return text;
+}
+
 /** The row box. It is where the two probe hooks that used to ride a caption's
  *  span hang now, and where the MESSAGE row — the one with no value column —
  *  keeps its own hover. */
@@ -128,12 +144,12 @@ describe('MinerNodeCard with a week', () => {
     expect(value(container, 'blocks')).toBe('96 / 200 BLK · 48%');
   });
 
-  it('puts the days and the dates in the title, where a window shape belongs', () => {
+  it('puts the days and the dates in the gloss, where a window shape belongs', () => {
     // The VALUE counts blocks, because blocks are what was counted; seven days
     // is the shape of the window they were counted over.
     const { container } = renderCard();
-    const title = titleOf(container, 'week') ?? '';
-    expect(title).toContain('7 complete days');
+    const title = glossOf(container, 'week');
+    expect(title).toContain('7 COMPLETE DAYS');
     expect(title).toContain('2026-08-26');
     expect(title).toContain('2026-09-01');
     expect(title).toContain('67,800');
@@ -142,7 +158,7 @@ describe('MinerNodeCard with a week', () => {
   it('scales the network rate by the share, and marks it as a scale', () => {
     const { container } = renderCard();
     expect(value(container, 'hashrate')).toBe('≈ 52.03 PH/s');
-    expect(titleOf(container, 'hashrate')).toContain('difficulty');
+    expect(glossOf(container, 'hashrate')).toContain('DIFFICULTY');
     // ⭐ Nothing here measured a machine, and the row says so before the
     // number does.
     expect(value(container, 'hashrate').startsWith('≈')).toBe(true);
@@ -162,12 +178,13 @@ describe('MinerNodeCard with a week', () => {
   it('prints the payout address shortened, and keeps the whole of it in the title', () => {
     const { container } = renderCard();
     expect(value(container, 'payout')).toBe('ckb1qzda0cr08m…2qw704s93hhsj');
-    // ⭐ THE HOVER LEADS WITH THE VALUE'S OWN STRING, which is what a title on
-    // a truncated value has always been for, and the sentence naming who did
-    // the resolving follows it instead of printing under the row.
-    expect(titleOf(container, 'payout')?.startsWith(PAYOUT_ADDRESS)).toBe(true);
-    expect(titleOf(container, 'payout')).toContain('WHAT THE INDEXER RESOLVED THE KEY ABOVE TO');
+    // ⭐ THE TITLE IS THE VALUE'S OWN STRING, which is what a title on a
+    // truncated value has always been for (D-9: clipped text), and the
+    // sentence naming who did the resolving is the row's gloss, in the
+    // footer's line, instead of printing under the row (T34c).
+    expect(titleOf(container, 'payout')).toBe(PAYOUT_ADDRESS);
     expect(container.textContent).not.toContain('WHAT THE INDEXER RESOLVED THE KEY ABOVE TO');
+    expect(glossOf(container, 'payout')).toContain('WHAT THE INDEXER RESOLVED THE KEY ABOVE TO');
     // ⚠️ The KEY row still carries the hash, unshortened and first in ITS
     // title. The address is that lock in another notation, resolved by somebody
     // else — this card computes none of it from the key.
@@ -179,9 +196,9 @@ describe('MinerNodeCard with a week', () => {
     expect(value(container, 'harvest')).toBe('98.3 M·CKB');
     expect(container.querySelector('[data-miner-probe-harvest-caption]')?.textContent)
       .toBe('155,450 LIVE CELLS · 4,094,449 TXS');
-    // The title is the disclaimer the row cannot fit: a balance is a fact
+    // The gloss is the disclaimer the row cannot fit: a balance is a fact
     // about an ADDRESS, and one address may be swept or shared.
-    expect(titleOf(container, 'harvest')).toContain('address');
+    expect(glossOf(container, 'harvest')).toContain('ADDRESS');
   });
 
   it('shows the sampled payout only on the cohort the sample landed on', () => {
@@ -266,7 +283,8 @@ describe('MinerNodeCard with a week', () => {
       expect(text, gloss).not.toContain(gloss);
     }
 
-    // Six of them hang off the value, which is what a reader aims at.
+    // Each is the row's gloss (T34c): reachable by a pointer, a keyboard and a
+    // tap on the row, and said in the footer's line, never on the card's face.
     for (const [row, gloss] of [
       ['blocks', 'OF THE RECENT BLOCKS THAT NAMED WHO THEY PAID'],
       ['key', 'PAYOUT LOCK HASH · THE ONLY IDENTITY THE CHAIN ATTESTS'],
@@ -275,28 +293,30 @@ describe('MinerNodeCard with a week', () => {
       ['build', 'THIS IS THE BUILD ALMOST EVERY PEER WE SEE RUNS'],
       ['payout', 'WHAT THE INDEXER RESOLVED THE KEY ABOVE TO'],
     ] as ReadonlyArray<[string, string]>) {
-      expect(titleOf(container, row), `${row}: ${gloss}`).toContain(gloss);
+      expect(glossOf(container, row), `${row}: ${gloss}`).toContain(gloss);
+      expect(rowOf(container, row)?.querySelector('[data-hud-gloss-mark]'), `${row} wears no ◇`).not.toBeNull();
     }
 
-    // The seventh sits on the ROW, because MESSAGE has no value column: the
-    // string the cohort wrote is a block of its own underneath, and the span at
-    // the right-hand edge is a zero-width piece of nothing.
-    expect(rowOf(container, 'message')?.getAttribute('title'))
+    // MESSAGE, which has no value column, glosses from the row as the rest do.
+    expect(glossOf(container, 'message'))
       .toBe('WRITTEN BY THE COHORT INTO ITS OWN BLOCKS · NOT MEASURED, AND TRIVIALLY SPOOFED');
+    expect(rowOf(container, 'message')?.hasAttribute('title')).toBe(false);
 
     // ⚠️ AND THREE ROWS ALREADY SAID IT, so nothing was appended to those. A
     // title that carries the sentence twice is the thing this change was
     // against, one surface over — the rule is that the gloss is REACHABLE, not
     // that it is written wherever it would fit.
-    expect(titleOf(container, 'week')).toContain('the indexer attributed');
-    expect(titleOf(container, 'hashrate')).toContain('difficulty over the mean interval');
-    expect(titleOf(container, 'paid')).toContain('it is not a total and not a rate');
+    expect(glossOf(container, 'week')).toContain('THE INDEXER ATTRIBUTED');
+    expect(glossOf(container, 'hashrate')).toContain('DIFFICULTY OVER THE MEAN INTERVAL');
+    expect(glossOf(container, 'paid')).toContain('IT IS NOT A TOTAL AND NOT A RATE');
     for (const [row, gloss] of [
       ['week', 'COUNTED BY AN INDEXER'],
       ['hashrate', 'THE SHARE ABOVE'],
       ['paid', 'ONE SAMPLED CELLBASE'],
     ] as ReadonlyArray<[string, string]>) {
-      expect(titleOf(container, row), `${row} says it twice`).not.toContain(gloss);
+      expect(glossOf(container, row), `${row} says it twice`).not.toContain(gloss);
+      // …and no title carries an explanation any more (D-9).
+      expect(titleOf(container, row), `${row} keeps a tooltip`).toBeNull();
     }
   });
 
@@ -363,7 +383,7 @@ describe('MinerNodeCard when the week says nothing', () => {
     expect(value(container, 'harvest')).toBe('—');
     expect(container.querySelector('[data-miner-probe-harvest-caption]')).toBeNull();
     expect(container.querySelector('[data-miner-probe-fact="paid"]')).toBeNull();
-    expect(titleOf(container, 'week')).toContain('none of its rows');
+    expect(glossOf(container, 'week')).toContain('NONE OF ITS ROWS');
 
     // …and the hash rate still reads, off the 240-block window's share, which
     // is the one window that does name this cohort. 48% of 84.34 PH/s.
@@ -406,5 +426,63 @@ describe('MinerNodeCard — the identities a reader takes away', () => {
     expect(writeText).toHaveBeenLastCalledWith(PAYOUT_ADDRESS);
     // A row that prints its value whole is not a copy control.
     expect(rowOf(container, 'blocks')?.getAttribute('role')).toBeNull();
+  });
+});
+
+// T34c (B-1, D-9): the card's sentences are glosses — a row that carries one
+// wears the proof's dim ◇, and under a pointer, a keyboard's focus or a tap the
+// footer's line reads the row's sentence, in a cell as tall as the longest of
+// them, then returns to the footer's own.
+describe('MinerNodeCard — its explanations, set by the HUD', () => {
+  it('decides each row\'s sentence where the card decides what it draws', () => {
+    const base = { declared: true, buildShare: '6 OF 32', narrowingText: 'THE COHORT MAY INCLUDE ANY OF THEM, OR NONE', ledgerWindow: WEEK, lastPaid: true };
+    const all = minerRowGlosses(standing(), base);
+    expect(Object.keys(all).sort()).toEqual(['blocks', 'build', 'harvest', 'hashrate', 'key', 'message', 'paid', 'payout', 'week']);
+    expect(all.build).toBe('PEERS THE CRAWLER HOLDS A BUILD FOR · THE COHORT MAY INCLUDE ANY OF THEM, OR NONE');
+    // A row the card does not draw has nothing to say.
+    expect(Object.keys(minerRowGlosses(standing(), { ...base, declared: false, ledgerWindow: null, lastPaid: false })).sort())
+      .toEqual(['blocks', 'build', 'key']);
+    expect(minerRowGlosses(standing(), { ...base, buildShare: null }).build).toBe(base.narrowingText);
+    // Every sentence is in the HUD's one case now that the HUD prints it.
+    for (const text of Object.values(all)) expect(text).toBe(text?.toUpperCase());
+  });
+
+  it('marks every glossed row, puts it on the keyboard, and reads it in the footer on focus and on a tap', () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = renderCard();
+      const footer = container.querySelector<HTMLElement>('[data-miner-probe-footer]')!;
+      const line = footer.querySelector<HTMLElement>('[data-hud-gloss-line]')!;
+      const glossed = Array.from(container.querySelectorAll<HTMLElement>('[data-miner-probe-fact]'))
+        .filter((row) => row.querySelector('[data-hud-gloss-mark]'));
+      expect(glossed.map((row) => row.dataset.minerProbeFact)).toEqual(['blocks', 'key', 'message', 'build', 'week', 'hashrate', 'payout', 'harvest']);
+      for (const row of glossed) {
+        expect(row.tabIndex).toBe(0);
+        expect(row.getAttribute('aria-describedby')).toBe(line.id);
+      }
+      // The cell reserves every sentence the card can ask of it, unseen and
+      // out of the page's text, in the same grid area as the footer's own.
+      const reserve = Array.from(footer.querySelectorAll<HTMLElement>('[data-hud-gloss-reserve]'));
+      expect(reserve).toHaveLength(8);
+      expect(new Set(reserve.map((box) => box.style.gridArea))).toEqual(new Set([line.style.gridArea]));
+      expect(footer.textContent).toBe('POSITION IS SCENE PLACEMENT · NONE OF ITS NODES OBSERVED · ITS MACHINES MAY ALSO STAND AS PEERS ABOVE');
+      // A keyboard's focus.
+      const hashrate = glossed.find((row) => row.dataset.minerProbeFact === 'hashrate')!;
+      fireEvent.focus(hashrate);
+      expect(line.textContent).toContain('NOTHING HERE MEASURED A MACHINE');
+      expect(footer.querySelector('[data-hud-gloss]')?.getAttribute('data-hud-gloss')).toBe('gloss');
+      fireEvent.blur(hashrate);
+      expect(footer.querySelector('[data-hud-gloss]')?.getAttribute('data-hud-gloss')).toBe('rest');
+      // A finger's tap holds it for a hold.
+      const blocks = glossed[0];
+      const press = new MouseEvent('pointerdown', { bubbles: true });
+      Object.defineProperty(press, 'pointerType', { value: 'touch' });
+      fireEvent(blocks, press);
+      expect(line.textContent).toBe('OF THE RECENT BLOCKS THAT NAMED WHO THEY PAID');
+      act(() => { vi.advanceTimersByTime(HUD_MOTION.hold); });
+      expect(footer.querySelector('[data-hud-gloss]')?.getAttribute('data-hud-gloss')).toBe('rest');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

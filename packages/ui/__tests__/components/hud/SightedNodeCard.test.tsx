@@ -6,7 +6,7 @@
 // reads, so a contract change on the Rust side lands here rather than in a
 // hand-written stand-in that agrees with nothing.
 
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -128,11 +128,21 @@ function minerValue(container: HTMLElement, at: string): string {
   return container.querySelector(`[data-miner-probe-value="${at}"]`)?.textContent ?? '';
 }
 
-/** The hover, which is where every sentence the cohort card used to print under
- *  a value now lives. A row states its fact; what the fact MEANS is one reach
- *  away instead of a line of prose between a reader and the next number. */
+/** The gloss, which is where every sentence the cohort card used to print
+ *  under a value now lives (T34c; it was the value's title before that). A row
+ *  states its fact; what the fact MEANS is one reach away — a pointer, a
+ *  keyboard's focus or a tap — in the footer's line, instead of a line of prose
+ *  between a reader and the next number. */
 function minerTitle(container: HTMLElement, at: string): string {
-  return container.querySelector(`[data-miner-probe-value="${at}"]`)?.getAttribute('title') ?? '';
+  const row = container.querySelector(`[data-miner-probe-fact="${at}"]`)!;
+  const over = new MouseEvent('pointerover', { bubbles: true });
+  Object.defineProperty(over, 'pointerType', { value: 'mouse' });
+  fireEvent(row, over);
+  const text = container.querySelector('[data-miner-probe-footer] [data-hud-gloss-line]')?.textContent ?? '';
+  const out = new MouseEvent('pointerout', { bubbles: true });
+  Object.defineProperty(out, 'pointerType', { value: 'mouse' });
+  fireEvent(row, out);
+  return text;
 }
 
 /** The row box — where the two probe hooks that used to ride a caption's span
@@ -574,8 +584,8 @@ describe('MinerNodeCard', () => {
     // …and says what that window is a window OF on hover rather than under the
     // value. The sentence is the same one, word for word; what changed is that
     // a reader who already knows it is not made to read it again.
-    expect(minerTitle(container, 'blocks')).toBe('OF THE RECENT BLOCKS THAT NAMED WHO THEY PAID');
     expect(container.textContent).not.toContain('OF THE RECENT BLOCKS');
+    expect(minerTitle(container, 'blocks')).toBe('OF THE RECENT BLOCKS THAT NAMED WHO THEY PAID');
   });
 
   it('never prints a share without the window it was measured over', () => {
@@ -616,9 +626,9 @@ describe('MinerNodeCard', () => {
     // hover now, and this is the ONE row that carries its title on itself: its
     // value column is empty, so there is nothing at the right-hand edge for a
     // reader to aim at.
-    expect(minerRow(container, 'message')?.getAttribute('title'))
-      .toBe('WRITTEN BY THE COHORT INTO ITS OWN BLOCKS · NOT MEASURED, AND TRIVIALLY SPOOFED');
     expect(container.textContent).not.toContain('TRIVIALLY SPOOFED');
+    expect(minerTitle(container, 'message'))
+      .toBe('WRITTEN BY THE COHORT INTO ITS OWN BLOCKS · NOT MEASURED, AND TRIVIALLY SPOOFED');
     const message = container.querySelector<HTMLElement>('[data-miner-probe-message]');
     // Byte for byte, interior spacing included. Both sides of the join below
     // are self-declared, so a node advertising a version string containing a
@@ -644,10 +654,12 @@ describe('MinerNodeCard', () => {
     // ⭐ THE HOVER LEADS WITH THE WHOLE HASH — the truncation is what the title
     // has always been there to undo — and the two sentences that used to print
     // under the row follow it. Neither is on the card any more.
-    expect(key?.getAttribute('title')?.startsWith(PRODUCER_KEY)).toBe(true);
-    expect(key?.getAttribute('title'))
-      .toContain('PAYOUT LOCK HASH · THE ONLY IDENTITY THE CHAIN ATTESTS');
+    // (T34c: the title is the whole hash and only that — D-9's clipped text;
+    // the sentences are the row's gloss.)
+    expect(key?.getAttribute('title')).toBe(PRODUCER_KEY);
     expect(container.textContent).not.toContain('PAYOUT LOCK HASH');
+    expect(minerTitle(container, 'key'))
+      .toContain('PAYOUT LOCK HASH · THE ONLY IDENTITY THE CHAIN ATTESTS');
     // ⭐⭐ …and the one fact that makes the whole vocabulary necessary, kept on
     // the row it is a fact ABOUT rather than assumed by a reader. A payout
     // lock hash is a destination: one of them may pay a rig in a garage or a
@@ -660,7 +672,7 @@ describe('MinerNodeCard', () => {
     // have started reading the KEY as well.
     expect(minerRow(container, 'key')?.getAttribute('data-miner-probe-cohort-reason'))
       .toBe('ONE HASH MAY PAY MANY MACHINES · WHICH IS WHY THIS IS A COHORT');
-    expect(key?.getAttribute('title'))
+    expect(minerTitle(container, 'key'))
       .toContain('ONE HASH MAY PAY MANY MACHINES · WHICH IS WHY THIS IS A COHORT');
     // The encoded CKB address and the operator name are crawler enrichment and
     // nothing in this feature fetches them. A card that computed one would be
@@ -678,8 +690,8 @@ describe('MinerNodeCard', () => {
     // different things — and a reader working out the percentage would get a
     // number that contradicts the verdict on the same line.
     expect(minerValue(container, 'build')).toBe(`4 OF ${VERSIONED_ROSTER_SIZE}`);
-    expect(minerTitle(container, 'build')).toContain('PEERS THE CRAWLER HOLDS A BUILD FOR');
     expect(container.textContent).not.toContain('PEERS THE CRAWLER HOLDS A BUILD FOR');
+    expect(minerTitle(container, 'build')).toContain('PEERS THE CRAWLER HOLDS A BUILD FOR');
     expect(container.querySelector('[data-miner-probe-narrowing]')?.getAttribute('data-miner-probe-narrowing'))
       .toBe('drawn');
     expect(container.querySelector('[data-miner-probe-narrowed]')).toBeNull();
@@ -726,8 +738,8 @@ describe('MinerNodeCard', () => {
       const narrowing = container.querySelector('[data-miner-probe-narrowing]');
       expect(narrowing).toBe(minerRow(container, 'build'));
       expect(narrowing?.getAttribute('data-miner-probe-narrowing')).toBe(reason);
-      expect(minerTitle(container, 'build')).toContain(sentence);
       expect(container.textContent).not.toContain(sentence);
+      expect(minerTitle(container, 'build')).toContain(sentence);
       expect(container.querySelector('[data-miner-probe-narrowed]')?.textContent)
         .toBe('NOT NARROWED');
       // …and the three that have no honest denominator print no fraction. A

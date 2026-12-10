@@ -86,6 +86,7 @@ import type {
 } from '../../derives/blockProducers.derive';
 import { midTruncate } from './cellFormat';
 import { idHead } from '../../derives/idHead.derive';
+import { GlossLine, GlossMark, useGlossRows, type RowAnswer } from './glossLine';
 import { HudAge } from './hudClock';
 import PhoneEntityCard from './PhoneEntityCard';
 import { cohortCardPages } from '../../derives/entityCardPages.derive';
@@ -150,9 +151,11 @@ export const MINER_NODE_ACCENT = PEER_NETWORK_HEX.scaffold;
  *  The spoken form matches the visible `POW COHORT` masthead. */
 export const MINER_NODE_SPOKEN_WORD = 'POW cohort';
 
-/** One line of the chain's record. A readout, never a button: nothing here
- *  re-tints the scene, because the scene has nothing to re-tint — the node
- *  carries no identity for a facet to select. */
+/** One line of the chain's record. It presses nothing in the scene: nothing
+ *  here re-tints it, because the scene has nothing to re-tint — the node
+ *  carries no identity for a facet to select. (A row with a gloss answers a
+ *  pointer and a keyboard with its sentence, in the footer; KEY and PAYOUT
+ *  copy what they print.) */
 export type MinerNodeRow =
   | 'blocks' | 'key' | 'message' | 'build'
   | 'week' | 'hashrate' | 'payout' | 'harvest' | 'paid';
@@ -207,6 +210,49 @@ export interface MinerNodeCardProps {
   phoneMeasure?: PhoneCardMeasure | null;
 }
 
+/** The footer's line keeps the footer's own type; a gloss in it reads one ink
+ *  up, so a sentence a reader asked for is not set as quietly as a footnote. */
+const FOOTER_GLOSS_LINE: CSSProperties = { lineHeight: 1.4 };
+
+/**
+ * Each row's sentence (T34c): what the row's `title` used to say, word for
+ * word, in the HUD's one case — or nothing for a row the card does not draw.
+ * Pure, so the card's wording is tested where it is decided.
+ */
+export function minerRowGlosses(
+  producer: ProducerStanding,
+  {
+    declared,
+    buildShare,
+    narrowingText,
+    ledgerWindow,
+    lastPaid,
+  }: {
+    declared: boolean;
+    buildShare: string | null;
+    narrowingText: string;
+    ledgerWindow: ProducerLedgerWindow | null;
+    lastPaid: boolean;
+  },
+): Partial<Record<MinerNodeRow, string>> {
+  const week = producer.ledger;
+  return {
+    blocks: 'OF THE RECENT BLOCKS THAT NAMED WHO THEY PAID',
+    key: `PAYOUT LOCK HASH · THE ONLY IDENTITY THE CHAIN ATTESTS · ${COHORT_PAYOUT_CAPTION}`,
+    ...(declared ? { message: 'WRITTEN BY THE COHORT INTO ITS OWN BLOCKS · NOT MEASURED, AND TRIVIALLY SPOOFED' } : null),
+    build: buildShare === null ? narrowingText : `${PRODUCER_BUILD_DENOMINATOR_CAPTION} · ${narrowingText}`,
+    ...(ledgerWindow === null ? null : {
+      week: week === null
+        ? `THE INDEXER COUNTED ${ledgerWindow.days} COMPLETE DAYS, ${ledgerWindow.fromDate} TO ${ledgerWindow.toDate}, AND THIS COHORT IS IN NONE OF ITS ROWS — IT IS NEWER THAN THAT WEEK, OR SMALLER THAN THE SMALLEST ROW THE RECORD CARRIES.`
+        : `BLOCKS THE INDEXER ATTRIBUTED TO THIS COHORT OVER THE ${ledgerWindow.days} COMPLETE DAYS FROM ${ledgerWindow.fromDate} TO ${ledgerWindow.toDate}, OUT OF ${ledgerWindow.totalBlocks.toLocaleString('en-US')} IT ATTRIBUTED IN ALL.`,
+      hashrate: 'THIS COHORT\'S SHARE OF THE BLOCKS MULTIPLIED BY THE NETWORK\'S OWN RATE — THE CHAIN\'S DIFFICULTY OVER THE MEAN INTERVAL BETWEEN THE BLOCKS THIS NODE HAS SEEN. NOTHING HERE MEASURED A MACHINE: A COHORT THAT RAN TWICE AS HARD FOR HALF THE WEEK LANDS IN THE SAME PLACE.',
+      payout: 'WHAT THE INDEXER RESOLVED THE KEY ABOVE TO',
+      harvest: 'WHAT THAT ONE ADDRESS HELD WHEN THE INDEXER LAST READ IT. A FACT ABOUT THE ADDRESS AND NOT ABOUT THE COHORT: IT MAY BE SWEPT, SPLIT ACROSS OTHERS, OR SHARED WITH WHATEVER ELSE THAT LOCK PAYS FOR.',
+      ...(lastPaid ? { paid: 'ONE CELLBASE PAYOUT, SAMPLED AT A SINGLE HEIGHT A FEW BLOCKS BEHIND THE TIP AND MATCHED TO THIS COHORT\'S PAYOUT ADDRESS. IT SAYS THIS COHORT WAS PAID THERE; IT IS NOT A TOTAL AND NOT A RATE.' } : null),
+    }),
+  };
+}
+
 function MinerReadout({
   row,
   label,
@@ -215,6 +261,7 @@ function MinerReadout({
   badge,
   rowAttributes,
   copy,
+  answer,
   children,
 }: {
   row: MinerNodeRow;
@@ -222,17 +269,14 @@ function MinerReadout({
   value: ReactNode;
   title?: string;
   badge?: ReactNode;
+  /** A row that carries a gloss (T34c): it wears the `◇` and lights the
+   *  footer's line with its sentence. */
+  answer?: RowAnswer;
   /** The whole of a value printed shortened, which a press copies (B-2). */
   copy?: string;
   /** What this row hangs off its own box rather than off its value: the two
-   *  probe hooks that used to live on a caption, and — for the one row with no
-   *  value column at all — the `title` the gloss now arrives in.
-   *
-   *  ⚠️ THE HOVER GOES ON THE VALUE WHEREVER THERE IS ONE. `title` above is
-   *  `PlateReadoutRow`'s, which puts it on the value span, and that is the
-   *  target a reader aims at. A row-level title is for MESSAGE, whose value is
-   *  null and whose span is therefore a zero-width piece of nothing at the
-   *  right-hand edge. */
+   *  probe hooks that used to live on a caption. (MESSAGE's sentence used to
+   *  ride here as the row's `title`; it is a gloss now, like every other.) */
   rowAttributes?: Record<string, string>;
   children?: ReactNode;
 }) {
@@ -244,6 +288,8 @@ function MinerReadout({
       title={title}
       badge={badge}
       copy={copy}
+      mark={answer ? <GlossMark /> : undefined}
+      answer={answer}
       rowAttributes={{ 'data-miner-probe-fact': row, ...rowAttributes }}
       valueAttributes={{ 'data-miner-probe-value': row }}
     >
@@ -255,10 +301,11 @@ function MinerReadout({
 /** A line under a value, in the micro tier — the caption grammar the other
  *  three dialects already use.
  *
- *  ⭐ ON THIS CARD IT CARRIES DATA AND NEVER AN EXPLANATION ANY MORE. The ten
- *  sentences that used to sit under nine values are the rows' `title`s now; the
- *  one thing left under a value is the harvest's live cells and transactions,
- *  which is a second READING of the address rather than a gloss on the first. */
+ *  ⭐ ON THIS CARD IT CARRIES DATA AND NEVER AN EXPLANATION ANY MORE. The
+ *  sentences that used to sit under nine values are the rows' GLOSSES now (in
+ *  the footer's line, T34c — they were `title`s before that); the one thing
+ *  left under a value is the harvest's live cells and transactions, which is
+ *  a second READING of the address rather than a gloss on the first. */
 function ReadoutCaption({ children }: { children: ReactNode }) {
   return <PlateReadoutCaption>{children}</PlateReadoutCaption>;
 }
@@ -356,6 +403,21 @@ export default function MinerNodeCard({
   const narrowingText = producer.fan.drawn
     ? PRODUCER_FAN_DRAWN_CAPTION
     : PRODUCER_FAN_WITHHELD_TEXT[producer.fan.reason];
+  // ⭐ THE CARD'S SENTENCES ARE GLOSSES (T34c, B-1). They stay off the card's
+  // face, as the card argues they must — and off the browser's tooltip, which
+  // was the one text in the instrument not set by the instrument: each row
+  // that carries one wears the `◇`, and its sentence takes the footer's line
+  // under a pointer, a keyboard's focus or a tap. Word for word what the rows'
+  // titles said, in the HUD's one case.
+  const glosses = minerRowGlosses(producer, {
+    declared,
+    buildShare,
+    narrowingText,
+    ledgerWindow,
+    lastPaid: lastPaid !== null,
+  });
+  const rows = useGlossRows<MinerNodeRow>();
+  const answer = (row: MinerNodeRow) => (glosses[row] ? rows.rowAnswer(row) : undefined);
 
   const verticalLayout = layoutSide === 'above' || layoutSide === 'below';
 
@@ -479,7 +541,7 @@ export default function MinerNodeCard({
             row="blocks"
             label="BLOCKS"
             value={producerShareText(producer)}
-            title="OF THE RECENT BLOCKS THAT NAMED WHO THEY PAID"
+            answer={answer('blocks')}
           />
           {/* The whole of the identity. No encoded address and no operator
               name: both are crawler enrichment, neither is wired, and an
@@ -503,8 +565,9 @@ export default function MinerNodeCard({
             row="key"
             label="KEY"
             value={midTruncate(producer.key, 14, 13)}
-            title={`${producer.key}\nPAYOUT LOCK HASH · THE ONLY IDENTITY THE CHAIN ATTESTS\n${COHORT_PAYOUT_CAPTION}`}
+            title={producer.key}
             copy={producer.key}
+            answer={answer('key')}
             rowAttributes={{ 'data-miner-probe-cohort-reason': COHORT_PAYOUT_CAPTION }}
           />
         </div>
@@ -543,9 +606,7 @@ export default function MinerNodeCard({
               row="message"
               label="MESSAGE"
               value={null}
-              rowAttributes={{
-                title: 'WRITTEN BY THE COHORT INTO ITS OWN BLOCKS · NOT MEASURED, AND TRIVIALLY SPOOFED',
-              }}
+              answer={answer('message')}
               badge={
                 <span
                   data-miner-probe-declared
@@ -588,9 +649,7 @@ export default function MinerNodeCard({
             row="build"
             label="ON THIS BUILD"
             value={buildShare ?? PRODUCER_NO_VALUE}
-            title={buildShare === null
-              ? narrowingText
-              : `${PRODUCER_BUILD_DENOMINATOR_CAPTION}\n${narrowingText}`}
+            answer={answer('build')}
             rowAttributes={{ 'data-miner-probe-narrowing': narrowing }}
             badge={producer.fan.drawn ? undefined : (
               <span
@@ -646,9 +705,7 @@ export default function MinerNodeCard({
               row="week"
               label="WEEK"
               value={producerWeekText(producer, ledgerWindow)}
-              title={week === null
-                ? `The indexer counted ${ledgerWindow.days} complete days, ${ledgerWindow.fromDate} to ${ledgerWindow.toDate}, and this cohort is in none of its rows — it is newer than that week, or smaller than the smallest row the record carries.`
-                : `Blocks the indexer attributed to this cohort over the ${ledgerWindow.days} complete days from ${ledgerWindow.fromDate} to ${ledgerWindow.toDate}, out of ${ledgerWindow.totalBlocks.toLocaleString('en-US')} it attributed in all.`}
+              answer={answer('week')}
             />
             {/* A scale rather than a reading, and the `≈` is the first
                 character of it for that reason — see `producerHashRateText`,
@@ -657,7 +714,7 @@ export default function MinerNodeCard({
               row="hashrate"
               label="HASHRATE"
               value={producerHashRateText(producer, networkHashRateHs)}
-              title="This cohort's share of the blocks multiplied by the network's own rate — the chain's difficulty over the mean interval between the blocks this node has seen. Nothing here measured a machine: a cohort that ran twice as hard for half the week lands in the same place."
+              answer={answer('hashrate')}
             />
             {/* The address, and it is the KEY in another notation rather than
                 a second identity — which is why the hover names who did the
@@ -669,10 +726,9 @@ export default function MinerNodeCard({
               value={week?.address == null
                 ? PRODUCER_NO_VALUE
                 : midTruncate(week.address, 14, 13)}
-              title={week?.address == null
-                ? 'WHAT THE INDEXER RESOLVED THE KEY ABOVE TO'
-                : `${week.address}\nWHAT THE INDEXER RESOLVED THE KEY ABOVE TO`}
+              title={week?.address ?? undefined}
               copy={week?.address ?? undefined}
+              answer={answer('payout')}
             />
             {/* What is sitting at that address — through `BigInt` the whole
                 way, because the live figure is eight places past what a double
@@ -687,7 +743,7 @@ export default function MinerNodeCard({
               row="harvest"
               label="HARVEST"
               value={producerHarvestText(producer)}
-              title="What that one address held when the indexer last read it. A fact about the ADDRESS and not about the cohort: it may be swept, split across others, or shared with whatever else that lock pays for."
+              answer={answer('harvest')}
             >
               {harvestCaption !== null ? (
                 <ReadoutCaption>
@@ -704,7 +760,7 @@ export default function MinerNodeCard({
                 row="paid"
                 label="LAST PAID"
                 value={lastPaid}
-                title="One cellbase payout, sampled at a single height a few blocks behind the tip and matched to this cohort's payout address. It says this cohort was paid there; it is not a total and not a rate."
+                answer={answer('paid')}
               />
             ) : null}
           </div>
@@ -738,8 +794,19 @@ export default function MinerNodeCard({
           ...spatialPlate(HUD_COLORS.dim),
         }}
       >
-        POSITION IS SCENE PLACEMENT · NONE OF ITS NODES OBSERVED · ITS MACHINES
-        MAY ALSO STAND AS PEERS ABOVE
+        {/* The footer's own sentence at rest, a row's gloss when one is lit —
+          in one cell as tall as the longest of them, so a gloss never grows
+          the card (T34c). */}
+        <GlossLine
+          id={rows.glossId}
+          gloss={rows.hot && glosses[rows.hot] ? <span style={{ color: HUD_COLORS.ink }}>{glosses[rows.hot]}</span> : null}
+          lineStyle={FOOTER_GLOSS_LINE}
+          wrap
+          reserve={Object.values(glosses).filter((text): text is string => Boolean(text))}
+        >
+          POSITION IS SCENE PLACEMENT · NONE OF ITS NODES OBSERVED · ITS MACHINES
+          MAY ALSO STAND AS PEERS ABOVE
+        </GlossLine>
       </div>
     </div>
   );

@@ -127,10 +127,14 @@ describe('a gloss, as a rule', () => {
     expect(rest.style.opacity).toBe('0');
     expect(gloss.style.opacity).toBe('1');
     expect(gloss.textContent).toBe('SG 28 · 67%');
-    // The way back fades the last gloss out rather than emptying the line.
+    // The way back fades the last gloss out rather than emptying the line…
+    vi.useFakeTimers();
     rerender(<GlossLine id="g" gloss={null} lineStyle={type}><div data-rest>LEGEND</div></GlossLine>);
     expect(gloss.textContent).toBe('SG 28 · 67%');
     expect(gloss.style.opacity).toBe('0');
+    // …and lets it go once the fade is over: nothing read once stays in the page.
+    act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
+    expect(gloss.textContent).toBe('');
   });
 });
 
