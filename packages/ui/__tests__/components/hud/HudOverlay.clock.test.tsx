@@ -38,7 +38,11 @@ import { resetHudClockForTest } from '../../../src/components/hud/hudClock';
 
 /** The HUD's own printed text, written from the code as it stood before the
  *  render keys were narrowed. A golden, so it is never regenerated to make a
- *  red test green: a change here is a change the reader would see. */
+ *  red test green: a change here is a change the reader would see.
+ *
+ *  One change of that kind has been made to it, by hand and to one segment:
+ *  CELL·03 with a single sample read `+0.0NET/BLKBORN0.0DIED0.0`, a rate it
+ *  had not measured (UX texture N-3, T11); it reads `—NET/BLKBORN—DIED—`. */
 const HUD_TEXT_GOLDEN = readFileSync(
   resolve(process.cwd(), '__tests__/fixtures/hudOverlayText.txt'),
   'utf8',

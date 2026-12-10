@@ -8,7 +8,17 @@ import { POPULATION_SCOPE } from './cellPopulation.presentation';
 const fmt = (n: number) => n.toLocaleString('en-US');
 const fmtSigned = (n: number) => `${n >= 0 ? '+' : ''}${n.toFixed(1)}`;
 
-function FlowRow({ label, direction, color, width, value }: { label: string; direction: 'up' | 'down'; color: string; width: string; value: number }) {
+/** What a rate with no measurement behind it prints: the house's "no reading"
+ *  dash (`BlockCadenceEcg`'s missing average, `RenderStatsPanel`'s "read
+ *  nothing rather than zero"), never a zero. */
+const UNMEASURED = '—';
+/** The hero's box while it is unmeasured: the width of the reading it will
+ *  hold (`+0.0` is three figures' worth in the display face's tabular
+ *  digits), so the first block swaps ink in place and NET/BLK does not jump
+ *  sideways when the dash gives way to a number. */
+const UNMEASURED_HERO_MIN_WIDTH = '3ch';
+
+function FlowRow({ label, direction, color, width, value }: { label: string; direction: 'up' | 'down'; color: string; width: string; value: number | null }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 7, height: 16 }}>
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontFamily: HUD_FONTS.tech, fontWeight: 500, fontSize: HUD_TYPE.nav, letterSpacing: 0.9, width: 54, color }}>
@@ -18,7 +28,7 @@ function FlowRow({ label, direction, color, width, value }: { label: string; dir
       <span style={{ flex: 1, height: 6, background: HUD_COLORS.trackGround, border: `1px solid ${rgba(HUD_COLORS.orange, 0.12)}`, position: 'relative' }}>
         <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width, background: color, boxShadow: `0 0 7px ${color}66` }} />
       </span>
-      <span style={{ fontFamily: HUD_FONTS.mono, fontSize: HUD_TYPE.label, width: 30, textAlign: 'right', color }}>{value.toFixed(1)}</span>
+      <span style={{ fontFamily: HUD_FONTS.mono, fontSize: HUD_TYPE.label, width: 30, textAlign: 'right', color: value === null ? HUD_COLORS.dim : color }}>{value === null ? UNMEASURED : value.toFixed(1)}</span>
     </div>
   );
 }
@@ -37,21 +47,32 @@ const DENSE_PANEL_WIDTH_PX = 210;
 
 function CellsPanel({ stats, churn, reducedMotion = false, dense = false, style }: {
   stats: CellsStats;
-  churn: ChurnRates;
+  /** `null` until two samples span a block: no rate has been measured yet. */
+  churn: ChurnRates | null;
   reducedMotion?: boolean;
   /** The rail has collapsed: header, hero, one row. */
   dense?: boolean;
   style?: CSSProperties;
 }) {
-  const maxRate = Math.max(churn.bornPerBlock, churn.spentPerBlock, 0.001);
-  const bornW = `${Math.min(100, (churn.bornPerBlock / maxRate) * 100)}%`;
-  const spentW = `${Math.min(100, (churn.spentPerBlock / maxRate) * 100)}%`;
+  const maxRate = churn ? Math.max(churn.bornPerBlock, churn.spentPerBlock, 0.001) : 1;
+  const bornW = churn ? `${Math.min(100, (churn.bornPerBlock / maxRate) * 100)}%` : '0%';
+  const spentW = churn ? `${Math.min(100, (churn.spentPerBlock / maxRate) * 100)}%` : '0%';
   // One axis, one code. The hero and the two rows 20px under it are the same
   // reading at two resolutions — net IS born minus died — and they used to
   // speak two colour languages about it: cyan/yellow up here, green/red down
   // there. Growth is `nominal` and decline is `ember`, the exact pair the flow
   // rows wear; the hero only says which side won this block.
-  const netColor = churn.netPerBlock >= 0 ? HUD_COLORS.nominal : HUD_COLORS.ember;
+  //
+  // ⚠️ AND BEFORE THE FIRST BLOCK NEITHER SIDE HAS WON. Until a rate exists the
+  // hero is the dash in `dim`, with no breathe and no glow: the breathe and the
+  // glow are what make a numeral read as a live measurement, and this is not
+  // one yet (`cellChurnRates`). The two tracks stand empty beside a dash.
+  const netColor = churn === null
+    ? HUD_COLORS.dim
+    : churn.netPerBlock >= 0 ? HUD_COLORS.nominal : HUD_COLORS.ember;
+  const heroStyle: CSSProperties = churn === null
+    ? { fontFamily: HUD_FONTS.display, fontWeight: 700, fontSize: HUD_TYPE.hero, fontVariantNumeric: 'tabular-nums', color: netColor, lineHeight: 1, minWidth: UNMEASURED_HERO_MIN_WIDTH }
+    : { fontFamily: HUD_FONTS.display, fontWeight: 700, fontSize: HUD_TYPE.hero, fontVariantNumeric: 'tabular-nums', color: netColor, lineHeight: 1, textShadow: `0 0 12px ${netColor}66`, animation: reducedMotion ? undefined : `cknerv-hud-breathe ${HUD_MOTION.hold}ms ${HUD_MOTION.loopEase} infinite` };
   return (
     <HudPanel style={{ width: dense ? DENSE_PANEL_WIDTH_PX : PANEL_WIDTH_PX, ...style }}>
       {/* PEER·02 is the peer plane and CELL·03 is this one; they are a pair,
@@ -77,7 +98,7 @@ function CellsPanel({ stats, churn, reducedMotion = false, dense = false, style 
             proportional digits make a `1` narrower than a `0`, so a rate
             crossing +9.9 → +10.0 shunts the whole hero sideways and the panel
             twitches once a block. Mono is tabular by nature and needs none. */}
-        <span style={{ fontFamily: HUD_FONTS.display, fontWeight: 700, fontSize: HUD_TYPE.hero, fontVariantNumeric: 'tabular-nums', color: netColor, lineHeight: 1, textShadow: `0 0 12px ${netColor}66`, animation: reducedMotion ? undefined : `cknerv-hud-breathe ${HUD_MOTION.hold}ms ${HUD_MOTION.loopEase} infinite` }}>{fmtSigned(churn.netPerBlock)}</span>
+        <span data-cell-churn-hero={churn === null ? 'unmeasured' : 'measured'} style={heroStyle}>{churn === null ? UNMEASURED : fmtSigned(churn.netPerBlock)}</span>
         <span style={{ fontFamily: HUD_FONTS.mono, fontSize: HUD_TYPE.label, color: HUD_COLORS.dim, marginBottom: 4 }}>NET/BLK</span>
       </div>
       {/* Born green, died ember — a metabolism, not a fault report. DIED wore
@@ -87,9 +108,9 @@ function CellsPanel({ stats, churn, reducedMotion = false, dense = false, style 
           would be this row at zero. */}
       {dense ? null : (
         <>
-          <FlowRow label="BORN" direction="up" color={HUD_COLORS.nominal} width={bornW} value={churn.bornPerBlock} />
+          <FlowRow label="BORN" direction="up" color={HUD_COLORS.nominal} width={bornW} value={churn?.bornPerBlock ?? null} />
           <div style={{ height: 5 }} />
-          <FlowRow label="DIED" direction="down" color={HUD_COLORS.ember} width={spentW} value={churn.spentPerBlock} />
+          <FlowRow label="DIED" direction="down" color={HUD_COLORS.ember} width={spentW} value={churn?.spentPerBlock ?? null} />
         </>
       )}
       {/* `stats.live` is births minus deaths in the BACKEND'S OBSERVATION

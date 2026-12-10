@@ -2,6 +2,7 @@ import { emptyScriptCensus } from '@cknerv/cache';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, it, expect } from 'vitest';
 import CellsPanel from '../../../src/components/hud/CellsPanel';
+import { HUD_COLORS } from '../../../src/components/hud/hudTheme';
 import type { CellsStats } from '../../../src/derives/cellsStats.derive';
 
 afterEach(cleanup);
@@ -73,6 +74,60 @@ describe('CellsPanel', () => {
       .toEqual(['up', 'down']);
     expect(container.querySelectorAll('[data-direction-mark][aria-hidden="true"]').length)
       .toBe(2);
+  });
+
+  describe('before the first block: no measurement is not zero (report A, 2)', () => {
+    const rgb = (hex: string) => {
+      const h = hex.replace('#', '');
+      return `rgb(${parseInt(h.slice(0, 2), 16)}, ${parseInt(h.slice(2, 4), 16)}, ${parseInt(h.slice(4, 6), 16)})`;
+    };
+    const hero = (root: HTMLElement) => root.querySelector('[data-cell-churn-hero]') as HTMLElement;
+
+    it('prints the dash in dim, with no breathe and no glow, where a rate would stand', () => {
+      // Motion on — the breathe is what is being withheld, not what reduced
+      // motion already takes away.
+      const { container } = render(<CellsPanel stats={stats} churn={null} />);
+      const h = hero(container);
+      expect(h.dataset.cellChurnHero).toBe('unmeasured');
+      expect(h.textContent).toBe('—');
+      expect(h.style.color).toBe(rgb(HUD_COLORS.dim));
+      expect(h.style.animation).toBe('');
+      expect(h.style.textShadow).toBe('');
+      // The hero keeps the room of the reading it will hold, so NET/BLK does
+      // not jump when the first block swaps the dash for a number.
+      expect(h.style.minWidth).toBe('3ch');
+      expect(container.textContent).not.toContain('+0.0');
+    });
+
+    it('prints the dash on both flow rows, over empty tracks, and no figure anywhere in the reading', () => {
+      const { container } = render(<CellsPanel stats={stats} churn={null} reducedMotion />);
+      const rows = Array.from(container.querySelectorAll<HTMLElement>('[data-direction-mark]'))
+        .map((mark) => mark.closest('div') as HTMLElement);
+      expect(rows).toHaveLength(2);
+      for (const row of rows) {
+        const spans = Array.from(row.children) as HTMLElement[];
+        const value = spans[spans.length - 1];
+        expect(value.textContent).toBe('—');
+        expect(value.style.color).toBe(rgb(HUD_COLORS.dim));
+        const fill = spans[1].firstElementChild as HTMLElement;
+        expect(fill.style.width).toBe('0%');
+      }
+      // The hero's row (dash + NET/BLK) and both flow rows: not one figure.
+      const metabolism = [hero(container).parentElement!, ...rows].map((el) => el.textContent).join(' ');
+      expect(metabolism).toBe('—NET/BLK BORN— DIED—');
+      expect(metabolism).not.toMatch(/\d/);
+    });
+
+    it('gives the hero back its ink, its breathe and its glow once a rate exists', () => {
+      const { container } = render(<CellsPanel stats={stats} churn={churn} />);
+      const h = hero(container);
+      expect(h.dataset.cellChurnHero).toBe('measured');
+      expect(h.textContent).toBe('+0.5');
+      expect(h.style.color).toBe(rgb(HUD_COLORS.nominal));
+      expect(h.style.animation).toContain('cknerv-hud-breathe');
+      expect(h.style.textShadow).not.toBe('');
+      expect(h.style.minWidth).toBe('');
+    });
   });
 
   it('has no Umbrella octagon (no svg path)', () => {
