@@ -1048,7 +1048,14 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
   const stripRef = useRef<HTMLDivElement>(null);
   // …and on a phone, the module tabs: their top is the hole's floor, and the
   // ribbon's height is the dock's, so the dock is part of the layout too.
-  const cameraLayoutKey = `${layoutClass}${phone ? `:${phoneDock}` : ''}:${railsCollapsed}:${topBarHeight}:${HUD_PANEL_IDS.filter((id) => panelVisibility[id]).join(',')}`;
+  // …and whether a rail panel is still LEAVING (T27): a panel switched off
+  // stands in its rail for its `flip` exit, so the frame measured when the
+  // reader's choice changes is the rail it is leaving; the frame is read again
+  // when the leaving is over, so a rail that empties re-fits the camera (T42).
+  // An arrival is laid out in the render that asks for it (`usePresence`), so
+  // it needs no second reading — and data that brings a panel in is no input.
+  const railLeaving = Object.values(railPresence).some((phase) => phase === 'leaving');
+  const cameraLayoutKey = `${layoutClass}${phone ? `:${phoneDock}` : ''}:${railsCollapsed}:${topBarHeight}:${HUD_PANEL_IDS.filter((id) => panelVisibility[id]).join(',')}:${railLeaving ? 'leaving' : 'standing'}`;
   useHudCameraFrame(rootRef, leftRailRef, railRef, cameraLayoutKey, onCameraFrame, stripRef, stageRef, moduleTabsRef);
   const prevCond = useRef<EcgCondition>('FINE');
   const churn = useCellChurn(chain.tip, cellsStats.born, cellsStats.dead);

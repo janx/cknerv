@@ -68,7 +68,7 @@ describe('HudOverlay wiring', () => {
     expect(gate).toBeGreaterThan(-1);
     expect(close).toBeGreaterThan(gate);
     expect(chooses).toBeGreaterThan(close);
-    const missed = APP_SOURCE.slice(APP_SOURCE.indexOf('onPointerMissed={() => {'));
+    const missed = APP_SOURCE.slice(APP_SOURCE.indexOf('onPointerMissed={(event) => {'));
     expect(missed.indexOf('if (phoneSheetRef.current !== null) {')).toBeLessThan(missed.indexOf('clearCellSelection();'));
   });
 
@@ -78,7 +78,7 @@ describe('HudOverlay wiring', () => {
     // network selection directly and unmount the card inside the first frame
     // of its own fade. Both now go through the hold, which is idempotent.
     const missed = APP_SOURCE.slice(
-      APP_SOURCE.indexOf('onPointerMissed={() => {'),
+      APP_SOURCE.indexOf('onPointerMissed={(event) => {'),
       APP_SOURCE.indexOf('</Canvas>'),
     );
     const handler = missed.slice(0, missed.indexOf('\n          }}') + 1);
@@ -93,7 +93,7 @@ describe('HudOverlay wiring', () => {
   it('closes a phone\'s open sheet when the GL context is lost, and only then (O-34)', () => {
     const created = APP_SOURCE.slice(
       APP_SOURCE.indexOf("onCreated={({ gl }) => {"),
-      APP_SOURCE.indexOf('onPointerMissed={() => {'),
+      APP_SOURCE.indexOf('onPointerMissed={(event) => {'),
     );
     const lost = created.slice(created.indexOf('const onLost = () => {'), created.indexOf('const onRestored = () => {'));
     // The loss closes the slot in the same handler that raises the notice: the
@@ -457,6 +457,44 @@ describe('HudOverlay wiring', () => {
     // Pinch stays the controls': nothing turns their zoom off.
     expect(APP_SOURCE).not.toContain('enableZoom={false}');
     expect(APP_SOURCE).not.toContain('enableZoom = false');
+  });
+
+  it('goes HOME on H and on a double-click on empty stage, and gives the camera back to the frame (T42)', () => {
+    // The rules (`stageHomeKey`, `stageHomeDoubleClick`, the flight) are
+    // tested in camera-physics and CameraFraming; what only this file can
+    // show is where the two gestures are heard and what HOME asks for.
+    const home = APP_SOURCE.match(/const goHome = useCallback\(\(\) => \{[\s\S]*?\n  \}, \[\]\);/)?.[0] ?? '';
+    expect(home).toContain('catchOrbitGlide(controls, orbitGestureRef.current);');
+    expect(home).toContain('wheelDollyRef.current = null;');
+    expect(home).toContain('noteHome();');
+    // The key: bubble, on the window, through the one rule.
+    const key = APP_SOURCE.match(/const noteKey = \(event: KeyboardEvent\) => \{[\s\S]*?\n    \};/)?.[0] ?? '';
+    expect(key).toContain('if (!stageHomeKey(event)) return;');
+    expect(key).toContain('goHome();');
+    expect(APP_SOURCE).toContain("window.addEventListener('keydown', noteKey);");
+    // The double-click: R3F's miss for a `dblclick`, after the drag guard and
+    // before the clicks' own branches, the rail panels read at the event.
+    const missed = APP_SOURCE.slice(APP_SOURCE.indexOf('onPointerMissed={(event) => {'), APP_SOURCE.indexOf('</Canvas>'));
+    const guard = missed.indexOf('orbitGestureSuppressesPointerAction(');
+    const double = missed.indexOf("if (event.type === 'dblclick') {");
+    const sheet = missed.indexOf('if (phoneSheetRef.current !== null) {');
+    expect(guard).toBeGreaterThan(-1);
+    expect(double).toBeGreaterThan(guard);
+    expect(sheet).toBeGreaterThan(double);
+    expect(missed).toMatch(/stageHomeDoubleClick\(\s*event\.clientX,\s*event\.clientY,\s*lastPressPointerTypeRef\.current,\s*railPanelBoxes\(\),\s*\)\) goHome\(\);\s*return;/);
+    // Read once per double-click, never per frame: one call, the one above.
+    expect(APP_SOURCE.match(/railPanelBoxes\(\)(?!:)/g)).toHaveLength(1);
+    expect(APP_SOURCE).toContain('document.querySelectorAll<HTMLElement>(`[${HUD_RAIL.rail}] [data-hud-panel]`)');
+    // HOME ends the route camera's session as a manual act; CameraFraming is
+    // told the two apart, and publishes its flight to the sentinel.
+    expect(APP_SOURCE.match(/<ConsensusRouteCamera[\s\S]*?\/>/)?.[0])
+      .toContain('manualRevision={orbitInteractionRevision + homeRevision}');
+    const framing = APP_SOURCE.match(/<CameraFraming[\s\S]*?\/>/)?.[0] ?? '';
+    expect(framing).toContain('manualRevision={orbitInteractionRevision}');
+    expect(framing).toContain('homeRevision={homeRevision}');
+    expect(framing).toContain('flightActiveRef={stageFlightActiveRef}');
+    expect(APP_SOURCE.match(/<CameraMotionSentinel[\s\S]*?\/>/)?.[0]).toContain('flightActiveRef={stageFlightActiveRef}');
+    expect(APP_SOURCE).toContain('const automation = automationActiveRef.current || flightActiveRef.current;');
   });
 
   it('keeps motion windows out of the adaptive-quality sample', () => {

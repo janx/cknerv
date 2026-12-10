@@ -231,3 +231,160 @@ export function stageTakesWheel(target: EventTarget | null, canvas: Element | nu
   if (element.closest(`[${HUD_RAIL.rail}]`) === null) return false;
   return element.closest(OVERFLOWING_PANE) === null;
 }
+
+// ——— A way home, and a fit that flies (T42, P-4 · C-5) ——————————————————————
+
+type Point3 = readonly [number, number, number];
+
+/** A camera pose: where the camera stands and the point it orbits and looks
+ *  at (the controls' target). */
+export interface CameraPose {
+  position: Point3;
+  target: Point3;
+}
+
+/** Where a flight is home, in world units: the route camera's own arrival
+ *  (`POSITION_EPSILON_SQ` 0.0025 and `TARGET_EPSILON_SQ` 0.001 in
+ *  `ConsensusRouteCamera`) — a twentieth of a unit of position, three
+ *  hundredths of target — and it lands there exactly. */
+export const FLIGHT_ARRIVED_POSITION = 0.05;
+export const FLIGHT_ARRIVED_TARGET = Math.sqrt(0.001);
+
+/** An angle's difference taken the short way round, in (−π, π]. */
+function shortAngle(radians: number): number {
+  const turn = 2 * Math.PI;
+  const wrapped = ((radians % turn) + turn) % turn;
+  return wrapped > Math.PI ? wrapped - turn : wrapped;
+}
+
+/**
+ * A FIT THAT FLIES (T42). One frame of the camera toward a pose, on the
+ * wheel's law (`cameraEaseShare`): the target slides straight to the goal's,
+ * and the camera swings AROUND it — its distance in log, as the wheel's, its
+ * azimuth the short way round and its polar angle, each the same share of
+ * what is left — so a flight home from the far side of the galaxy circles it
+ * instead of cutting through it, and never stands nearer the target than the
+ * nearer of the two distances. Angles are read about +Y, the stage's up and
+ * the controls' (three's `Spherical`). It lands exactly on the goal within
+ * `FLIGHT_ARRIVED_*`; under reduced motion it lands at once (`MOTION_POLICY`:
+ * a stage event shows its end state). The pose it flies to is the caller's —
+ * the fitted pose is `cameraPose(frame)`, untouched by any of this.
+ */
+export function stepCameraFlight(
+  current: CameraPose,
+  goal: CameraPose,
+  deltaSeconds: number,
+  reduced: boolean,
+): { pose: CameraPose; arrived: boolean } {
+  const share = cameraEaseShare(deltaSeconds, reduced);
+  const lerp = (from: number, to: number) => from + (to - from) * share;
+  const target: Point3 = [
+    lerp(current.target[0], goal.target[0]),
+    lerp(current.target[1], goal.target[1]),
+    lerp(current.target[2], goal.target[2]),
+  ];
+  const around = (pose: CameraPose) => {
+    const x = pose.position[0] - pose.target[0];
+    const y = pose.position[1] - pose.target[1];
+    const z = pose.position[2] - pose.target[2];
+    const radius = Math.hypot(x, y, z);
+    return { radius, theta: Math.atan2(x, z), phi: Math.acos(Math.max(-1, Math.min(1, y / radius))) };
+  };
+  const from = around(current);
+  const to = around(goal);
+  const radius = from.radius > 0 && to.radius > 0
+    ? Math.exp(lerp(Math.log(from.radius), Math.log(to.radius)))
+    : to.radius;
+  const theta = from.theta + shortAngle(to.theta - from.theta) * share;
+  const phi = lerp(from.phi, to.phi);
+  const position: Point3 = [
+    target[0] + radius * Math.sin(phi) * Math.sin(theta),
+    target[1] + radius * Math.cos(phi),
+    target[2] + radius * Math.sin(phi) * Math.cos(theta),
+  ];
+  const gap = (a: Point3, b: Point3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const arrived = share >= 1
+    || (gap(position, goal.position) <= FLIGHT_ARRIVED_POSITION && gap(target, goal.target) <= FLIGHT_ARRIVED_TARGET);
+  return arrived
+    ? { pose: { position: [...goal.position], target: [...goal.target] }, arrived: true }
+    : { pose: { position, target }, arrived: false };
+}
+
+/** What has the keyboard when it has the focus — a key there is its own, not
+ *  the stage's: a field that types (an input, the Tweaks panel's included; a
+ *  text area; a select; an editable region), a menu or list its keys walk (the
+ *  PANELS menu is `role="menu"`), and the byte reader's dump, whose keys walk
+ *  its bytes (`CellDataReader`'s `data-cell-data-reader-dump`). */
+const KEYBOARD_HOLDERS = [
+  'input',
+  'textarea',
+  'select',
+  '[contenteditable]:not([contenteditable="false"])',
+  '[role="textbox"]',
+  '[role="menu"]',
+  '[role="menubar"]',
+  '[role="listbox"]',
+  '[role="combobox"]',
+  '[data-cell-data-reader-dump]',
+].join(',');
+
+/** Whether the key's target is something that holds the keyboard itself. */
+export function keyboardHeldElsewhere(target: EventTarget | null): boolean {
+  const element = target as Partial<HTMLElement> | null;
+  if (element === null || typeof element.closest !== 'function') return false;
+  if (element.isContentEditable === true) return true;
+  return element.closest(KEYBOARD_HOLDERS) !== null;
+}
+
+/** The parts of a key event HOME reads. */
+export interface HomeKeyEvent {
+  key: string;
+  altKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  shiftKey: boolean;
+  repeat: boolean;
+  defaultPrevented: boolean;
+  target: EventTarget | null;
+}
+
+/**
+ * HOME'S KEY (T42, D-3): `H`, bare. No modifier — ⌘H, Ctrl+H, Alt+H and a
+ * Shift-typed capital stay the system's and the browser's (Caps Lock's `H` is
+ * still the key); not a key held down and repeating; not one something nearer
+ * already took (`defaultPrevented`); and never while the keyboard is held by
+ * what has the focus (`keyboardHeldElsewhere`).
+ */
+export function stageHomeKey(event: HomeKeyEvent): boolean {
+  if (event.defaultPrevented || event.repeat) return false;
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
+  if (event.key !== 'h' && event.key !== 'H') return false;
+  return !keyboardHeldElsewhere(event.target);
+}
+
+/** A rail panel's box, as the page lays it out. */
+export interface StageBox {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/**
+ * HOME'S DOUBLE-CLICK (T42, D-3) on a double-click R3F found nothing under —
+ * the empty stage; a Cell or a colony mark under it is two selections, not
+ * home (the caller asks only on R3F's miss). Two more refusals: a point inside
+ * a rail panel's box — since T34a a panel's ground passes the pointer to the
+ * canvas, and a reader double-clicks a number there out of habit — and a
+ * double TAP, which stays two taps: a phone's feel waits for the owner's
+ * real-phone pass (D-12).
+ */
+export function stageHomeDoubleClick(
+  x: number,
+  y: number,
+  pointerType: string | undefined,
+  panels: readonly StageBox[],
+): boolean {
+  if (pointerType === 'touch') return false;
+  return !panels.some((box) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom);
+}

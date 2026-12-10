@@ -5,6 +5,7 @@ import type { OrbitControls } from '@react-three/drei';
 import { PerspectiveCamera } from 'three';
 import { CELLS_Y, type HudCameraFrame, type StageSlide } from '@cknerv/ui';
 import { fitCameraToHole } from './camera-hole-fit';
+import { stepCameraFlight, type CameraPose } from './camera-physics';
 import type { OrbitGestureState } from './orbit-gesture-state';
 import {
   applyStageViewOffset,
@@ -17,7 +18,9 @@ import {
 
 const CAMERA_FOV = 50;
 
-function cameraPose(frame: HudCameraFrame) {
+/** The fitted pose for a frame (`fitCameraToHole`): where the stage's camera
+ *  stands before any hand has taken it, and where HOME flies it back to. */
+export function cameraPose(frame: HudCameraFrame): CameraPose {
   const fit = fitCameraToHole({
     hole: frame.hole,
     viewportWidth: frame.width,
@@ -51,6 +54,7 @@ export function useInitialStageCamera(frame: HudCameraFrame | null) {
 
 export default function CameraFraming({
   frame, controlsRef, gestureRef, automationActiveRef, manualRevision,
+  homeRevision = 0, flightActiveRef,
   viewOffset = NO_STAGE_VIEW_OFFSET, follow = null, reducedMotion = false,
 }: {
   frame: HudCameraFrame;
@@ -58,6 +62,14 @@ export default function CameraFraming({
   gestureRef: { readonly current: OrbitGestureState };
   automationActiveRef: { readonly current: boolean };
   manualRevision: number;
+  /** One more for each HOME the reader asks for (T42): the camera flies to
+   *  the fitted pose and is the frame's again. */
+  homeRevision?: number;
+  /** Written once a frame: true while a fit or HOME flight moves the camera.
+   *  The motion sentinel reads it beside the route camera's flag, so a flight
+   *  suspends picking and the sampler as one does — but it is never an
+   *  OWNERSHIP signal, which the route camera's flag also is here. */
+  flightActiveRef?: { current: boolean };
   /** Where the stage's picture should stand (`stage-view-offset.ts`): the
    *  target the projection's view offset is eased toward. The app decides it;
    *  this owns the eased value and the camera it is written to. */
@@ -71,11 +83,48 @@ export default function CameraFraming({
 }) {
   const camera = useThree((state) => state.camera);
   const owned = useRef(false);
+  // The manual revisions a HOME has answered (T42): the reader's gestures up
+  // to that one no longer own the camera. 0 until the first HOME, which is
+  // the old rule — any gesture, ever, owns it.
+  const releasedRevision = useRef(0);
   const takeOwnership = () => {
-    if (gestureRef.current.active || automationActiveRef.current || manualRevision > 0) {
+    if (
+      gestureRef.current.active
+      || automationActiveRef.current
+      || manualRevision > releasedRevision.current
+    ) {
       owned.current = true;
     }
     return owned.current;
+  };
+  // ——— A fit that flies, and a way home (T42) ———————————————————————————
+  //
+  // The un-owned camera used to be SET to a new frame's fit in the layout
+  // effect below — a cut, the one left on the stage when a rail changes
+  // (C-5). It now flies there, on the wheel's law (`stepCameraFlight`),
+  // stepped once a frame in the loop below; HOME flies to the same fitted
+  // pose and hands the camera back to the frame. A flight is the frame's,
+  // never the reader's: anything that takes ownership — a hand, a route
+  // flight — ends it where it stands. Under reduced motion it lands at once.
+  const flight = useRef<CameraPose | null>(null);
+  const placeAt = (pose: CameraPose) => {
+    camera.position.set(...pose.position);
+    const controls = controlsRef.current;
+    if (controls) {
+      controls.target.set(...pose.target);
+      controls.update();
+    } else {
+      camera.lookAt(...pose.target);
+    }
+    camera.updateMatrixWorld();
+  };
+  const flyTo = (pose: CameraPose) => {
+    if (reducedMotion) {
+      flight.current = null;
+      placeAt(pose);
+      return;
+    }
+    flight.current = pose;
   };
   // ——— The stage follows a phone's sheet (T9): a view offset, not a pose ———
   //
@@ -99,7 +148,27 @@ export default function CameraFraming({
   // Route flights live in the frame loop. Latch their ownership even if a
   // whole flight finishes before the next window or panel-layout change.
   useFrame((state, delta) => {
-    takeOwnership();
+    // …and a fit or HOME flight is spent here, one frame of it, unless
+    // something has just taken the camera — then it ends where it stands.
+    if (takeOwnership()) flight.current = null;
+    const goal = flight.current;
+    const controls = controlsRef.current;
+    if (goal !== null && controls) {
+      const step = stepCameraFlight(
+        {
+          position: [camera.position.x, camera.position.y, camera.position.z],
+          target: [controls.target.x, controls.target.y, controls.target.z],
+        },
+        goal,
+        delta ?? 0,
+        offsetReduced.current,
+      );
+      placeAt(step.pose);
+      if (step.arrived) flight.current = null;
+    }
+    // Published after the step, as the route camera publishes its own, so the
+    // frame a flight lands on is the first one read at rest.
+    if (flightActiveRef) flightActiveRef.current = flight.current !== null;
     const size = state?.size;
     if (!size) return;
     const following = followRef.current;
@@ -126,6 +195,10 @@ export default function CameraFraming({
     );
   });
   const framedAspect = useRef<number | null>(null);
+  // The first fit is the mount's: the camera already stands there
+  // (`useInitialStageCamera`) and the first painted frame has its final pose.
+  // Every later fit of an un-owned camera is a change of frame, and flies.
+  const fitted = useRef(false);
   useLayoutEffect(() => {
     const aspect = frame.height > 0 ? frame.width / frame.height : Number.NaN;
     const previousAspect = framedAspect.current;
@@ -133,17 +206,15 @@ export default function CameraFraming({
 
     if (!takeOwnership()) {
       const pose = cameraPose(frame);
-      camera.position.set(...pose.position);
-      const controls = controlsRef.current;
-      if (controls) {
-        controls.target.set(...pose.target);
-        controls.update();
+      if (fitted.current) {
+        flyTo(pose);
       } else {
-        camera.lookAt(...pose.target);
+        fitted.current = true;
+        placeAt(pose);
       }
-      camera.updateMatrixWorld();
       return;
     }
+    fitted.current = true;
     reframeOwnedCameraForAspect(
       camera,
       controlsRef.current,
@@ -151,7 +222,26 @@ export default function CameraFraming({
       previousAspect,
       aspect,
     );
+    // `flyTo` and `placeAt` read only refs and this render's props.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [frame, camera, controlsRef, gestureRef, automationActiveRef, manualRevision]);
+  // HOME (T42, D-3): the reader asks for the fitted view back. The camera flies
+  // to `cameraPose(frame)` and is the frame's again — every gesture up to now
+  // is answered, so the next panel or window change re-fits it — until a hand
+  // or a route flight takes it once more. The app ends the route camera's
+  // session with the same request (its manual revision), and catches the
+  // glides before asking.
+  const homeSeen = useRef(homeRevision);
+  useLayoutEffect(() => {
+    if (homeRevision === homeSeen.current) return;
+    homeSeen.current = homeRevision;
+    owned.current = false;
+    releasedRevision.current = manualRevision;
+    fitted.current = true;
+    flyTo(cameraPose(frame));
+    // HOME is the event; the frame and revision are read as they stand.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [homeRevision]);
   return null;
 }
 

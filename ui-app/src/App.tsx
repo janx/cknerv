@@ -72,6 +72,7 @@ import {
   HUD_COLORS,
   HUD_FONTS,
   HUD_MOTION,
+  HUD_RAIL,
   HUD_TYPE,
   HudOverlay,
   useHudLayoutClass,
@@ -228,9 +229,12 @@ import {
   dollyAlong,
   orbitDampingForDelta,
   pressCatchesGlide,
+  stageHomeDoubleClick,
+  stageHomeKey,
   stageTakesWheel,
   stepDollyDistance,
   wheelDollyTarget,
+  type StageBox,
 } from './camera-physics';
 import { NO_STAGE_VIEW_OFFSET, phoneSheetBand, stageViewOffset } from './stage-view-offset';
 import { useInspectionExit } from './inspection-exit';
@@ -316,6 +320,19 @@ const DEFAULT_CAMERA_TARGET: [number, number, number] = [0, CELLS_Y, 0];
 const DEFAULT_ORBIT_DRIFT_TARGET = new THREE.Vector3(0, CELLS_Y, 0);
 const STREAM_STALE_AFTER_MS = 15_000;
 
+/** Every rail panel's box as the page lays it out, read once at a
+ *  double-click (T42) — never per frame. */
+function railPanelBoxes(): StageBox[] {
+  if (typeof document === 'undefined') return [];
+  return Array.from(
+    document.querySelectorAll<HTMLElement>(`[${HUD_RAIL.rail}] [data-hud-panel]`),
+    (panel) => {
+      const box = panel.getBoundingClientRect();
+      return { left: box.left, top: box.top, right: box.right, bottom: box.bottom };
+    },
+  );
+}
+
 /**
  * The camera's physics, written once a frame AHEAD of the controls' own update
  * (`ORBIT_PHYSICS_FRAME_PRIORITY`): the damping factor for THIS frame's length
@@ -380,6 +397,7 @@ function CameraMotionSentinel({
   pickingSuspendedRef,
   motionActiveRef,
   wheelDollyRef,
+  flightActiveRef,
 }: {
   gestureRef: { readonly current: OrbitGestureState };
   controlsRef: { readonly current: ElementRef<typeof OrbitControls> | null };
@@ -387,6 +405,9 @@ function CameraMotionSentinel({
   pickingSuspendedRef: { current: boolean };
   motionActiveRef: { current: boolean };
   wheelDollyRef: { readonly current: number | null };
+  /** A fit or HOME flight is moving the camera (T42): automation, like a
+   *  route flight, to the picker and the sampler. */
+  flightActiveRef: { readonly current: boolean };
 }) {
   const driftRef = useRef(createOrbitCameraDrift());
   // The suspension verdict the last frame settled, so its EDGES can be told.
@@ -404,7 +425,7 @@ function CameraMotionSentinel({
       gesture,
       orbitCameraDriftPx(driftRef.current, camera, target, size.height),
     );
-    const automation = automationActiveRef.current;
+    const automation = automationActiveRef.current || flightActiveRef.current;
     const suspended = orbitCameraSuspendsPicking(gesture) || automation;
     pickingSuspendedRef.current = suspended;
     motionActiveRef.current = orbitInMotion(gesture) || automation;
@@ -612,6 +633,12 @@ export default function App({
   // gesture in progress. These refs change outside React's render path.
   const orbitPickingSuspendedRef = useRef(false);
   const cameraAutomationActiveRef = useRef(false);
+  // A fit or HOME flight moving the camera (T42), published by `CameraFraming`
+  // once a frame. The sentinel ORs it into its automation term beside the
+  // route camera's flag; it is kept apart from that flag because the route
+  // camera's is also `CameraFraming`'s OWNERSHIP signal, and the frame's own
+  // flight must never take the camera it is framing.
+  const stageFlightActiveRef = useRef(false);
   // The sampler's view of the same motion: a gesture held, the camera moving,
   // or a flight — settled once per frame by the sentinel, read by
   // AdaptiveQualityController, which drops the frames it flags.
@@ -656,6 +683,23 @@ export default function App({
   // frame, a press on the stage lets it go. A ref: a frame of it renders
   // nothing.
   const wheelDollyRef = useRef<number | null>(null);
+  // The instrument of the last press on the page: a double TAP is not HOME's
+  // double-click (T42, D-12), and a `dblclick` carries no pointer type.
+  const lastPressPointerTypeRef = useRef<string | undefined>(undefined);
+  // ——— HOME (T42, D-3) ———————————————————————————————————————————————
+  //
+  // The reader asks for the fitted view back — `H`, or a double-click on empty
+  // stage. The glides the hand left stop where they are, as a press stops them
+  // (T40, T41); `CameraFraming` then flies the camera to the fitted pose and
+  // gives it back to the frame (`homeRevision`); and the route camera hears a
+  // manual act and ends its session, as it does for a drag.
+  const [homeRevision, noteHome] = useReducer((revision: number) => revision + 1, 0);
+  const goHome = useCallback(() => {
+    const controls = orbitControlsRef.current;
+    if (controls) catchOrbitGlide(controls, orbitGestureRef.current);
+    wheelDollyRef.current = null;
+    noteHome();
+  }, []);
   const holdOrbitDeadZone = useCallback(() => {
     const controls = orbitControlsRef.current;
     if (!controls || orbitDeadZoneRef.current !== null) return;
@@ -694,6 +738,7 @@ export default function App({
         // …and the wheel's own glide stops where it is, too (T41).
         wheelDollyRef.current = null;
       }
+      lastPressPointerTypeRef.current = event.pointerType;
       noteOrbitPointerDown(
         gesture,
         event.clientX,
@@ -756,6 +801,18 @@ export default function App({
       window.removeEventListener('wheel', noteWheel, { capture: true });
     };
   }, [holdOrbitDeadZone, releaseOrbitDeadZone]);
+  // HOME's key (T42): `H`, bare, while the keyboard is the stage's — the rule
+  // is `stageHomeKey`. In bubble, on the window: anything nearer that takes
+  // the key first (a field, a menu, the byte reader) keeps it.
+  useEffect(() => {
+    const noteKey = (event: KeyboardEvent) => {
+      if (!stageHomeKey(event)) return;
+      event.preventDefault();
+      goHome();
+    };
+    window.addEventListener('keydown', noteKey);
+    return () => window.removeEventListener('keydown', noteKey);
+  }, [goHome]);
   const forceRenderStats = useMemo(() => (
     typeof window !== 'undefined'
     && hasQuerySwitch(window.location.search, 'render-stats')
@@ -2718,13 +2775,27 @@ export default function App({
             canvas.addEventListener('webglcontextlost', onLost);
             canvas.addEventListener('webglcontextrestored', onRestored);
           }}
-          onPointerMissed={() => {
+          onPointerMissed={(event) => {
             // The inspection card is a Canvas sibling, so its clicks can no
             // longer surface here as scene misses.
             if (orbitGestureSuppressesPointerAction(
               orbitGestureRef.current,
               performance.now(),
             )) return;
+            // A DOUBLE-click R3F found nothing under is HOME (T42, D-3) —
+            // unless its point lies in a rail panel's box (read now, once) or
+            // it was a double tap (`stageHomeDoubleClick`). Its two clicks
+            // have already done what clicks do — cleared the selection, closed
+            // a sheet — and it is not a third.
+            if (event.type === 'dblclick') {
+              if (stageHomeDoubleClick(
+                event.clientX,
+                event.clientY,
+                lastPressPointerTypeRef.current,
+                railPanelBoxes(),
+              )) goHome();
+              return;
+            }
             // With a phone's sheet open the tap closes the sheet (O-10); no
             // selection can be standing, since opening the sheet cleared it.
             if (phoneSheetRef.current !== null) {
@@ -2891,7 +2962,9 @@ export default function App({
           <ConsensusRouteCamera
             focus={memoryRouteHopLock}
             controlsRef={orbitControlsRef}
-            manualRevision={orbitInteractionRevision}
+            // HOME is a manual act to the route camera (T42): its session
+            // ends as for a drag. `CameraFraming` is told the two apart.
+            manualRevision={orbitInteractionRevision + homeRevision}
             automationActiveRef={cameraAutomationActiveRef}
             recordIdentity={memoryRecordIdentity}
             recordTargetCellId={memoryTraceRequest?.targetCellId ?? null}
@@ -2931,6 +3004,8 @@ export default function App({
             gestureRef={orbitGestureRef}
             automationActiveRef={cameraAutomationActiveRef}
             manualRevision={orbitInteractionRevision}
+            homeRevision={homeRevision}
+            flightActiveRef={stageFlightActiveRef}
             viewOffset={stageOffset}
             follow={stageOffsetFollow}
             reducedMotion={reducedMotion}
@@ -2944,6 +3019,7 @@ export default function App({
             pickingSuspendedRef={orbitPickingSuspendedRef}
             motionActiveRef={cameraMotionActiveRef}
             wheelDollyRef={wheelDollyRef}
+            flightActiveRef={stageFlightActiveRef}
           />
           {/* Marks the ~1.5 s after a block lands so the adaptive sampler drops
               the block's main-thread burst; keys its clock on `lastPulseAtMs`. */}

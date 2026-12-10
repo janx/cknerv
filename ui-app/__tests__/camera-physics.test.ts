@@ -13,9 +13,13 @@ import {
   cameraEaseShare,
   catchOrbitGlide,
   dollyAlong,
+  keyboardHeldElsewhere,
   orbitDampingForDelta,
   pressCatchesGlide,
+  stageHomeDoubleClick,
+  stageHomeKey,
   stageTakesWheel,
+  stepCameraFlight,
   stepDollyDistance,
   wheelDollyTarget,
 } from '../src/camera-physics';
@@ -375,5 +379,129 @@ describe('where the wheel is heard (U-41)', () => {
     pane.setAttribute('data-scrollable', 'true');
     pane.setAttribute('data-hud-inert', '');
     expect(stageTakesWheel(at('data-pane-text'), stage)).toBe(true);
+  });
+});
+
+// ——— T42: a way home, and a fit that flies ———————————————————————————————
+
+describe('a fit that flies (T42)', () => {
+  const near = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const fit = { position: [96, 99, 110] as const, target: [-14, 38, 0] as const };
+  const away = { position: [-60, 150, -130] as const, target: [25, 30, -8] as const };
+
+  it('lands exactly on the pose, each frame a share of what is left, never past it', () => {
+    let pose = { position: [...away.position], target: [...away.target] } as const as typeof away;
+    const whole = near(pose.position, fit.position) + near(pose.target, fit.target);
+    let left = whole;
+    let frames = 0;
+    let arrived = false;
+    while (!arrived && frames < 600) {
+      const step = stepCameraFlight(pose, fit, 1 / 60, false);
+      const nextLeft = near(step.pose.position, fit.position) + near(step.pose.target, fit.target);
+      expect(nextLeft).toBeLessThan(left + 1e-9);
+      pose = step.pose as typeof away;
+      left = nextLeft;
+      arrived = step.arrived;
+      frames += 1;
+    }
+    expect(arrived).toBe(true);
+    expect(pose.position).toEqual([...fit.position]);
+    expect(pose.target).toEqual([...fit.target]);
+    expect(frames).toBeGreaterThan(40);
+    expect(frames).toBeLessThan(150);
+    // The first frame is the law's share of the way, not a cut.
+    const first = stepCameraFlight(away, fit, 1 / 60, false).pose;
+    expect(near(first.target, fit.target) / near(away.target, fit.target)).toBeCloseTo(Math.exp(-6.5 / 60), 9);
+  });
+
+  it('circles the target the short way round, never nearer it than the nearer end', () => {
+    // Half a turn and a bit apart: the short way is the other way round.
+    const aim = [0, 38, 0] as const;
+    const from = { position: [-80, 60, -100] as const, target: aim };
+    const to = { position: [100, 70, 60] as const, target: aim };
+    const floor = Math.min(near(from.position, aim), near(to.position, aim));
+    let pose: { position: readonly number[]; target: readonly number[] } = from;
+    for (let frame = 0; frame < 400; frame += 1) {
+      pose = stepCameraFlight(pose as typeof from, to, 1 / 60, false).pose;
+      expect(near(pose.position, aim)).toBeGreaterThan(floor - 1e-9);
+    }
+    expect(pose.position).toEqual([...to.position]);
+  });
+
+  it('is one curve at every refresh rate, and lands at once under reduced motion', () => {
+    const at = (hz: number, seconds: number) => {
+      let pose: typeof away = away;
+      for (let frame = 0; frame < Math.round(seconds * hz); frame += 1) {
+        pose = stepCameraFlight(pose, fit, 1 / hz, false).pose as typeof away;
+      }
+      return pose;
+    };
+    for (const seconds of [0.1, 0.2, 0.5]) {
+      expect(near(at(30, seconds).position, at(60, seconds).position)).toBeLessThan(1e-9);
+      expect(near(at(120, seconds).position, at(60, seconds).position)).toBeLessThan(1e-9);
+    }
+    const reduced = stepCameraFlight(away, fit, 1 / 60, true);
+    expect(reduced.arrived).toBe(true);
+    expect(reduced.pose.position).toEqual([...fit.position]);
+    // No time, no step; a flight with nowhere to go has arrived.
+    expect(near(stepCameraFlight(away, fit, 0, false).pose.position, away.position)).toBeLessThan(1e-9);
+    expect(stepCameraFlight(fit, fit, 0, false).arrived).toBe(true);
+  });
+});
+
+describe('a way home (T42, D-3)', () => {
+  const key = (overrides: Partial<Parameters<typeof stageHomeKey>[0]> = {}) => ({
+    key: 'h', altKey: false, ctrlKey: false, metaKey: false, shiftKey: false,
+    repeat: false, defaultPrevented: false, target: document.body as EventTarget | null,
+    ...overrides,
+  });
+
+  it('is H, bare, while the keyboard is the stage\'s', () => {
+    expect(stageHomeKey(key())).toBe(true);
+    // Caps Lock's capital is still the key.
+    expect(stageHomeKey(key({ key: 'H' }))).toBe(true);
+    for (const modifier of ['altKey', 'ctrlKey', 'metaKey', 'shiftKey'] as const) {
+      expect(stageHomeKey(key({ key: 'H', [modifier]: true })), modifier).toBe(false);
+    }
+    expect(stageHomeKey(key({ repeat: true }))).toBe(false);
+    expect(stageHomeKey(key({ defaultPrevented: true }))).toBe(false);
+    for (const other of ['j', 'Home', 'Escape', '`']) expect(stageHomeKey(key({ key: other }))).toBe(false);
+  });
+
+  it('leaves a key to whatever holds the keyboard', () => {
+    document.body.innerHTML = `
+      <canvas data-stage></canvas><button data-control>×</button>
+      <input data-field /><textarea data-area></textarea><select data-select><option>a</option></select>
+      <div contenteditable="true"><span data-editable>x</span></div>
+      <div role="menu" data-panel-visibility-menu><button role="menuitemcheckbox" data-menu-row>PEER·02</button></div>
+      <div role="listbox"><div role="option" data-option>a</div></div>
+      <div data-cell-data-reader-dump="true" tabindex="0"><span data-byte>00</span></div>`;
+    const at = (attribute: string) => document.querySelector(`[${attribute}]`);
+    for (const stage of ['data-stage', 'data-control']) {
+      expect(keyboardHeldElsewhere(at(stage)), stage).toBe(false);
+      expect(stageHomeKey(key({ target: at(stage) })), stage).toBe(true);
+    }
+    for (const held of ['data-field', 'data-area', 'data-select', 'data-editable', 'data-menu-row', 'data-option', 'data-byte', 'data-cell-data-reader-dump']) {
+      expect(keyboardHeldElsewhere(at(held)), held).toBe(true);
+      expect(stageHomeKey(key({ target: at(held) })), held).toBe(false);
+    }
+    expect(keyboardHeldElsewhere(null)).toBe(false);
+    expect(keyboardHeldElsewhere(window)).toBe(false);
+  });
+
+  it('is a double-click on empty stage outside every rail panel\'s box, and never a double tap', () => {
+    const panels = [
+      { left: 14, top: 48, right: 384, bottom: 548 },
+      { left: 1574, top: 48, right: 1906, bottom: 400 },
+    ];
+    expect(stageHomeDoubleClick(960, 150, 'mouse', panels)).toBe(true);
+    expect(stageHomeDoubleClick(960, 150, 'pen', panels)).toBe(true);
+    expect(stageHomeDoubleClick(960, 150, undefined, panels)).toBe(true);
+    // A panel's ground passes the pointer to the stage: not home.
+    expect(stageHomeDoubleClick(60, 87, 'mouse', panels)).toBe(false);
+    expect(stageHomeDoubleClick(384, 548, 'mouse', panels)).toBe(false);
+    expect(stageHomeDoubleClick(1600, 401, 'mouse', panels)).toBe(true);
+    expect(stageHomeDoubleClick(960, 150, 'touch', panels)).toBe(false);
+    expect(stageHomeDoubleClick(960, 150, 'mouse', [])).toBe(true);
   });
 });

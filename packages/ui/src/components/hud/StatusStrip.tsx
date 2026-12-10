@@ -425,9 +425,11 @@ function PanelVisibilityControl({ panels, onChange, compact = false, menuOffset 
             );
           })}
           {/* THE KEYS, WHERE THE PANELS ARE.
-              Three keys do something in this application and not one of them
-              was named anywhere on screen (report E, E-14): Escape closes,
-              a backtick opens the dev tweaks, and the arrows walk the memory
+              Four keys do something in this application, and the first three
+              were named nowhere on screen (report E, E-14): Escape closes, H
+              flies the camera home to the fitted view and gives it back to the
+              frame (T42, D-3 — a double-click on empty stage does the same), a
+              backtick opens the dev tweaks, and the arrows walk the memory
               route's hops. A discoverable shortcut is one you can find without
               being told, and this menu is where a reader already comes to ask
               what the instrument can do. Set in `dim` under a rule, because it
@@ -446,7 +448,7 @@ function PanelVisibilityControl({ panels, onChange, compact = false, menuOffset 
             }}
           >
             <span>KEYS</span>
-            <span style={{ marginLeft: 'auto' }}>ESC CLOSE · ` TWEAKS · ← → HOPS</span>
+            <span style={{ marginLeft: 'auto' }}>ESC CLOSE · H HOME · ` TWEAKS · ← → HOPS</span>
           </div>
         </div>
       ) : null}

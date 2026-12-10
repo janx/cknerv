@@ -2,19 +2,21 @@ import { act, cleanup, render, renderHook } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import CameraFraming, { useInitialStageCamera } from '../src/CameraFraming';
+import CameraFraming, { cameraPose, useInitialStageCamera } from '../src/CameraFraming';
 import { createOrbitGestureState } from '../src/orbit-gesture-state';
 import { fitCameraToHole } from '../src/camera-hole-fit';
 import { CELLS_Y, type HudCameraFrame } from '@cknerv/ui';
 
 const runtime = vi.hoisted(() => ({
   camera: null as PerspectiveCamera | null,
-  frame: null as (() => void) | null,
+  frame: null as ((state?: unknown, delta?: number) => void) | null,
 }));
 vi.mock('@react-three/fiber', () => ({
   useThree: (selector: (state: { camera: PerspectiveCamera }) => unknown) => selector({ camera: runtime.camera! }),
-  useFrame: (callback: () => void) => { runtime.frame = callback; },
+  useFrame: (callback: (state?: unknown, delta?: number) => void) => { runtime.frame = callback; },
 }));
+/** R3F's frame, as the loop calls it, at 60 Hz. */
+const frames = (count: number, delta = 1 / 60) => act(() => { for (let i = 0; i < count; i++) runtime.frame!(undefined, delta); });
 
 const wide: HudCameraFrame = { width: 1920, height: 1080, hole: { left: 384, right: 1574 } };
 const narrow: HudCameraFrame = { width: 1440, height: 900, hole: { left: 312, right: 1186 } };
@@ -52,7 +54,7 @@ describe('initial camera', () => {
   });
 });
 
-function setup() {
+function setup(extra: Partial<ComponentProps<typeof CameraFraming>> = {}) {
   const target = new Vector3();
   const update = vi.fn(() => { runtime.camera!.lookAt(target); });
   const controlsRef = { current: { target, update } } as unknown as ComponentProps<typeof CameraFraming>['controlsRef'];
@@ -62,6 +64,8 @@ function setup() {
     gestureRef: { current: createOrbitGestureState() },
     automationActiveRef: { current: false },
     manualRevision: 0,
+    flightActiveRef: { current: false },
+    ...extra,
   };
   return { props, target, update, view: render(<CameraFraming {...props} />) };
 }
@@ -79,9 +83,14 @@ describe('subsequent camera framing', () => {
     expect(runtime.camera!.position).toEqual(position);
     expect(runtime.camera!.quaternion.toArray()).toEqual(quaternion.toArray());
     expect(runtime.camera!.projectionMatrix).toEqual(projection);
+    // A panel or window change re-fits the camera nobody has taken — by a
+    // flight now, not a cut (T42): nothing has moved on the commit…
     view.rerender(<CameraFraming {...props} frame={narrow} />);
+    expect(runtime.camera!.position).toEqual(position);
+    expect(update).toHaveBeenCalledTimes(1);
+    // …and the frames carry it to the new fit, exactly.
+    frames(240);
     expectPose(runtime.camera!, target, narrow);
-    expect(update).toHaveBeenCalledTimes(2);
   });
 
   it.each(['gesture', 'flight', 'completed gesture'] as const)('keeps user ownership after a %s ends', (kind) => {
@@ -97,5 +106,109 @@ describe('subsequent camera framing', () => {
     view.rerender(<CameraFraming {...props} frame={narrow} />);
     expect(runtime.camera!.position.toArray()).toEqual([10, 20, 30]);
     expect(update).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a fit that flies, and a way home (T42)', () => {
+  const gapTo = (frame: HudCameraFrame, target: Vector3) => {
+    const pose = cameraPose(frame);
+    return runtime.camera!.position.distanceTo(new Vector3(...pose.position))
+      + target.distanceTo(new Vector3(...pose.target));
+  };
+
+  it('flies an un-owned camera to a new frame\'s fit, a part of the way each frame, and lands on it', () => {
+    const { props, view, target, update } = setup();
+    view.rerender(<CameraFraming {...props} frame={narrow} />);
+    const whole = gapTo(narrow, target);
+    expect(whole).toBeGreaterThan(1);
+    let gap = whole;
+    let largest = 0;
+    let flying = 0;
+    for (let frame = 0; frame < 240 && gap > 0; frame += 1) {
+      frames(1);
+      const next = gapTo(narrow, target);
+      expect(next).toBeLessThan(gap);
+      largest = Math.max(largest, (gap - next) / whole);
+      if (props.flightActiveRef.current) flying += 1;
+      gap = next;
+    }
+    // No frame carries more than the law's first share (6.5/s at 60 Hz).
+    expect(largest).toBeLessThan(0.12);
+    expect(flying).toBeGreaterThan(30);
+    expectPose(runtime.camera!, target, narrow);
+    expect(props.flightActiveRef.current).toBe(false);
+    // Every frame of it went through the controls, so each was a reported change.
+    expect(update.mock.calls.length).toBeGreaterThan(flying);
+  });
+
+  it('lands a re-fit at once under reduced motion', () => {
+    const { props, view, target } = setup({ reducedMotion: true });
+    view.rerender(<CameraFraming {...props} frame={narrow} />);
+    expectPose(runtime.camera!, target, narrow);
+    expect(props.flightActiveRef.current).toBe(false);
+  });
+
+  it('ends the flight where it stands when a hand takes the camera, and keeps it the hand\'s', () => {
+    const { props, view, target } = setup();
+    view.rerender(<CameraFraming {...props} frame={narrow} />);
+    frames(5);
+    props.gestureRef.current.active = true;
+    frames(1);
+    const held = runtime.camera!.position.clone();
+    frames(60);
+    expect(runtime.camera!.position).toEqual(held);
+    expect(props.flightActiveRef.current).toBe(false);
+    expect(gapTo(narrow, target)).toBeGreaterThan(0.1);
+  });
+
+  it('flies an owned camera home to the fitted pose and hands it back to the frame', () => {
+    const { props, view, target } = setup({ manualRevision: 1 });
+    // The reader has taken the camera and moved it.
+    runtime.camera!.position.set(40, 90, -120);
+    target.set(12, 30, 5);
+    view.rerender(<CameraFraming {...props} frame={narrow} />);
+    expect(runtime.camera!.position.toArray()).toEqual([40, 90, -120]);
+    // HOME.
+    view.rerender(<CameraFraming {...props} frame={narrow} homeRevision={1} />);
+    frames(1);
+    expect(props.flightActiveRef.current).toBe(true);
+    frames(300);
+    expectPose(runtime.camera!, target, narrow);
+    // The frame's again: the next change of frame re-fits it…
+    view.rerender(<CameraFraming {...props} frame={wide} homeRevision={1} />);
+    frames(300);
+    expectPose(runtime.camera!, target, wide);
+    // …until a hand takes it once more.
+    view.rerender(<CameraFraming {...props} frame={wide} homeRevision={1} manualRevision={2} />);
+    runtime.camera!.position.set(10, 20, 30);
+    view.rerender(<CameraFraming {...props} frame={narrow} homeRevision={1} manualRevision={2} />);
+    frames(60);
+    expect(runtime.camera!.position.toArray()).toEqual([10, 20, 30]);
+  });
+
+  it('flies home around the target, never through it', () => {
+    // From the far side of the stage, the camera swings round the galaxy at
+    // a distance never under the nearer of its two ends.
+    const { props, view, target } = setup({ manualRevision: 1 });
+    const home = cameraPose(wide);
+    const aim = new Vector3(...home.target);
+    const reach = new Vector3(...home.position).distanceTo(aim);
+    runtime.camera!.position.set(aim.x - (home.position[0] - aim.x), home.position[1], aim.z - (home.position[2] - aim.z));
+    target.copy(aim);
+    view.rerender(<CameraFraming {...props} homeRevision={1} />);
+    let nearest = Number.POSITIVE_INFINITY;
+    for (let frame = 0; frame < 300; frame += 1) {
+      frames(1);
+      nearest = Math.min(nearest, runtime.camera!.position.distanceTo(target));
+    }
+    expect(nearest).toBeGreaterThan(reach - 1e-6);
+    expectPose(runtime.camera!, target, wide);
+  });
+
+  it('lands HOME at once under reduced motion', () => {
+    const { props, view, target } = setup({ manualRevision: 1, reducedMotion: true });
+    runtime.camera!.position.set(40, 90, -120);
+    view.rerender(<CameraFraming {...props} homeRevision={1} />);
+    expectPose(runtime.camera!, target, wide);
   });
 });

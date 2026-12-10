@@ -320,6 +320,44 @@ describe('HudOverlay', () => {
     host.remove();
   });
 
+  it('measures the camera\'s frame again once a rail switched off has left it (T42)', () => {
+    // A panel switched off stands in its rail for its flip exit (T27). The
+    // frame used to be read only when the reader's choice changed — while the
+    // leaving rail still stood — so a rail that emptied never re-fitted the
+    // camera. It is read again when the leaving is over.
+    vi.useFakeTimers();
+    viewport(1920);
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      const root = this.hasAttribute('data-hud-boot');
+      const leftRail = this.hasAttribute('data-hud-left-rail');
+      const rightRail = this.classList.contains('cknerv-mesh-rail');
+      if (!root && !leftRail && !rightRail) return RECT_ORIGINAL.call(this);
+      const left = root ? 0 : leftRail ? 14 : 1574;
+      const width = root ? 1920 : leftRail ? 370 : 332;
+      const height = root ? 1080 : 500;
+      return { x: left, y: 48, left, top: 48, width, height, right: left + width, bottom: 48 + height, toJSON() {} };
+    };
+    const onCameraFrame = vi.fn();
+    const { container, getByRole } = render(
+      <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} onCameraFrame={onCameraFrame} />,
+    );
+    act(() => { vi.advanceTimersByTime(BOOT_SETTLED_MS); });
+    expect(onCameraFrame).toHaveBeenLastCalledWith({ width: 1920, height: 1080, hole: { left: 384, right: 1574 } });
+    fireEvent.click(getByRole('button', { name: 'Configure HUD panels, 5 of 7 visible' }));
+    fireEvent.click(getByRole('menuitemcheckbox', { name: 'PEER MESH panel' }));
+    fireEvent.click(getByRole('menuitemcheckbox', { name: 'CELL MESH panel' }));
+    // Both still stand, fading: the hole is the one they leave behind them.
+    expect(container.querySelector('.cknerv-mesh-rail')).not.toBeNull();
+    expect(onCameraFrame).toHaveBeenLastCalledWith({ width: 1920, height: 1080, hole: { left: 384, right: 1574 } });
+    act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
+    // Gone: the stage reaches the page's right edge, and the camera is told.
+    expect(container.querySelector('.cknerv-mesh-rail')).toBeNull();
+    expect(onCameraFrame).toHaveBeenLastCalledWith({ width: 1920, height: 1080, hole: { left: 384, right: 1920 } });
+    // …and back: an arrival is laid out in the render that asks for it.
+    fireEvent.click(getByRole('menuitemcheckbox', { name: 'PEER MESH panel' }));
+    expect(onCameraFrame).toHaveBeenLastCalledWith({ width: 1920, height: 1080, hole: { left: 384, right: 1574 } });
+  });
+
   it('mounts a non-interactive overlay containing every panel', () => {
     // Past the boot count-off: this test is about the HUD the user settles
     // into, not the half-second in which it lights itself up.
@@ -960,10 +998,10 @@ describe('HudOverlay', () => {
       .not.toBeNull();
   });
 
-  it('names the three keys that do something, where the panels are', () => {
+  it('names the keys that do something, where the panels are', () => {
     // Escape, the backtick and the arrows were discoverable nowhere on screen
     // (report E, E-14). The menu is where a reader already comes to ask what
-    // the instrument can do.
+    // the instrument can do — and HOME is the fourth (T42, D-3).
     const { container, getByRole } = render(
       <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} />,
     );
@@ -974,6 +1012,7 @@ describe('HudOverlay', () => {
     expect(keys?.textContent).toContain('ESC CLOSE');
     expect(keys?.textContent).toContain('` TWEAKS');
     expect(keys?.textContent).toContain('← → HOPS');
+    expect(keys?.textContent).toContain('ESC CLOSE · H HOME · ` TWEAKS · ← → HOPS');
     // A legend, not a control: nothing in it is pressable.
     expect(keys?.querySelector('button')).toBeNull();
   });
