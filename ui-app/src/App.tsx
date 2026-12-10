@@ -220,6 +220,11 @@ import {
 } from './runtime-config';
 import { restoreCellGalaxyFocus } from './cell-galaxy-focus';
 import CameraFraming, { useInitialStageCamera } from './CameraFraming';
+import {
+  ORBIT_DAMPING_PER_60HZ_FRAME,
+  ORBIT_PHYSICS_FRAME_PRIORITY,
+  orbitDampingForDelta,
+} from './camera-physics';
 import { NO_STAGE_VIEW_OFFSET, phoneSheetBand, stageViewOffset } from './stage-view-offset';
 import { useInspectionExit } from './inspection-exit';
 import { useTweaksPanel } from './tweaks-panel';
@@ -303,6 +308,26 @@ const DEFAULT_CAMERA_TARGET: [number, number, number] = [0, CELLS_Y, 0];
 /** The same point as a vector, for the frames before the controls exist. */
 const DEFAULT_ORBIT_DRIFT_TARGET = new THREE.Vector3(0, CELLS_Y, 0);
 const STREAM_STALE_AFTER_MS = 15_000;
+
+/**
+ * The camera's physics, written once a frame AHEAD of the controls' own update
+ * (`ORBIT_PHYSICS_FRAME_PRIORITY`): the damping factor for THIS frame's length
+ * (T39, `orbitDampingForDelta`), so a release glides on one clock at 30, 60 or
+ * 120 Hz instead of one count of frames. Under reduced motion the controls
+ * run with no damping at all (`enableDamping`), and the factor is unread.
+ */
+function OrbitPhysics({
+  controlsRef,
+}: {
+  controlsRef: { readonly current: ElementRef<typeof OrbitControls> | null };
+}) {
+  useFrame((_, delta) => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+    controls.dampingFactor = orbitDampingForDelta(ORBIT_DAMPING_PER_60HZ_FRAME, delta);
+  }, ORBIT_PHYSICS_FRAME_PRIORITY);
+  return null;
+}
 
 /**
  * Settles, once per frame, whether the camera is being moved by something
@@ -2782,17 +2807,18 @@ export default function App({
             recordTraceReadout={memoryTraceReadout}
           />
 
+          <OrbitPhysics controlsRef={orbitControlsRef} />
           <OrbitControls
             ref={orbitControlsRef}
             enabled={!cellScanInteractionActive}
             // The damping TAIL is motion the hand did not ask for: the camera
-            // keeps gliding for a second or two after the pointer lets go
-            // (~100–130 frames at 0.08). Under reduced motion the camera stops
-            // where the hand stopped — the drag itself is still a drag,
-            // because a gesture is the visitor's own motion and this policy is
-            // about the ones that are not (D-11).
+            // keeps gliding for a second or two after the pointer lets go.
+            // Under reduced motion the camera stops where the hand stopped —
+            // the drag itself is still a drag, because a gesture is the
+            // visitor's own motion and this policy is about the ones that are
+            // not (D-11). The factor is not a prop: it is a rate, written for
+            // each frame's length by `OrbitPhysics` above (T39).
             enableDamping={!reducedMotion}
-            dampingFactor={0.08}
             minDistance={4}
             maxDistance={400}
             // Dolly toward the Cell canopy, the scene's primary inspection

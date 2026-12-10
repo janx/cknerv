@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 
 import {
+  ORBIT_DAMPING_PER_60HZ_FRAME,
+  orbitDampingForDelta,
+} from '../src/camera-physics';
+import {
   createOrbitCameraDrift,
   orbitCameraDriftPx,
 } from '../src/orbit-camera-drift';
@@ -196,6 +200,38 @@ describe('the motion window closes when the picture is still', () => {
       expect(orbitCameraSuspendsPicking(gesture)).toBe(true);
       expect(orbitInMotion(gesture)).toBe(true);
     }
+  });
+
+  it('glides a release on one clock at 30, 60 and 120 Hz (T39)', () => {
+    // The table above is the 60 Hz curve. The frame loop now writes the
+    // factor for each frame's length (`orbitDampingForDelta`), so the same
+    // release played at three refresh rates puts the camera at ONE azimuth
+    // at each moment — and still carries it the whole delta.
+    const azimuthAt = (hz: number, seconds: readonly number[]): number[] => {
+      const camera = productionCamera();
+      const pose = spherical(camera);
+      const start = pose.theta;
+      let pending = 0.3;
+      let frame = 0;
+      return seconds.map((t) => {
+        for (const until = Math.round(t * hz); frame < until; frame += 1) {
+          const factor = orbitDampingForDelta(ORBIT_DAMPING_PER_60HZ_FRAME, 1 / hz);
+          pose.theta += pending * factor;
+          pending *= 1 - factor;
+        }
+        return pose.theta - start;
+      });
+    };
+    // Moments that are whole frames at every rate compared.
+    const moments = [0.1, 0.2, 0.5, 1, 2];
+    const sixty = azimuthAt(60, moments);
+    expect(ORBIT_DAMPING_PER_60HZ_FRAME).toBe(DAMPING);
+    for (const hz of [30, 120]) {
+      azimuthAt(hz, moments).forEach((azimuth, i) => {
+        expect(azimuth, `${hz} Hz at ${moments[i]} s`).toBeCloseTo(sixty[i], 9);
+      });
+    }
+    expect(azimuthAt(120, [8])[0]).toBeCloseTo(0.3, 6);
   });
 
   it('is unmoved by a drift reading that does not exist', () => {

@@ -384,6 +384,24 @@ describe('HudOverlay wiring', () => {
     expect(ask).toBeGreaterThan(motion);
   });
 
+  it('writes the orbit\'s damping for each frame\'s length, ahead of the controls\' update (T39)', () => {
+    // The rate is `orbitDampingForDelta` (camera-physics); what only this
+    // file can show is that the frame loop writes it, before drei's update,
+    // and that no fixed per-frame factor is left on the controls.
+    const physics = APP_SOURCE.slice(
+      APP_SOURCE.indexOf('function OrbitPhysics('),
+      APP_SOURCE.indexOf('function CameraMotionSentinel('),
+    );
+    expect(physics).toContain(
+      'controls.dampingFactor = orbitDampingForDelta(ORBIT_DAMPING_PER_60HZ_FRAME, delta);',
+    );
+    expect(physics).toContain('}, ORBIT_PHYSICS_FRAME_PRIORITY);');
+    expect(APP_SOURCE).toContain('<OrbitPhysics controlsRef={orbitControlsRef} />');
+    const controls = APP_SOURCE.match(/<OrbitControls\n[\s\S]*?\/>/)?.[0] ?? '';
+    expect(controls).toContain('enableDamping={!reducedMotion}');
+    expect(controls).not.toContain('dampingFactor=');
+  });
+
   it('keeps motion windows out of the adaptive-quality sample', () => {
     // The sampler reads the sentinel's second verdict — the picking OR
     // widened by the un-moved press — through the same kind of ref replay
