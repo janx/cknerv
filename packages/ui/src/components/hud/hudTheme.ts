@@ -1211,6 +1211,49 @@ const HUD_PRESS_FILTER = 'brightness(1.6)';
  */
 export const HUD_COPY_CONTROL_CLASS = 'cknerv-hud-copy';
 
+/**
+ * ONE POINTER RULE FOR BOTH RAILS (B-1, T34a).
+ *
+ * The two rails used to disagree about being touchable. The left rail's panes
+ * took every pointer always (`pointer-events: auto` on each CKB·01 / DAO·05 /
+ * STAGE·07 pane), so a drag that began on a panel's ground did not orbit and a
+ * wheel over CKB·01 did not zoom; the right rail was click-through at any
+ * desktop width, so every hover PEER·02 and CELL·03 offered never fired —
+ * measured at 1920: `elementFromPoint` over a PEER·02 bar returned the
+ * canvas. One gesture had two answers depending on the side of the screen it
+ * started on.
+ *
+ * So, on both sides: a panel's GROUND is the stage's — the root's
+ * `pointer-events: none` is inherited all the way down, and a drag, a wheel
+ * and a hover in or over a rail reach the canvas, whose cursor (T4) is the
+ * stage's. A PANE (a rail's scroller) takes the pointer only while it
+ * overflows, because then a wheel and a drag over it are a reader scrolling
+ * it — read from the same overflow reading its scroll gauge shows
+ * (`data-scrollable`, `ScrollGauge.tsx`), so the two can never disagree. And a
+ * LEAF that answers a pointer — a control, a link, a value whose title is
+ * its whole self, a segment with a gloss (`data-hud-answers`) — opts back in
+ * by what it is. A panel counting in at boot or fading out (`data-hud-inert`)
+ * answers nothing.
+ */
+export const HUD_RAIL = {
+  /** On both rails' roots: the jurisdiction of the leaf rule. */
+  rail: 'data-hud-rail',
+  /** A rail's scroll viewport — the box the overflow reading is written on. */
+  pane: 'data-hud-pane',
+  /** The scroller inside a pane. */
+  scroller: 'data-hud-pane-scroller',
+  /** A panel that answers nothing: counting in, or leaving. */
+  inert: 'data-hud-inert',
+  /** A leaf that answers a pointer and is not a control by its tag. */
+  answers: 'data-hud-answers',
+} as const;
+
+/** The two rules, as the sheet writes them (and `hudDiscipline` reads them). */
+export const HUD_RAIL_POINTER_RULES = [
+  `[${HUD_RAIL.pane}][data-scrollable="true"]:not([${HUD_RAIL.inert}])>[${HUD_RAIL.scroller}]{pointer-events:auto}`,
+  `[${HUD_RAIL.rail}] [data-hud-panel]:not([${HUD_RAIL.inert}]) :is(button,a[href],[role="button"],[title],[${HUD_RAIL.answers}]){pointer-events:auto}`,
+] as const;
+
 /** The word a copy answers on (`AcknowledgedWord`): a grid cell whose box the
  *  sheet reserves at the widest of its own word, `COPIED` and `BLOCKED`, with
  *  two pseudo-elements that paint nothing — so the answer never moves a
@@ -1341,9 +1384,9 @@ export function injectHudTheme(doc: Document = document): void {
     + `\n::selection{background:${rgba(HUD_COLORS.cyanWire, 0.32)}}`
     + `\n.cknerv-cell-display-track:focus-within{filter:brightness(1.35)}`
     + `\n.cknerv-cell-display-track:focus-within::after{content:'';position:absolute;left:0;right:0;bottom:0;height:1px;background:${rgba(HUD_COLORS.cyanWire, 0.42)};box-shadow:0 0 5px ${rgba(HUD_COLORS.cyanWire, 0.3)}}`
-    + `\n.cknerv-mesh-rail::-webkit-scrollbar{width:5px}`
-    + `\n.cknerv-mesh-rail::-webkit-scrollbar-thumb{background:${rgba(HUD_COLORS.orange, 0.35)};border-radius:3px}`
-    + `\n.cknerv-mesh-rail::-webkit-scrollbar-track{background:transparent}`
+    + `\n.cknerv-mesh-rail-scroll::-webkit-scrollbar{width:5px}`
+    + `\n.cknerv-mesh-rail-scroll::-webkit-scrollbar-thumb{background:${rgba(HUD_COLORS.orange, 0.35)};border-radius:3px}`
+    + `\n.cknerv-mesh-rail-scroll::-webkit-scrollbar-track{background:transparent}`
     // ——— the constellation's one scroller ————————————————————————————
     // Only the register can outgrow the band it stands in, and only on a short
     // stage. Until it does, it may not grow a rail at all: a scrollbar on a
@@ -1368,6 +1411,10 @@ export function injectHudTheme(doc: Document = document): void {
     // stroke beneath stays solid, because legibility over the nebula is not the
     // thing in doubt. The writer marks the group, so nothing re-renders.
     + `\n[data-cell-leader-degraded="true"] [data-cell-leader-stroke="over"]{stroke-dasharray:4 3}`
+    // One pointer rule for both rails (`HUD_RAIL`): a pane takes the pointer
+    // only while it overflows; a leaf that answers one opts back in.
+    + `\n${HUD_RAIL_POINTER_RULES[0]}`
+    + `\n${HUD_RAIL_POINTER_RULES[1]}`
     + `\n.cknerv-chain-cluster::-webkit-scrollbar{height:5px}`
     + `\n.cknerv-chain-cluster::-webkit-scrollbar-thumb{background:${rgba(HUD_COLORS.orange, 0.35)};border-radius:3px}`
     + `\n.cknerv-chain-cluster::-webkit-scrollbar-track{background:transparent}`

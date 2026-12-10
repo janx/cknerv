@@ -24,6 +24,7 @@ import { useHeldAlert } from '../../hooks/useHeldAlert';
 import { hudDocumentTitle, titleTipFrozen } from '../../derives/documentTitle.derive';
 import { presenceMounted, usePresence, usePresenceSlot, type PresencePhase } from '../../hooks/usePresence';
 import { RailMembershipFlip, railArrival } from './railFlip';
+import { RAIL_PANE_SHRINKING_VIEWPORT_STYLE, RAIL_PANE_VIEWPORT_STYLE, RailPane } from './railPane';
 import type { CellsStats } from '../../derives/cellsStats.derive';
 import type { CellPopulationFieldModel } from '../../derives/cellPopulationField.derive';
 import type { BlockProducerView } from '../../derives/blockProducers.derive';
@@ -32,6 +33,7 @@ import {
   HUD_COLORS,
   HUD_FONTS,
   HUD_MOTION,
+  HUD_RAIL,
   injectHudTheme,
   warmHudFaceAtIdle,
   rgba,
@@ -84,7 +86,7 @@ import {
   type StreamHealthChannels,
 } from '../../derives/streamHealth.derive';
 import StreamHealthBanner from './StreamHealthBanner';
-import { subscribeHudClock, useHudClockMs, useHudClockSelector } from './hudClock';
+import { useHudClockMs, useHudClockSelector } from './hudClock';
 import { invalidateHudOcclusionRects } from '../hudOcclusion';
 import { useHudCameraFrame, type HudCameraFrame } from './useHudCameraFrame';
 import { useHudLayoutClass, usePhoneDock } from './hudLayoutClass';
@@ -188,7 +190,9 @@ const RAIL_INSET_PX = 14;
 // with no height math. Panels flow via PANEL_FLOW (position:relative) instead of
 // self-positioning. Container shrink-wraps and pins its right edge, so the meshes
 // never shift when a detail appears — the row just grows leftward.
-const MESH_RAIL_STYLE: CSSProperties = { position: 'absolute', top: 42, right: RAIL_INSET_PX, display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'flex-end' };
+const MESH_RAIL_STYLE: CSSProperties = { position: 'absolute', top: 42, right: RAIL_INSET_PX, display: 'flex', flexDirection: 'column', alignItems: 'flex-end' };
+/** The mesh rail's scroller: the column the summaries stack in. */
+const MESH_RAIL_SCROLLER_STYLE: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'flex-end' };
 const LEFT_PANEL_GAP_PX = 12;
 // Left HUD layout: the upper information cluster may scroll, while PULSE uses an
 // auto margin as a true bottom-left anchor. The two regions share one bounded
@@ -196,21 +200,10 @@ const LEFT_PANEL_GAP_PX = 12;
 const LEFT_HUD_STYLE: CSSProperties = { position: 'absolute', left: RAIL_INSET_PX, bottom: 14, display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'flex-start', minHeight: 0 };
 // The cluster stretches to reserve the vertical space above PULSE. It must
 // stay click-through: otherwise its transparent tail intercepts CellGalaxy
-// pointer events far below the actual CKB / DAO panels. The concrete scroll
-// panes opt back into pointer input individually.
-/** One scrollable column per cluster panel, so a short viewport scrolls the
- *  panel instead of clipping it. */
-const PANEL_SCROLL_STYLE: CSSProperties = {
-  flex: '0 0 auto',
-  minHeight: 0,
-  maxHeight: '100%',
-  overflowX: 'hidden',
-  overflowY: 'auto',
-  overscrollBehavior: 'contain',
-  scrollbarWidth: 'thin',
-  scrollbarColor: `${rgba(HUD_COLORS.orange, 0.35)} transparent`,
-  pointerEvents: 'auto',
-};
+// pointer events far below the actual CKB / DAO panels. Each panel stands in
+// a scroll pane of its own (`RailPane`), so a short viewport scrolls the panel
+// instead of clipping it — and a pane takes the pointer only while it does
+// (`HUD_RAIL_POINTER_RULES`, T34a): the panel's ground is the stage's.
 
 const CHAIN_CLUSTER_STYLE: CSSProperties = { display: 'flex', flex: '1 1 auto', flexDirection: 'row', gap: LEFT_PANEL_GAP_PX, alignItems: 'flex-start', minHeight: 0, maxWidth: '100%', overflowX: 'auto', overflowY: 'hidden', overscrollBehavior: 'contain', scrollbarWidth: 'thin', scrollbarColor: `${rgba(HUD_COLORS.orange, 0.35)} transparent`, pointerEvents: 'none' };
 
@@ -249,9 +242,9 @@ const CHAIN_CLUSTER_HEAD_STYLE: Record<'full' | 'folded', CSSProperties> = {
 /** The bottom stack: pinned to the rail's floor by its auto margin while there
  *  is room, and shrinkable when there is not. */
 const BOTTOM_STACK_STYLE: CSSProperties = { marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: LEFT_PANEL_GAP_PX, alignItems: 'flex-start', minHeight: 0, maxWidth: '100%', flex: '0 1 auto' };
-/** DAO·05's pane is the part of the stack that gives way: it already scrolls,
- *  and ECG·04 under it is a strip chart that cannot. */
-const DAO_PANE_STYLE: CSSProperties = { ...PANEL_SCROLL_STYLE, flex: '0 1 auto' };
+/* DAO·05's pane is the part of the stack that gives way: it already scrolls,
+ * and ECG·04 under it is a strip chart that cannot
+ * (`RAIL_PANE_SHRINKING_VIEWPORT_STYLE`). */
 const PANEL_FLOW: CSSProperties = { position: 'relative' };
 const PULSE_ANCHOR_STYLE: CSSProperties = { position: 'relative', flex: '0 0 auto', maxWidth: '100%' };
 // The panel widths are constants, so their flow styles are constants too: a
@@ -897,16 +890,21 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
    *  after the roster's last; a module that is neither (a dev instrument
    *  summoned from the menu) was never part of this count and simply appears,
    *  lit. */
+  const bootPanelLit = (id: HudPanelId): boolean => {
+    if (!bootRitual) return true;
+    const rostered = bootRoster.indexOf(id);
+    const slot = rostered >= 0 ? rostered : bootLate.includes(id) ? bootRoster.length : -1;
+    return !(bootCounting || bootWaiting) || slot < 0 || slot < bootLit;
+  };
   const bootPanelStyle = (
     id: HudPanelId,
     base?: CSSProperties,
   ): CSSProperties | undefined => {
     if (!bootRitual) return base;
-    const rostered = bootRoster.indexOf(id);
-    const slot = rostered >= 0 ? rostered : bootLate.includes(id) ? bootRoster.length : -1;
-    const lit = !(bootCounting || bootWaiting) || slot < 0 || slot < bootLit;
+    const lit = bootPanelLit(id);
     const { opacity, transition } = revealStageStyle(lit);
-    return { ...base, opacity, transition, pointerEvents: lit ? base?.pointerEvents : 'none' };
+    // Unlit, the panel is inert; lit, it answers by the rails' one rule.
+    return { ...base, opacity, transition, ...(lit ? null : { pointerEvents: 'none' as const }) };
   };
   /** …and on a phone the modules the HUD brings up are its TABS, so the
    *  count-off lights those, in the same order and on the same beat. Keyed on
@@ -942,9 +940,12 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
     id: keyof typeof railPresence,
     base?: CSSProperties,
   ): CSSProperties => ({ ...bootPanelStyle(id, base), ...railArrival(railPresence[id]) });
+  // A panel counting in or fading out answers no pointer: its leaves do not
+  // opt back in, and its pane does not capture (`HUD_RAIL.inert`, T34a).
   const railPanelAttributes = (id: keyof typeof railPresence) => ({
     'data-presence': railPresence[id],
     ...(railPresence[id] === 'leaving' ? { 'aria-hidden': true } : {}),
+    ...(railPresence[id] === 'leaving' || !bootPanelLit(id) ? { [HUD_RAIL.inert]: true } : {}),
   });
   const railMembership = phone
     ? ''
@@ -1032,10 +1033,9 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
   // The rail used to wrap each summary in a zone so a detail card could fan
   // out beside it. Every detail now follows its own entity in scene space, so
   // the summaries are the rail's whole content and need no zone around them.
-  // It can still outgrow the viewport when narrow: cap its height + let it
-  // scroll, but only capture pointer events (needed to scroll) when it really
-  // overflows, so click-through to the 3D scene is preserved the rest of the
-  // time.
+  // It can still outgrow the viewport when narrow: its height is capped and it
+  // is a rail pane (`RailPane`) — the pane takes the pointer only while it
+  // overflows, by the one rule both rails answer by (T34a).
   const railRef = useRef<HTMLDivElement>(null);
   const topBarHeight = phone
     ? STATUS_STRIP_HEIGHTS.phone
@@ -1050,7 +1050,6 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
   // ribbon's height is the dock's, so the dock is part of the layout too.
   const cameraLayoutKey = `${layoutClass}${phone ? `:${phoneDock}` : ''}:${railsCollapsed}:${topBarHeight}:${HUD_PANEL_IDS.filter((id) => panelVisibility[id]).join(',')}`;
   useHudCameraFrame(rootRef, leftRailRef, railRef, cameraLayoutKey, onCameraFrame, stripRef, stageRef, moduleTabsRef);
-  const [railScrolls, setRailScrolls] = useState(false);
   const prevCond = useRef<EcgCondition>('FINE');
   const churn = useCellChurn(chain.tip, cellsStats.born, cellsStats.dead);
 
@@ -1059,18 +1058,6 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
   // the banner's business, in its own leaf.
   const streamPhase = streamHealth ? deriveStreamHealthPhase(streamHealth) : null;
   const streamInterrupted = streamPhase !== null && streamPhase !== 'live';
-  // Re-measure rail overflow on mode / selection change and on each 1 Hz tick
-  // of the shared clock (the latter catches viewport resize within a second),
-  // subscribed from inside the effect so the tick never renders this body.
-  // setRailScrolls no-ops when unchanged, so this doesn't churn renders.
-  useEffect(() => {
-    const measure = () => {
-      const el = railRef.current;
-      setRailScrolls(!!el && narrowRail && el.scrollHeight > el.clientHeight + 1);
-    };
-    measure();
-    return subscribeHudClock(measure);
-  }, [narrowRail, panelVisibility.cells, panelVisibility.peers]);
 
   // ——— A reorg is an event, and an event needs a depth and a dwell ————————
   //
@@ -1258,7 +1245,7 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
    *  frame: it is the news. */
   const railTravel = topSeatTransition(reduced);
   const railStyle: CSSProperties = narrowRail
-    ? { ...MESH_RAIL_STYLE, top: contentTop, maxHeight: viewportMinusSafeArea('height', contentTop + 14), overflowX: 'hidden', overflowY: 'auto', pointerEvents: railScrolls ? 'auto' : 'none', scrollbarWidth: 'thin', scrollbarColor: `${rgba(HUD_COLORS.orange, 0.35)} transparent`, transition: railTravel }
+    ? { ...MESH_RAIL_STYLE, top: contentTop, maxHeight: viewportMinusSafeArea('height', contentTop + 14), transition: railTravel }
     : { ...MESH_RAIL_STYLE, top: contentTop, transition: railTravel };
   // The rails' boxes are the walk's obstacles, and a travel ends a seat after
   // the commit that started it: measured on the next frame they would be read
@@ -1330,7 +1317,6 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
     compactTopBar,
     railsCollapsed,
     contentTop,
-    railScrolls,
     bootLit,
     sheet,
     railMembership,
@@ -1623,6 +1609,7 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
         <div
           ref={leftRailRef}
           data-hud-left-rail
+          {...{ [HUD_RAIL.rail]: true }}
           style={{ ...LEFT_HUD_STYLE, top: contentTop, maxWidth: viewportMinusSafeArea('width', 28), transition: railTravel }}
         >
           {railHas('chain') || railHas('stage') || railHas('render') ? (
@@ -1634,12 +1621,11 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
                 : CHAIN_CLUSTER_STYLE}
             >
               {railHas('chain') ? (
-                <div
-                  className="cknerv-chain-panel-scroll"
-                  data-hud-panel="chain"
-                  data-chain-panel-scroll
-                  {...railPanelAttributes('chain')}
-                  style={railPanelStyle('chain', PANEL_SCROLL_STYLE)}
+                <RailPane
+                  scrollerClassName="cknerv-chain-panel-scroll"
+                  scrollerAttributes={{ 'data-chain-panel-scroll': true }}
+                  attributes={{ 'data-hud-panel': 'chain', ...railPanelAttributes('chain') }}
+                  style={railPanelStyle('chain', RAIL_PANE_VIEWPORT_STYLE)}
                 >
                   <BlockchainReadout
                     chain={chainReadout}
@@ -1657,16 +1643,15 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
                     replaying={Boolean(backfill)}
                     style={railsCollapsed ? CHAIN_PANEL_DENSE_STYLE : CHAIN_PANEL_STYLE}
                   />
-                </div>
+                </RailPane>
               ) : null}
               {/* The two opt-in dev instruments dock in a row beside CKB·01,
                   keeping the bottom-right corner free for the Jukebox chip. */}
               {railHas('stage') ? (
-                <div
-                  className="cknerv-chain-panel-scroll"
-                  data-hud-panel="stage"
-                  {...railPanelAttributes('stage')}
-                  style={railPanelStyle('stage', PANEL_SCROLL_STYLE)}
+                <RailPane
+                  scrollerClassName="cknerv-chain-panel-scroll"
+                  attributes={{ 'data-hud-panel': 'stage', ...railPanelAttributes('stage') }}
+                  style={railPanelStyle('stage', RAIL_PANE_VIEWPORT_STYLE)}
                 >
                   <StageCapacityPanel
                     stats={cellsStats}
@@ -1676,17 +1661,16 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
                     colonyCount={colonyCount}
                     style={PANEL_FLOW}
                   />
-                </div>
+                </RailPane>
               ) : null}
               {railHas('render') ? (
-                <div
-                  className="cknerv-chain-panel-scroll"
-                  data-hud-panel="render"
-                  {...railPanelAttributes('render')}
-                  style={railPanelStyle('render', PANEL_SCROLL_STYLE)}
+                <RailPane
+                  scrollerClassName="cknerv-chain-panel-scroll"
+                  attributes={{ 'data-hud-panel': 'render', ...railPanelAttributes('render') }}
+                  style={railPanelStyle('render', RAIL_PANE_VIEWPORT_STYLE)}
                 >
                   <RenderStatsPanel style={PANEL_FLOW} />
-                </div>
+                </RailPane>
               ) : null}
             </div>
           ) : null}
@@ -1696,18 +1680,17 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
               style={BOTTOM_STACK_STYLE}
             >
               {railHas('dao') ? (
-                <div
-                  className="cknerv-chain-panel-scroll"
-                  data-hud-panel="dao"
-                  {...railPanelAttributes('dao')}
-                  style={railPanelStyle('dao', DAO_PANE_STYLE)}
+                <RailPane
+                  scrollerClassName="cknerv-chain-panel-scroll"
+                  attributes={{ 'data-hud-panel': 'dao', ...railPanelAttributes('dao') }}
+                  style={railPanelStyle('dao', RAIL_PANE_SHRINKING_VIEWPORT_STYLE)}
                 >
                   <DaoStatePanel
                     source={enrichmentSource}
                     record={daoState}
                     style={railsCollapsed ? PULSE_PANEL_DENSE_STYLE : PULSE_PANEL_STYLE}
                   />
-                </div>
+                </RailPane>
               ) : null}
               {railHas('pulse') ? (
                 <div
@@ -1737,7 +1720,13 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
           detail all follow their entity in scene space now; nothing docks
           beside a summary here any more. */}
       {!phone && (railHas('cells') || railHas('peers')) ? (
-        <div ref={railRef} className="cknerv-mesh-rail" style={railStyle}>
+        <RailPane
+          viewportRef={railRef}
+          attributes={{ className: 'cknerv-mesh-rail', [HUD_RAIL.rail]: true }}
+          scrollerClassName="cknerv-mesh-rail-scroll"
+          scrollerStyle={MESH_RAIL_SCROLLER_STYLE}
+          style={railStyle}
+        >
           {/* ⭐ PEER·02 STANDS OVER CELL·03, which is a swap and not a
               preference. The eye reads this rail top-down, so the codes on it
               ran 03 then 02 — and the count-off below claims the panels light
@@ -1765,7 +1754,7 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
               />
             </div>
           ) : null}
-        </div>
+        </RailPane>
       ) : null}
       {/* Held while the boot readout is up: the same replay is already the
           sequence's `seeding` line, with the same done/total off the same

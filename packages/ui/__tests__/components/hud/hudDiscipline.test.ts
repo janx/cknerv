@@ -66,6 +66,8 @@ import {
   HUD_COLORS,
   HUD_COPY_CONTROL_CLASS,
   HUD_COPY_WORD_CLASS,
+  HUD_RAIL,
+  HUD_RAIL_POINTER_RULES,
   HUD_FONTS,
   HUD_MOTION,
   HUD_THEME_STYLE_ID,
@@ -6714,6 +6716,58 @@ describe('a value a reader can take away', () => {
     for (const declaration of ['grid-area:1/1', 'visibility:hidden', 'pointer-events:none', 'user-select:none']) {
       expect(reserve).toContain(declaration);
     }
+  });
+});
+
+// ——— One pointer rule for both rails ———————————————————————————————————————
+//
+// The left rail's panes took every pointer always, the right rail none: a drag
+// or a wheel that orbited on one side did nothing on the other, and PEER·02's
+// hovers never fired (B-1, T34a). One rule now, in the sheet, and these are its
+// fences: the overlay writes no pointer of its own onto a rail, every rail
+// scroller is a pane whose overflow reading decides, and the leaves that
+// answer a pointer opt back in by what they are.
+
+describe('both rails answer a pointer by one rule', () => {
+  const overlay = () => code(SOURCES.find((source) => source.name === 'HudOverlay.tsx')?.text ?? '');
+  const pane = () => code(SOURCES.find((source) => source.name === 'railPane.tsx')?.text ?? '');
+
+  it('the sheet carries the rule, for every hand, and keys a pane\'s capture on its overflow reading', () => {
+    const document_ = document.implementation.createHTMLDocument('t');
+    injectHudTheme(document_);
+    const rules = sheetRules(document_.getElementById(HUD_THEME_STYLE_ID)?.textContent ?? '');
+    for (const written of HUD_RAIL_POINTER_RULES) {
+      const [selector, body] = written.slice(0, -1).split('{');
+      const rule = rules.find((candidate) => candidate.selector === selector);
+      expect(rule, selector).toBeDefined();
+      expect(rule?.within).toEqual([]);
+      expect(rule?.body).toBe(body);
+      expect(body).toBe('pointer-events:auto');
+    }
+    // The capture is the pane's OVERFLOW (the gauge's `data-scrollable`) and
+    // never an inert panel's; the leaves are controls, links, a title, an
+    // answering segment — inside a rail, inside a panel that is not inert.
+    expect(HUD_RAIL_POINTER_RULES[0]).toContain(`[${HUD_RAIL.pane}][data-scrollable="true"]:not([${HUD_RAIL.inert}])`);
+    expect(HUD_RAIL_POINTER_RULES[1].startsWith(`[${HUD_RAIL.rail}] [data-hud-panel]:not([${HUD_RAIL.inert}]) `)).toBe(true);
+    for (const leaf of ['button', 'a[href]', '[role="button"]', '[title]', `[${HUD_RAIL.answers}]`]) {
+      expect(HUD_RAIL_POINTER_RULES[1]).toContain(leaf);
+    }
+  });
+
+  it('the overlay writes no pointer of its own onto a rail, and every rail scroller is a pane', () => {
+    const text = overlay();
+    // Nothing in the overlay hands a rail, a pane or a panel `auto`, and no
+    // pointer is computed from an overflow it measured itself.
+    expect(text).not.toMatch(/pointerEvents:\s*'auto'/);
+    expect(text).not.toMatch(/pointerEvents:\s*\w+\s*\?/);
+    expect(text).not.toMatch(/overflowY:\s*'auto'/);
+    // Four panes on the left and the mesh rail on the right.
+    expect(text.match(/<RailPane\b/g)).toHaveLength(5);
+    expect(text.match(/\[HUD_RAIL\.rail\]: true/g)).toHaveLength(2);
+    // The pane is the one place a rail scrolls, and it writes no pointer.
+    expect(pane()).toMatch(/overflowY:\s*'auto'/);
+    expect(pane()).not.toMatch(/pointerEvents/);
+    expect(pane()).toContain('useScrollGauge(scroller, { viewportRef: viewport })');
   });
 });
 

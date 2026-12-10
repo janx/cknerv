@@ -348,9 +348,22 @@ describe('HudOverlay', () => {
     expect(chainCluster.style.flexDirection).toBe('row');
     expect(chainCluster.style.flex).toBe('1 1 auto');
     expect(chainCluster.style.pointerEvents).toBe('none');
-    expect(chainScroll.style.flex).toBe('0 0 auto');
+    // T34a: the panel stands in a pane — a viewport in the cluster's row and
+    // a scroller inside it — and neither takes the pointer by its own style:
+    // the pane captures only while it overflows (the sheet's rule, keyed on
+    // the overflow reading its gauge shows), and the panel's ground is the
+    // stage's.
+    const chainPane = wrapper(container, 'chain');
+    expect(chainPane.hasAttribute('data-hud-pane')).toBe(true);
+    expect(chainPane.style.flex).toBe('0 0 auto');
+    expect(chainPane.style.maxHeight).toBe('100%');
+    expect(chainScroll.parentElement).toBe(chainPane);
+    expect(chainScroll.hasAttribute('data-hud-pane-scroller')).toBe(true);
     expect(chainScroll.style.overflowY).toBe('auto');
-    expect(chainScroll.style.pointerEvents).toBe('auto');
+    expect(chainPane.style.pointerEvents).toBe('');
+    expect(chainScroll.style.pointerEvents).toBe('');
+    expect(leftRail.hasAttribute('data-hud-rail')).toBe(true);
+    expect(meshRail.hasAttribute('data-hud-rail')).toBe(true);
     // The bottom stack (DAO over PULSE) is what pins to the rail's floor now.
     expect((container.querySelector('[data-hud-bottom-stack]') as HTMLElement)
       .style.marginTop).toBe('auto');
@@ -449,10 +462,12 @@ describe('HudOverlay', () => {
       expect(wrapper(container, id).style.opacity).toBe(BOOT_GHOST);
       expect(wrapper(container, id).style.transition).toBe('opacity 260ms ease');
       expect(wrapper(container, id).style.pointerEvents).toBe('none');
+      // …and nothing in a counting panel answers a pointer (T34a).
+      expect(wrapper(container, id).hasAttribute('data-hud-inert')).toBe(true);
     }
     // Geometry is untouched throughout: a reveal never moves layout.
     expect(wrapper(container, 'chain').style.flex).toBe('0 0 auto');
-    expect(wrapper(container, 'chain').style.overflowY).toBe('auto');
+    expect((wrapper(container, 'chain').querySelector('[data-hud-pane-scroller]') as HTMLElement).style.overflowY).toBe('auto');
     expect(wrapper(container, 'pulse').style.position).toBe('relative');
     // Chrome and safety surfaces never wait their turn.
     expect((container.querySelector('.cknerv-status-strip') as HTMLElement).style.opacity)
@@ -460,7 +475,9 @@ describe('HudOverlay', () => {
 
     tick(BOOT_BEAT_MS); // CKB·01
     expect(wrapper(container, 'chain').style.opacity).toBe('1');
-    expect(wrapper(container, 'chain').style.pointerEvents).toBe('auto');
+    // Lit, it hands the pointer back to the rails' one rule (T34a).
+    expect(wrapper(container, 'chain').style.pointerEvents).toBe('');
+    expect(wrapper(container, 'chain').hasAttribute('data-hud-inert')).toBe(false);
     expect(wrapper(container, 'peers').style.opacity).toBe(BOOT_GHOST);
     expect(root.dataset.hudBoot).toBe('counting');
 
@@ -473,7 +490,7 @@ describe('HudOverlay', () => {
     // rail is swapped, so the two agree: this beat lights the panel that is
     // physically FIRST on that rail.
     const meshRail = Array.from(
-      (container.querySelector('.cknerv-mesh-rail') as HTMLElement).children,
+      (container.querySelector('.cknerv-mesh-rail [data-hud-pane-scroller]') as HTMLElement).children,
     ) as HTMLElement[];
     expect(meshRail.map((zone) => zone.dataset.hudPanel)).toEqual(['peers', 'cells']);
 
@@ -532,7 +549,7 @@ describe('HudOverlay', () => {
       expect(wrapper(container, id).style.opacity).toBe('');
       expect(wrapper(container, id).style.transition).toBe('');
     }
-    expect(wrapper(container, 'chain').style.pointerEvents).toBe('auto');
+    expect(wrapper(container, 'chain').style.pointerEvents).toBe('');
 
     // …and nothing arrives late either — there was nothing scheduled.
     tick(BOOT_SETTLED_MS);
@@ -770,7 +787,8 @@ describe('HudOverlay', () => {
     fireEvent.click(getByRole('button', { name: 'Configure HUD panels, 5 of 7 visible' }));
     fireEvent.click(getByRole('menuitemcheckbox', { name: 'STAGE SAMPLE panel' }));
     expect(wrapper(container, 'stage').style.opacity).toBe('1');
-    expect(wrapper(container, 'stage').style.pointerEvents).toBe('auto');
+    expect(wrapper(container, 'stage').style.pointerEvents).toBe('');
+    expect(wrapper(container, 'stage').hasAttribute('data-hud-inert')).toBe(false);
 
     // DAO·05 mounting when its record finally validates — news, not ritual.
     rerender(
@@ -1154,7 +1172,8 @@ describe('HudOverlay', () => {
     expect(stack.style.marginTop).toBe('auto');
     expect(stack.children[0]).toBe(daoPanel);
     expect(stack.children[1]).toBe(pulseAnchor);
-    expect(daoPanel.style.pointerEvents).toBe('auto');
+    expect(daoPanel.style.pointerEvents).toBe('');
+    expect(daoPanel.hasAttribute('data-hud-pane')).toBe(true);
     expect(cluster.textContent).not.toContain('NERVOS DAO');
     expect(daoPanel.textContent).toContain('NERVOS DAO');
     expect(daoPanel.textContent).toContain('DAO·05');
@@ -1202,7 +1221,7 @@ describe('HudOverlay', () => {
     // …by its DAO pane, which scrolls; the strip chart under it does not.
     expect(dao.style.flex).toBe('0 1 auto');
     expect(dao.style.minHeight).toBe('0');
-    expect(dao.style.overflowY).toBe('auto');
+    expect((dao.querySelector('[data-hud-pane-scroller]') as HTMLElement).style.overflowY).toBe('auto');
     expect(pulse.style.flex).toBe('0 0 auto');
     // …and the cluster never gives up CKB·01's head: two title lines at the
     // folded measure.
@@ -1449,7 +1468,7 @@ describe('HudOverlay', () => {
         cellsStats={cellsStats}
       />,
     );
-    const rail = container.querySelector('.cknerv-mesh-rail')!;
+    const rail = container.querySelector('.cknerv-mesh-rail [data-hud-pane-scroller]')!;
     const zones = Array.from(rail.children) as HTMLElement[];
 
     // No zone wrapper survives the detail cards: the summary IS the rail child.
@@ -3309,5 +3328,59 @@ describe('HudOverlay — a rail that changes is not a cut (C-5)', () => {
     } finally {
       rails.restore();
     }
+  });
+});
+
+// T34a (B-1): the two rails answer a pointer by one rule. A panel's ground is
+// the stage's; a pane takes the pointer only while it overflows — read from the
+// overflow reading its gauge shows — and a panel counting in or fading out
+// answers nothing. jsdom has no layout: the scroller's two heights are stubbed.
+describe('HudOverlay — one pointer rule for both rails (T34a)', () => {
+  it('stands every rail scroller in a pane, writes no pointer of its own, and reads each pane\'s overflow onto its viewport', () => {
+    const tall = new Set<string>(['dao']);
+    const heights = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      const pane = this.parentElement?.getAttribute('data-hud-panel');
+      return this.hasAttribute('data-hud-pane-scroller') && pane && tall.has(pane) ? 900 : 300;
+    });
+    const client = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => 300);
+    try {
+      vi.useFakeTimers();
+      const { container } = render(
+        <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} enrichmentSource={enrichmentSource} daoState={daoState} />,
+      );
+      tick(BOOT_SETTLED_MS);
+      const panes = Array.from(container.querySelectorAll<HTMLElement>('[data-hud-pane]'));
+      // CKB·01 and DAO·05 on the left, the whole mesh rail on the right.
+      expect(panes.map((pane) => pane.getAttribute('data-hud-panel') ?? pane.className)).toEqual(['chain', 'dao', 'cknerv-mesh-rail']);
+      for (const pane of panes) {
+        const scroller = pane.querySelector<HTMLElement>(':scope > [data-hud-pane-scroller]')!;
+        expect(scroller.style.overflowY).toBe('auto');
+        expect(pane.style.pointerEvents).toBe('');
+        expect(scroller.style.pointerEvents).toBe('');
+      }
+      // The overflow reading is the gauge's, on the viewport: DAO·05 overflows.
+      expect(wrapper(container, 'dao').getAttribute('data-scrollable')).toBe('true');
+      expect(wrapper(container, 'chain').getAttribute('data-scrollable')).toBe('false');
+      // Both rails are the leaf rule's jurisdiction; the pulse anchor (no pane)
+      // is a panel whose leaves answer too.
+      expect(container.querySelectorAll('[data-hud-rail]')).toHaveLength(2);
+      expect(wrapper(container, 'pulse').hasAttribute('data-hud-inert')).toBe(false);
+    } finally {
+      heights.mockRestore();
+      client.mockRestore();
+    }
+  });
+
+  it('lets a panel switched off answer nothing while it fades', () => {
+    vi.useFakeTimers();
+    const { container, getByRole } = render(
+      <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} />,
+    );
+    tick(BOOT_SETTLED_MS);
+    expect(wrapper(container, 'peers').hasAttribute('data-hud-inert')).toBe(false);
+    fireEvent.click(getByRole('button', { name: 'Configure HUD panels, 5 of 7 visible' }));
+    fireEvent.click(getByRole('menuitemcheckbox', { name: 'PEER MESH panel' }));
+    expect(wrapper(container, 'peers').dataset.presence).toBe('leaving');
+    expect(wrapper(container, 'peers').hasAttribute('data-hud-inert')).toBe(true);
   });
 });
