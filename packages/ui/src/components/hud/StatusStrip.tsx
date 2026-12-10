@@ -33,7 +33,7 @@ import {
   TOUCH_TARGET_MIN_PX,
   viewportMinusSafeArea,
 } from './hudTheme';
-import { barFillStyle, DiamondMark, DirectionMark, FADING_WASH_HOST, FadingWash, PanelGridMark, PLATE_CUT_CLIP } from './primitives';
+import { barFillStyle, DiamondMark, DirectionMark, FADING_WASH_HOST, FadingWash, PanelGridMark, PLATE_CUT_CLIP, titleWhenClipped } from './primitives';
 import { useReducedMotion } from './useReducedMotion';
 import { ScrollGauge, useScrollGauge } from './ScrollGauge';
 import {
@@ -705,6 +705,29 @@ const ENRICHMENT_COLOR: Record<EnrichmentSourceStatus['status'], string> = {
   error: HUD_COLORS.danger,
 };
 
+/**
+ * WHY the index is unwell, printed where it says that it is (B-1, T34d).
+ *
+ * The bar said `CKBADGER ERROR` or `INCOMPATIBLE` and kept the cause — "could
+ * not connect to ckbadger", "block 21,224,300 hash differs between CKB and
+ * ckbadger", "ckbadger is 30 blocks behind CKB" — in a native tooltip, which
+ * on touch is nowhere. The stream's faults already name their cause on a
+ * designed surface (`StreamHealthBanner.tsx`: "naming a cause you know is
+ * worth more than naming its effect"); the index's now does too, in the chip,
+ * in `dim`, cut to a measure. Only for the three states that are faults: a
+ * source connecting or syncing is on its way, and its sentence is not news.
+ * Pure: the source in, the words to print (the HUD's case) or nothing out.
+ */
+export function enrichmentFaultCause(source: EnrichmentSourceStatus): string | null {
+  if (source.status !== 'error' && source.status !== 'incompatible' && source.status !== 'stale') return null;
+  const message = source.message?.trim();
+  return message ? message.toUpperCase() : null;
+}
+
+/** How much of the bar a cause may take before it is cut (and its whole self
+ *  is a title, `titleWhenClipped`): the bar's spare room is in its spacer. */
+export const ENRICHMENT_CAUSE_MEASURE = '40ch';
+
 function EnrichmentChip({ source, compact = false, reach = 'bar' }: {
   source: EnrichmentSourceStatus;
   compact?: boolean;
@@ -722,12 +745,14 @@ function EnrichmentChip({ source, compact = false, reach = 'bar' }: {
   // the reading, and a chip that only speaks when it is behind would make the
   // absence of a number the good news.
   const lag = source.lag_blocks == null ? '' : ` · LAG ${source.lag_blocks}`;
+  const cause = enrichmentFaultCause(source);
   return (
     <span
       data-enrichment-chip
       data-enrichment-status={source.status}
-      aria-label={`${source.source} ${source.status}${lag}`}
-      title={source.message ?? `Enhanced context from ${source.source}`}
+      aria-label={`${source.source} ${source.status}${lag}${cause ? ` · ${cause.toLowerCase()}` : ''}`}
+      // A cause the chip prints is not said again in a tooltip.
+      title={cause ? undefined : source.message ?? `Enhanced context from ${source.source}`}
       style={{
         ...NAV_MODULE_STYLE,
         display: 'inline-flex',
@@ -766,6 +791,16 @@ function EnrichmentChip({ source, compact = false, reach = 'bar' }: {
         <span style={{ color: HUD_COLORS.dim }}>{source.source.toUpperCase()}</span>
       )}
       <span style={{ color, textShadow: `0 0 6px ${rgba(color, 0.34)}` }}>{source.status.toUpperCase()}{lag}</span>
+      {cause ? <span aria-hidden="true" style={{ color: HUD_COLORS.dim }}>·</span> : null}
+      {cause ? (
+        <span
+          data-enrichment-cause
+          {...titleWhenClipped(cause)}
+          style={{ minWidth: 0, maxWidth: ENRICHMENT_CAUSE_MEASURE, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: HUD_COLORS.dim }}
+        >
+          {cause}
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -777,12 +812,15 @@ function EnrichmentChip({ source, compact = false, reach = 'bar' }: {
 function PhoneSourceWord({ source }: { source: EnrichmentSourceStatus }) {
   const color = ENRICHMENT_COLOR[source.status];
   const lag = source.lag_blocks == null ? '' : ` · LAG ${source.lag_blocks}`;
+  // The fault's cause after its word (T34d), the same ellipsis cutting it
+  // where the bar runs out: on a phone a tooltip is nowhere at all.
+  const cause = enrichmentFaultCause(source);
   return (
     <span
       data-phone-enrichment
       data-enrichment-status={source.status}
-      aria-label={`${source.source} ${source.status}${lag}`}
-      title={source.message ?? `Enhanced context from ${source.source}`}
+      aria-label={`${source.source} ${source.status}${lag}${cause ? ` · ${cause.toLowerCase()}` : ''}`}
+      title={cause ? undefined : source.message ?? `Enhanced context from ${source.source}`}
       style={{
         flex: '1 1 auto',
         minWidth: 0,
@@ -801,6 +839,7 @@ function PhoneSourceWord({ source }: { source: EnrichmentSourceStatus }) {
       <span style={{ flex: '0 0 auto' }}>{source.source.toUpperCase()}</span>
       <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color }}>
         {source.status.toUpperCase()}{lag}
+        {cause ? <span data-enrichment-cause style={{ color: HUD_COLORS.dim }}>{` · ${cause}`}</span> : null}
       </span>
     </span>
   );

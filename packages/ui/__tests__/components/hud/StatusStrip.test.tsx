@@ -22,7 +22,10 @@ vi.mock('leva', () => ({
   useControls: () => [{ quality: 'auto' }, levaMocks.setQuality],
 }));
 
+import type { EnrichmentSourceStatus } from '@cknerv/types';
 import StatusStrip, {
+  ENRICHMENT_CAUSE_MEASURE,
+  enrichmentFaultCause,
   PhoneMenuContent,
   QUALITY_DIAMOND_PX,
   qualityDiamondSeat,
@@ -337,7 +340,8 @@ describe('StatusStrip', () => {
     expect(chip.dataset.enrichmentStatus).toBe('stale');
     // `18↓` read as "eighteen, down": an arrow is a DIRECTION mark in this HUD
     // and it was standing in for a noun (report A, A-13).
-    expect(chip.getAttribute('aria-label')).toBe('ckbadger stale · LAG 18');
+    // …and the fault's cause, which the chip prints now too (T34d).
+    expect(chip.getAttribute('aria-label')).toBe('ckbadger stale · LAG 18 · index is behind');
     expect(chip.textContent).toContain('CKBADGERSTALE · LAG 18');
     expect(chip.textContent).not.toContain('↓');
     const sourceLink = within(chip).getByRole('link', { name: 'CKBADGER' });
@@ -1198,5 +1202,57 @@ describe('StatusStrip — the PANELS menu is a surface (M-2, M-3)', () => {
     expect(pointer.length).toBeGreaterThan(0);
     expect(pointer.every(([, , options]) => options === true)).toBe(true);
     add.mockRestore();
+  });
+});
+
+// T34d (B-1): the index's fault names its cause where it says it is unwell —
+// in the chip, in dim, cut to a measure — and never in a tooltip alone.
+describe('StatusStrip — the index\'s fault says why', () => {
+  const source = (status: EnrichmentSourceStatus['status'], message?: string): EnrichmentSourceStatus => ({
+    source: 'ckbadger', status, capabilities: [], ...(message ? { message } : {}),
+  });
+
+  it('prints the cause for error, incompatible and stale, and for nothing else', () => {
+    expect(enrichmentFaultCause(source('error', 'could not connect to ckbadger'))).toBe('COULD NOT CONNECT TO CKBADGER');
+    expect(enrichmentFaultCause(source('incompatible', 'block 21224300 hash differs between CKB and ckbadger')))
+      .toBe('BLOCK 21224300 HASH DIFFERS BETWEEN CKB AND CKBADGER');
+    expect(enrichmentFaultCause(source('stale', 'ckbadger is 30 blocks behind CKB'))).toBe('CKBADGER IS 30 BLOCKS BEHIND CKB');
+    expect(enrichmentFaultCause(source('syncing', 'waiting for canonical replay to complete'))).toBeNull();
+    expect(enrichmentFaultCause(source('ready'))).toBeNull();
+    expect(enrichmentFaultCause(source('error'))).toBeNull();
+    expect(enrichmentFaultCause(source('error', '   '))).toBeNull();
+  });
+
+  it('prints it in the chip in dim, cut to its measure, with no tooltip saying it again', () => {
+    const { container } = render(<StatusStrip enrichmentSource={source('error', 'could not connect to ckbadger')} />);
+    const chip = container.querySelector<HTMLElement>('[data-enrichment-chip]')!;
+    const cause = chip.querySelector<HTMLElement>('[data-enrichment-cause]')!;
+    expect(cause.textContent).toBe('COULD NOT CONNECT TO CKBADGER');
+    expect(cause.style.color).not.toBe('');
+    expect(cause.style.maxWidth).toBe(ENRICHMENT_CAUSE_MEASURE);
+    expect(cause.style.textOverflow).toBe('ellipsis');
+    expect(cause.style.whiteSpace).toBe('nowrap');
+    expect(chip.hasAttribute('title')).toBe(false);
+    expect(chip.getAttribute('aria-label')).toBe('ckbadger error · could not connect to ckbadger');
+    // A cut cause names its whole self on the pointer's arrival.
+    Object.defineProperty(cause, 'scrollWidth', { get: () => 400, configurable: true });
+    Object.defineProperty(cause, 'clientWidth', { get: () => 120, configurable: true });
+    fireEvent.pointerEnter(cause);
+    expect(cause.getAttribute('title')).toBe('COULD NOT CONNECT TO CKBADGER');
+  });
+
+  it('says nothing more for a healthy or arriving source', () => {
+    const { container } = render(<StatusStrip enrichmentSource={source('syncing', 'waiting for canonical replay to complete')} />);
+    expect(container.querySelector('[data-enrichment-cause]')).toBeNull();
+    expect(container.querySelector('[data-enrichment-chip]')?.getAttribute('title')).toBe('waiting for canonical replay to complete');
+  });
+
+  it('prints it on a phone after the word, under the bar\'s one ellipsis', () => {
+    const { container } = render(
+      <StatusStrip enrichmentSource={source('incompatible', 'block 7 hash differs between CKB and ckbadger')} onPanelVisibilityChange={() => {}} phone />,
+    );
+    const word = container.querySelector<HTMLElement>('[data-phone-enrichment]')!;
+    expect(word.textContent).toBe('CKBADGERINCOMPATIBLE · BLOCK 7 HASH DIFFERS BETWEEN CKB AND CKBADGER');
+    expect(word.hasAttribute('title')).toBe(false);
   });
 });
