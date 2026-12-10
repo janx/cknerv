@@ -51,8 +51,20 @@ describe('cellFormat — new helpers', () => {
   it('formatAge humanizes an elapsed span', () => {
     expect(formatAge(0, 3 * 3600_000 + 12 * 60_000)).toBe('3H 12M');
     expect(formatAge(0, 45 * 1000)).toBe('45S');
-    expect(formatAge(0, 2 * 86400_000 + 5 * 3600_000)).toBe('2D 5H');
+    expect(formatAge(0, 2 * 86400_000 + 5 * 3600_000)).toBe('2D 05H');
     expect(formatAge(100, 50)).toBe('0S'); // clamps negatives
+  });
+  it('formatAge pads the second unit the way a clock reads, and never the first (D-11)', () => {
+    const at = (seconds: number) => formatAge(0, seconds * 1000);
+    expect([at(9), at(45)]).toEqual(['9S', '45S']);                             // one unit: nothing to pad
+    expect([at(69), at(45 * 60 + 3), at(9 * 60 + 59)]).toEqual(['1M 09S', '45M 03S', '9M 59S']);
+    expect([at(2 * 3600 + 5 * 60), at(23 * 3600)]).toEqual(['2H 05M', '23H 00M']);
+    expect([at(2 * 86400 + 5 * 3600), at(400 * 86400)]).toEqual(['2D 05H', '400D 00H']);
+    // …so a span inside one tier changes length only when its LEADING unit
+    // gains a digit — once a tier, never as the second unit wraps.
+    const lengths = new Set<number>();
+    for (let s = 10 * 60; s < 60 * 60; s += 1) lengths.add(at(s).length);
+    expect([...lengths]).toEqual([7]);
   });
   it('formatAgeTierChars is the widest age of the tier an age is in, and never short of it', () => {
     const at = (seconds: number) => formatAgeTierChars(0, seconds * 1000);

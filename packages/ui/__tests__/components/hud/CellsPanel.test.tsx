@@ -1,7 +1,7 @@
 import { emptyScriptCensus } from '@cknerv/cache';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, it, expect } from 'vitest';
-import CellsPanel from '../../../src/components/hud/CellsPanel';
+import CellsPanel, { cellChurnHeroMinWidth } from '../../../src/components/hud/CellsPanel';
 import { HUD_COLORS } from '../../../src/components/hud/hudTheme';
 import type { CellsStats } from '../../../src/derives/cellsStats.derive';
 
@@ -126,7 +126,32 @@ describe('CellsPanel', () => {
       expect(h.style.color).toBe(rgb(HUD_COLORS.nominal));
       expect(h.style.animation).toContain('cknerv-hud-breathe');
       expect(h.style.textShadow).not.toBe('');
-      expect(h.style.minWidth).toBe('');
+      // …in the same room the dash stood in (U-15): the box is the wider
+      // signed form's at every reading, so the first number lands in place.
+      expect(h.style.minWidth).toBe('3.14ch');
+    });
+  });
+
+  describe('a change of sign holds its place (U-15)', () => {
+    const hero = (root: HTMLElement) => root.querySelector('[data-cell-churn-hero]') as HTMLElement;
+
+    it('reserves the wider signed form, and grows only with an integer digit', () => {
+      expect(['—', '+0.0', '-0.0', '+9.9', '-9.9'].map(cellChurnHeroMinWidth))
+        .toEqual(['3.14ch', '3.14ch', '3.14ch', '3.14ch', '3.14ch']);
+      expect(['+12.3', '-12.3', '+10.0'].map(cellChurnHeroMinWidth))
+        .toEqual(['4.14ch', '4.14ch', '4.14ch']);
+      expect(cellChurnHeroMinWidth('-123.4')).toBe('5.14ch');
+    });
+
+    it('gives a falling reading the room of a rising one, so NET/BLK does not move', () => {
+      const rising = hero(render(<CellsPanel stats={stats} churn={{ bornPerBlock: 3, spentPerBlock: 1, netPerBlock: 2 }} />).container);
+      const risingRoom = rising.style.minWidth;
+      cleanup();
+      const falling = hero(render(<CellsPanel stats={stats} churn={{ bornPerBlock: 1, spentPerBlock: 3, netPerBlock: -2 }} />).container);
+      expect(falling.textContent).toBe('-2.0');
+      expect(rising.textContent).toBe('+2.0');
+      expect(falling.style.minWidth).toBe(risingRoom);
+      expect(falling.style.minWidth).toBe('3.14ch');
     });
   });
 

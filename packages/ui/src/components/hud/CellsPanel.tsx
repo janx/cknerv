@@ -12,16 +12,22 @@ const fmtSigned = (n: number) => `${n >= 0 ? '+' : ''}${n.toFixed(1)}`;
  *  dash (`BlockCadenceEcg`'s missing average, `RenderStatsPanel`'s "read
  *  nothing rather than zero"), never a zero. */
 const UNMEASURED = '—';
-/** The hero's box while it is unmeasured: the width of the reading it will
- *  hold, so the first block swaps ink in place and NET/BLK does not jump
- *  sideways when the dash gives way to a number. Measured in the shipped face
- *  (Saira 700, tabular, at the hero rung): `+0.0` is 45.75 px against a
- *  14.58 px `ch` — 3.14 ch, and every `+x.x` the same; the dash alone is
- *  19.33. The room is the positive form's because the first reading of a
- *  session is a block of births on mainnet (`+1.0` on every boot measured); a
- *  negative one (`-x.x`, 2.89 ch) moves NET/BLK as far as any later change of
- *  sign already does. */
-const UNMEASURED_HERO_MIN_WIDTH = '3.14ch';
+/** The hero's box: the width of its WIDER signed form, at every reading, so
+ *  neither the first block (the dash giving way to a number) nor a change of
+ *  sign moves NET/BLK sideways. Measured in the shipped face (Saira 700,
+ *  tabular, at the hero rung): `+0.0` is 45.75 px against a 14.58 px `ch` —
+ *  3.14 ch, and every `+x.x` the same; `-x.x` is 42.08 (2.89 ch), the dash
+ *  alone 19.33. A `+` is the wider sign, so its form is the room.
+ *
+ *  It grows only with the INTEGER digits — `+12.3` is one tabular figure
+ *  wider (13.64 px, under the `ch` a proportional `0` measures, so one `ch` a
+ *  digit is the room with a pixel to spare). A reading that gains a digit is a
+ *  longer number and says so; one that only changes sign is the same width of
+ *  number, and holds its place (U-15). */
+export function cellChurnHeroMinWidth(hero: string): string {
+  const digits = /^[+-]?(\d+)\./.exec(hero)?.[1].length ?? 1;
+  return `${(3.14 + (digits - 1)).toFixed(2)}ch`;
+}
 
 function FlowRow({ label, direction, color, share, value, reducedMotion }: { label: string; direction: 'up' | 'down'; color: string; share: number; value: number | null; reducedMotion: boolean }) {
   return (
@@ -78,9 +84,10 @@ function CellsPanel({ stats, churn, reducedMotion = false, dense = false, style 
   const netColor = churn === null
     ? HUD_COLORS.dim
     : churn.netPerBlock >= 0 ? HUD_COLORS.nominal : HUD_COLORS.ember;
+  const hero = churn === null ? UNMEASURED : fmtSigned(churn.netPerBlock);
   const heroStyle: CSSProperties = churn === null
-    ? { fontFamily: HUD_FONTS.display, fontWeight: 700, fontSize: HUD_TYPE.hero, fontVariantNumeric: 'tabular-nums', color: netColor, lineHeight: 1, minWidth: UNMEASURED_HERO_MIN_WIDTH }
-    : { fontFamily: HUD_FONTS.display, fontWeight: 700, fontSize: HUD_TYPE.hero, fontVariantNumeric: 'tabular-nums', color: netColor, lineHeight: 1, textShadow: `0 0 12px ${netColor}66`, animation: reducedMotion ? undefined : `cknerv-hud-breathe ${HUD_MOTION.hold}ms ${HUD_MOTION.loopEase} infinite` };
+    ? { fontFamily: HUD_FONTS.display, fontWeight: 700, fontSize: HUD_TYPE.hero, fontVariantNumeric: 'tabular-nums', color: netColor, lineHeight: 1, minWidth: cellChurnHeroMinWidth(hero) }
+    : { fontFamily: HUD_FONTS.display, fontWeight: 700, fontSize: HUD_TYPE.hero, fontVariantNumeric: 'tabular-nums', color: netColor, lineHeight: 1, minWidth: cellChurnHeroMinWidth(hero), textShadow: `0 0 12px ${netColor}66`, animation: reducedMotion ? undefined : `cknerv-hud-breathe ${HUD_MOTION.hold}ms ${HUD_MOTION.loopEase} infinite` };
   return (
     <HudPanel style={{ width: dense ? DENSE_PANEL_WIDTH_PX : PANEL_WIDTH_PX, ...style }}>
       {/* PEER·02 is the peer plane and CELL·03 is this one; they are a pair,
@@ -106,7 +113,7 @@ function CellsPanel({ stats, churn, reducedMotion = false, dense = false, style 
             proportional digits make a `1` narrower than a `0`, so a rate
             crossing +9.9 → +10.0 shunts the whole hero sideways and the panel
             twitches once a block. Mono is tabular by nature and needs none. */}
-        <span data-cell-churn-hero={churn === null ? 'unmeasured' : 'measured'} style={heroStyle}>{churn === null ? UNMEASURED : fmtSigned(churn.netPerBlock)}</span>
+        <span data-cell-churn-hero={churn === null ? 'unmeasured' : 'measured'} style={heroStyle}>{hero}</span>
         <span style={{ fontFamily: HUD_FONTS.mono, fontSize: HUD_TYPE.label, color: HUD_COLORS.dim, marginBottom: 4 }}>NET/BLK</span>
       </div>
       {/* Born green, died ember — a metabolism, not a fault report. DIED wore

@@ -16,6 +16,7 @@ import {
   type CSSProperties,
   type ReactNode,
   useMemo,
+  useRef,
 } from 'react';
 import type { ChainEntry, ChainNode, Peer } from '@cknerv/types';
 import {
@@ -23,6 +24,7 @@ import {
   COMPANION_OPACITY,
   HUD_COLORS,
   HUD_FONTS,
+  HUD_MOTION,
   HUD_TYPE,
   rgba,
   viewportMinusSafeArea,
@@ -34,6 +36,8 @@ import {
   PlateReadoutRow,
   phoneStateChip,
   plateStateChip,
+  revealStageAttributes,
+  revealStageStyle,
   SpatialPlateHeader,
   spatialPlate,
   stackedSatelliteBase,
@@ -129,9 +133,14 @@ function SelfReadout({
 
 /** A caption in the micro tier — used where a value needs a sentence, not a
  *  second number. */
-function ReadoutCaption({ children }: { children: ReactNode }) {
-  return <PlateReadoutCaption>{children}</PlateReadoutCaption>;
+function ReadoutCaption({ style, children }: { style?: CSSProperties; children: ReactNode }) {
+  return <PlateReadoutCaption style={style}>{children}</PlateReadoutCaption>;
 }
+
+/** One line of a micro caption, and of the lag box's one line: the room each
+ *  holds whether or not it has anything to say (`PlateReadoutCaption`'s own
+ *  line height, in its own em). */
+const STANCE_LINE_EM = 1.35;
 
 export default function NodeSelfCard({
   node,
@@ -173,6 +182,13 @@ export default function NodeSelfCard({
   // reading when nothing is missing from it. Peers PAST our head are the third
   // part of the delta and they get the box below instead of a line here: an
   // indictment of the local node is not a footnote to a peer count.
+  //
+  // ⭐ PRINTED only when there is one, and its ROOM always stands, as the box's
+  // does (report C, 12). A peer crossing two blocks behind, or past our head,
+  // used to add or take away a line and every plate under STANCE stepped with
+  // it — a card that is never quite still while it is being read. Now the
+  // crossing changes ink and never the card's height: the caption lights from
+  // the ghost, the box fades in on the reveal the compass uses.
   const stanceDelta: string[] = [];
   if (consensus.behind > 0) {
     stanceDelta.push(`${hostedNodeLabel === undefined ? 'BEHIND US' : 'BEHIND NODE'} ${blocks(consensus.behind)}`);
@@ -180,6 +196,14 @@ export default function NodeSelfCard({
   if (consensus.unknown > 0) {
     stanceDelta.push(`${blocks(consensus.unknown)} HAVE NOT SAID WHERE THEIR HEAD IS`);
   }
+
+  // The box's words are held while it fades out, so the alarm leaves as one
+  // object instead of an empty red frame fading after its sentence was cut.
+  const lagText = lagging
+    ? `${blocks(consensus.ahead)} AHEAD · WE LAG ${blocks(consensus.maxAhead)} BLOCKS`
+    : null;
+  const heldLagText = useRef<string | null>(null);
+  if (lagText !== null) heldLagText.current = lagText;
 
   const verticalLayout = layoutSide === 'above' || layoutSide === 'below';
 
@@ -395,29 +419,39 @@ export default function NodeSelfCard({
                 reading that has to be talked out of its own alarm is the wrong
                 way round. Counted this way the healthy colony says `12 OF 12`
                 and the caption is free for what the count does NOT cover. */}
-            {stanceDelta.length > 0 ? (
-              <ReadoutCaption>{stanceDelta.join(' · ')}</ReadoutCaption>
-            ) : null}
-            {lagging ? (
-              <div
-                data-node-probe-lag
-                style={{
-                  marginTop: 5,
-                  padding: '2px 7px',
-                  border: `1px solid ${rgba(HUD_COLORS.danger, 0.6)}`,
-                  background: rgba(HUD_COLORS.danger, 0.16),
-                  boxShadow: `0 0 12px ${rgba(HUD_COLORS.danger, 0.32)}`,
-                  color: HUD_COLORS.danger,
-                  fontFamily: HUD_FONTS.tech,
-                  fontSize: HUD_TYPE.label,
-                  fontWeight: 700,
-                  letterSpacing: 2,
-                  textAlign: 'center',
-                }}
-              >
-                {blocks(consensus.ahead)} AHEAD · WE LAG {blocks(consensus.maxAhead)} BLOCKS
-              </div>
-            ) : null}
+            <ReadoutCaption
+              style={{ minHeight: `${STANCE_LINE_EM}em`, ...revealStageStyle(stanceDelta.length > 0) }}
+            >
+              {stanceDelta.length > 0 ? stanceDelta.join(' · ') : null}
+            </ReadoutCaption>
+            {/* Not a ghost: a ghost of an alarm is an alarm. The box's room
+                stands at nothing while nobody is past our head, and the box
+                fades up into it — ink, never layout. */}
+            <div
+              data-node-probe-lag-room={lagging ? 'standing' : 'clear'}
+              {...revealStageAttributes(lagging)}
+              style={{
+                marginTop: 5,
+                padding: '2px 7px',
+                minHeight: `${STANCE_LINE_EM}em`,
+                lineHeight: STANCE_LINE_EM,
+                border: `1px solid ${rgba(HUD_COLORS.danger, 0.6)}`,
+                background: rgba(HUD_COLORS.danger, 0.16),
+                boxShadow: `0 0 12px ${rgba(HUD_COLORS.danger, 0.32)}`,
+                color: HUD_COLORS.danger,
+                fontFamily: HUD_FONTS.tech,
+                fontSize: HUD_TYPE.label,
+                fontWeight: 700,
+                letterSpacing: 2,
+                textAlign: 'center',
+                opacity: lagging ? 1 : 0,
+                transition: `opacity ${HUD_MOTION.reveal}ms ${HUD_MOTION.fadeEase}`,
+              }}
+            >
+              <span data-node-probe-lag={lagging ? '' : undefined}>
+                {lagText ?? heldLagText.current}
+              </span>
+            </div>
           </SelfReadout>
         </div>
       </section>

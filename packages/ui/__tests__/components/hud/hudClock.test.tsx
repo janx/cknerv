@@ -85,7 +85,7 @@ describe('hudClock', () => {
     const { container } = render(<HudAge atMs={now - 55_000} />);
     expect(container.textContent).toBe('55S');
     act(() => { vi.advanceTimersByTime(HUD_CLOCK_TICK_MS * 5); });
-    expect(container.textContent).toBe('1M 0S');
+    expect(container.textContent).toBe('1M 00S');
   });
 
   it('refreshes a reader that arrives between ticks rather than serving a stale second', () => {

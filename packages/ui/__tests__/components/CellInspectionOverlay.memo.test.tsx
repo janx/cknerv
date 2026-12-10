@@ -110,7 +110,7 @@ describe('CellInspectionOverlay memo', () => {
         act(() => { vi.advanceTimersByTime(HUD_CLOCK_TICK_MS); });
       }
       // The age moved with the clock, in its own leaf; the dossier never heard it.
-      expect(age()).toBe('AGE 1M 7S');
+      expect(age()).toBe('AGE 1M 07S');
       expect(panelRenders.count).toBe(1);
     } finally {
       resetHudClockForTest();

@@ -183,7 +183,7 @@ describe('the four entity cards on a phone (T15)', () => {
     expect(tags(container).map((tag) => tag.textContent)).toEqual(['RECORD', 'BUILD', 'WEEK']);
     const line = container.querySelector('[data-entity-card-head-line]')!;
     expect(line.querySelector('[data-miner-probe-evidence="chain"]')?.textContent).toBe('CHAIN ATTESTED');
-    expect(line.querySelector('[data-miner-probe-last-block]')?.textContent).toBe('LAST BLOCK 5M 0S');
+    expect(line.querySelector('[data-miner-probe-last-block]')?.textContent).toBe('LAST BLOCK 5M 00S');
   });
 
   it('pages the sighted node RECORD · DOSSIER under the word its evidence earns', () => {

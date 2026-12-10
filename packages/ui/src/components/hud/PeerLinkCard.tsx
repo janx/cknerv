@@ -38,6 +38,8 @@ import {
   PlateReadoutRow,
   phoneStateChip,
   plateStateChip,
+  revealStageAttributes,
+  revealStageStyle,
   SpatialPlateHeader,
   spatialPlate,
   stackedSatelliteBase,
@@ -68,6 +70,42 @@ import type { PhoneCardMeasure, SceneInspectorPlacementSide } from '../sceneInsp
 /** Card width — the probe is a readout, not a specimen scan; it stays narrow
  *  enough to sit beside its node without covering the colony. */
 const CARD_WIDTH_PX = 340;
+
+/** A lost link re-tints the masthead on the reveal its banner fades in on and
+ *  the compass dims on — one event, one tempo (report C, 12). */
+const LINK_LOSS_RETINT = [
+  `color ${HUD_MOTION.reveal}ms ${HUD_MOTION.fadeEase}`,
+  `border-color ${HUD_MOTION.reveal}ms ${HUD_MOTION.fadeEase}`,
+  `text-shadow ${HUD_MOTION.reveal}ms ${HUD_MOTION.fadeEase}`,
+].join(', ');
+
+/** The mining question's line, in the stamp's own face: the room it holds
+ *  whether or not the question is asked. */
+const CANDIDACY_LINE_EM = 1.35;
+
+/** The mining question's own line in the masthead. It stands whether or not
+ *  the question is asked, so the producer window naming or dropping this peer
+ *  lights the line from the ghost or ghosts it, and never moves a plate. */
+function CandidacyLine({ candidacy }: { candidacy: PeerMiningCandidacy | null }) {
+  const asked = candidacy !== null && peerCandidacyText(candidacy) !== null;
+  return (
+    <span
+      data-mining-candidacy-room={asked ? 'asked' : 'held'}
+      {...revealStageAttributes(asked)}
+      style={{
+        display: 'flex',
+        flex: '0 0 100%',
+        minWidth: 0,
+        minHeight: `${CANDIDACY_LINE_EM}em`,
+        fontSize: HUD_TYPE.micro,
+        lineHeight: CANDIDACY_LINE_EM,
+        ...revealStageStyle(asked),
+      }}
+    >
+      {asked && candidacy ? <MiningCandidacyStamp candidacy={candidacy} /> : null}
+    </span>
+  );
+}
 
 /** Compass viewBox is square; the rim is the latency cap ring. */
 const COMPASS_VIEW_PX = 128;
@@ -620,6 +658,13 @@ export default function PeerLinkCard({
         ...style,
       }}
     >
+      {/* ⭐ THE MASTHEAD ALREADY HAS LINK LOST'S ROOM (report C, 12). The banner
+          used to arrive by growing the masthead 13 px — every plate under it
+          stepped down in one frame — and it, the caution accent and the tether
+          cut in while the compass and the strip faded over a reveal: one event
+          in two tempos. The room stands on a live link too, the banner fades up
+          into it on the compass's reveal, and the masthead's accent re-tints on
+          the same reveal, so a lost link arrives as one thing. */}
       <section
         data-peer-probe-module="header"
         style={{
@@ -628,31 +673,33 @@ export default function PeerLinkCard({
           alignItems: 'baseline',
           flexWrap: 'wrap',
           gap: '3px 8px',
-          padding: linkLost ? '22px 20px 8px 14px' : '9px 20px 8px 14px',
+          padding: '22px 20px 8px 14px',
           ...spatialPlate(accent),
+          transition: LINK_LOSS_RETINT,
         }}
       >
-        {linkLost ? (
-          <span
-            data-peer-probe-banner="link-lost"
-            style={{
-              position: 'absolute',
-              left: 0,
-              right: 0,
-              top: 0,
-              padding: '2px 10px',
-              background: rgba(HUD_COLORS.caution, 0.16),
-              borderBottom: `1px solid ${rgba(HUD_COLORS.caution, 0.5)}`,
-              color: HUD_COLORS.caution,
-              fontFamily: HUD_FONTS.tech,
-              fontSize: HUD_TYPE.label,
-              fontWeight: 700,
-              letterSpacing: 2,
-            }}
-          >
-            LINK LOST
-          </span>
-        ) : null}
+        <span
+          data-peer-probe-banner={linkLost ? 'link-lost' : 'held'}
+          aria-hidden={linkLost ? undefined : true}
+          style={{
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            top: 0,
+            padding: '2px 10px',
+            background: rgba(HUD_COLORS.caution, 0.16),
+            borderBottom: `1px solid ${rgba(HUD_COLORS.caution, 0.5)}`,
+            color: HUD_COLORS.caution,
+            fontFamily: HUD_FONTS.tech,
+            fontSize: HUD_TYPE.label,
+            fontWeight: 700,
+            letterSpacing: 2,
+            opacity: linkLost ? 1 : 0,
+            transition: `opacity ${HUD_MOTION.reveal}ms ${HUD_MOTION.fadeEase}`,
+          }}
+        >
+          {linkLost ? 'LINK LOST' : '\u00a0'}
+        </span>
         <span
           title={peer.node_id}
           style={{
@@ -662,11 +709,12 @@ export default function PeerLinkCard({
             fontWeight: 600,
             letterSpacing: 1.6,
             textShadow: `0 0 9px ${rgba(accent, 0.45)}`,
+            transition: LINK_LOSS_RETINT,
           }}
         >
           PEER // {instrument.id8}
         </span>
-        <span style={{ ...CJK_BASELINE_LIFT, color: accent, fontFamily: HUD_FONTS.cjk, fontWeight: 400, fontSize: HUD_TYPE.label, opacity: COMPANION_OPACITY }}>
+        <span style={{ ...CJK_BASELINE_LIFT, color: accent, fontFamily: HUD_FONTS.cjk, fontWeight: 400, fontSize: HUD_TYPE.label, opacity: COMPANION_OPACITY, transition: LINK_LOSS_RETINT }}>
           对端
         </span>
         {/* THE EVIDENCE CLASS, which is what this slot answers on all four
@@ -683,7 +731,7 @@ export default function PeerLinkCard({
           * already stated three times. */}
         <span
           data-peer-probe-evidence="linked"
-          style={plateStateChip(accent)}
+          style={{ ...plateStateChip(accent), transition: LINK_LOSS_RETINT }}
         >
           LINKED
         </span>
@@ -702,6 +750,7 @@ export default function PeerLinkCard({
               color: linkLost ? HUD_COLORS.caution : HUD_COLORS.dim,
               fontSize: HUD_TYPE.label,
               letterSpacing: 0.9,
+              transition: LINK_LOSS_RETINT,
             }}
           >
             LINKED · <LinkUptimeReadout baseMs={instrument.uptimeMs} sinceMs={uptimeSinceMs} />
@@ -714,8 +763,11 @@ export default function PeerLinkCard({
             peer's connection says anything about mining, and the join that
             produced this sentence never touched the wire. It is a question and
             it carries the size of the set it is asked over; there is no
-            arrangement of it that says this peer mines. */}
-        {candidacy ? <MiningCandidacyStamp candidacy={candidacy} /> : null}
+            arrangement of it that says this peer mines.
+            ⭐ Its line stands whether or not the question is asked: a producer
+            window that names or drops this peer lights or ghosts the line, and
+            never moves the plates under the masthead (report C, 12). */}
+        <CandidacyLine candidacy={candidacy ?? null} />
         <CloseButton onClose={onClose} title="Close · ESC or click outside" />
       </section>
 

@@ -105,9 +105,18 @@ export function formatAge(bornAtMs: number, nowMs: number): string {
   // minute as an uppercase one (report A, A-13). The rails hid it under a
   // container's `textTransform` and the cards did not, which is how one
   // formatter came to print in two voices. One voice, at the source.
-  if (d > 0) return `${d}D ${h}H`;
-  if (h > 0) return `${h}H ${m}M`;
-  if (m > 0) return `${m}M ${sec}S`;
+  //
+  // ⭐ AND THE SECOND UNIT IS PADDED, the way a clock reads (report C, 12; the
+  // user's D-11). `1M 9S` → `1M 10S` lengthened the span by a character twice a
+  // minute, and every age on the cards is printed in a right-aligned group, so
+  // the words beside it shuffled sideways while a reader was reading them.
+  // `1M 09S` → `1M 10S` holds its place; the leading unit is not padded,
+  // because it grows by a digit at most once a tier and `05M 03S` is a
+  // timer's spelling, not an age's.
+  const two = (value: number) => String(value).padStart(2, '0');
+  if (d > 0) return `${d}D ${two(h)}H`;
+  if (h > 0) return `${h}H ${two(m)}M`;
+  if (m > 0) return `${m}M ${two(sec)}S`;
   return `${sec}S`;
 }
 

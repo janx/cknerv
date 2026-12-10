@@ -506,9 +506,9 @@ describe('PeerLinkCard dossier', () => {
     vi.useFakeTimers();
     const { container } = renderCard({ sighting: sighting() });
     const stamp = () => container.querySelector('[data-sighting-stamp]')?.textContent;
-    expect(stamp()).toBe('SIGHTED 1M 0S AGO');
+    expect(stamp()).toBe('SIGHTED 1M 00S AGO');
     act(() => { vi.advanceTimersByTime(60_000); });
-    expect(stamp()).toBe('SIGHTED 2M 0S AGO');
+    expect(stamp()).toBe('SIGHTED 2M 00S AGO');
   });
 
   it('keeps the dossier through the link\'s ending', () => {
@@ -525,6 +525,59 @@ describe('PeerLinkCard dossier', () => {
       sighting: { phase: 'unsighted', record: null, reason: 'no_crawler' },
     });
     expect(container.textContent).toContain('NO CRAWLER ON SOURCE');
+  });
+});
+
+/** What a plate's LAYOUT is made of, read off its inline styles: every
+ *  element, with each property that sizes or places it. Ink — opacity,
+ *  colour, glow, words — is left out, because that is what may change. */
+function layoutOf(root: Element): string[] {
+  const props = ['display', 'position', 'padding', 'margin', 'marginTop', 'minHeight', 'height', 'lineHeight', 'fontSize', 'flex', 'gap', 'rowGap', 'top', 'right', 'bottom', 'left', 'borderWidth', 'letterSpacing', 'whiteSpace'] as const;
+  return [root, ...Array.from(root.querySelectorAll('*'))].map((element) => {
+    const style = (element as HTMLElement).style;
+    return [element.tagName, ...props.map((prop) => style?.[prop] ?? '')].join('|');
+  });
+}
+
+// N-5 (report C, 12): LINK LOST grew the masthead 13 px and cut its banner and
+// its caution in while the compass faded over a reveal; the mining question's
+// line came and went with the producer window. The room for both stands now,
+// and a change of state is ink on the reveal the compass uses.
+describe('PeerLinkCard masthead holds its place', () => {
+  it('keeps LINK LOST\'s room on a live link, so a loss fades in without moving a plate', () => {
+    const live = renderCard();
+    const liveHeader = live.container.querySelector<HTMLElement>('[data-peer-probe-module="header"]')!;
+    const liveLayout = layoutOf(liveHeader);
+    const held = liveHeader.querySelector<HTMLElement>('[data-peer-probe-banner]')!;
+    expect([held.dataset.peerProbeBanner, held.style.opacity, held.getAttribute('aria-hidden')]).toEqual(['held', '0', 'true']);
+    expect(liveHeader.textContent).not.toContain('LINK LOST');
+    cleanup();
+
+    const lost = renderCard({ linkLost: true });
+    const lostHeader = lost.container.querySelector<HTMLElement>('[data-peer-probe-module="header"]')!;
+    expect(layoutOf(lostHeader)).toEqual(liveLayout);
+    expect(lostHeader.style.padding).toBe('22px 20px 8px 14px');
+    const banner = lostHeader.querySelector<HTMLElement>('[data-peer-probe-banner="link-lost"]')!;
+    expect([banner.textContent, banner.style.opacity]).toEqual(['LINK LOST', '1']);
+    // The banner and the masthead's caution arrive on the compass's reveal.
+    expect(banner.style.transition).toBe('opacity 260ms ease');
+    expect(lostHeader.style.transition).toContain('border-color 260ms ease');
+    expect(lostHeader.querySelector<HTMLElement>('[title]')!.style.transition).toContain('color 260ms ease');
+  });
+
+  it('stands the mining question\'s line whether or not it is asked', () => {
+    const none = renderCard();
+    const held = none.container.querySelector<HTMLElement>('[data-peer-probe-module="header"] [data-mining-candidacy-room]')!;
+    expect([held.dataset.miningCandidacyRoom, held.style.opacity, held.getAttribute('aria-hidden')]).toEqual(['held', '0.18', 'true']);
+    expect(none.container.querySelector('[data-mining-candidacy]')).toBeNull();
+    const heldRoom = [held.style.minHeight, held.style.lineHeight, held.style.fontSize, held.style.flex];
+    cleanup();
+
+    const asked = renderCard({ candidacy: { role: 'candidate', oneOf: 6, version: LOCAL_VERSION, producerKeys: [`0x${'ab'.repeat(32)}`] } });
+    const room = asked.container.querySelector<HTMLElement>('[data-peer-probe-module="header"] [data-mining-candidacy-room]')!;
+    expect([room.dataset.miningCandidacyRoom, room.style.opacity]).toEqual(['asked', '1']);
+    expect([room.style.minHeight, room.style.lineHeight, room.style.fontSize, room.style.flex]).toEqual(heldRoom);
+    expect(room.querySelector('[data-mining-candidacy]')?.textContent).toBe('IN A MINING COHORT? · 1 OF 6 ON THIS BUILD');
   });
 });
 

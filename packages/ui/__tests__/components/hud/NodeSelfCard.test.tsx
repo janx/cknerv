@@ -72,6 +72,17 @@ function renderCard(props: Partial<Parameters<typeof NodeSelfCard>[0]> = {}) {
   );
 }
 
+/** What a plate's LAYOUT is made of, read off its inline styles: every
+ *  element, with each property that sizes or places it. Ink — opacity,
+ *  colour, glow, words — is left out, because that is what may change. */
+function layoutOf(root: Element): string[] {
+  const props = ['display', 'position', 'padding', 'margin', 'marginTop', 'minHeight', 'height', 'lineHeight', 'fontSize', 'flex', 'gap', 'rowGap', 'top', 'right', 'bottom', 'left', 'borderWidth', 'letterSpacing', 'whiteSpace'] as const;
+  return [root, ...Array.from(root.querySelectorAll('*'))].map((element) => {
+    const style = (element as HTMLElement).style;
+    return [element.tagName, ...props.map((prop) => style?.[prop] ?? '')].join('|');
+  });
+}
+
 describe('NodeSelfCard header', () => {
   it('names the service observer without changing its evidence or measurements', () => {
     const label = '小水獭 "CKB" <img src=x> '.repeat(12).trim();
@@ -228,6 +239,47 @@ describe('NodeSelfCard stance', () => {
     expect(stanceText(container)).toContain('BEHIND US 1');
   });
 
+  // N-5 (report C, 12): STANCE gained or lost a 12 px caption and a 24 px box
+  // whenever a peer crossed, and every plate under it stepped. The two lines
+  // stand in both states now and only their ink changes. jsdom lays nothing
+  // out, so "the same height" is read where height comes from: every element,
+  // with every inline property that sizes or places it.
+  it('keeps one layout whether the colony is whole or a peer is past us — only the ink changes', () => {
+    const wholeColony = PEERS.filter((p) => p.best_known === TIP);
+    const troubled = renderCard();
+    const troubledStance = troubled.container.querySelector('[data-node-probe-module="stance"]')!;
+    const troubledLayout = layoutOf(troubledStance);
+    expect(troubledStance.querySelector('[data-node-probe-lag]')?.textContent).toBe('1 AHEAD · WE LAG 6 BLOCKS');
+    const room = troubledStance.querySelector<HTMLElement>('[data-node-probe-lag-room]')!;
+    expect([room.dataset.nodeProbeLagRoom, room.style.opacity]).toEqual(['standing', '1']);
+    expect(stanceText(troubled.container)).toContain('BEHIND US 1');
+    cleanup();
+
+    const calm = renderCard({ peers: wholeColony });
+    const calmStance = calm.container.querySelector('[data-node-probe-module="stance"]')!;
+    expect(layoutOf(calmStance)).toEqual(troubledLayout);
+    // The box's room stands at nothing — not a ghost: a ghost of an alarm is
+    // an alarm — and is out of reach; the caption's room is the ghost's.
+    const calmRoom = calmStance.querySelector<HTMLElement>('[data-node-probe-lag-room]')!;
+    expect([calmRoom.dataset.nodeProbeLagRoom, calmRoom.style.opacity, calmRoom.getAttribute('aria-hidden')]).toEqual(['clear', '0', 'true']);
+    expect(calmStance.querySelector('[data-node-probe-lag]')).toBeNull();
+    expect(stanceText(calm.container)).not.toContain('AHEAD');
+    expect(stanceText(calm.container)).not.toContain('BEHIND US');
+  });
+
+  it('lets the lag box leave as one object, its words held while it fades', () => {
+    const wholeColony = PEERS.filter((p) => p.best_known === TIP);
+    const { container, rerender } = renderCard();
+    const room = () => container.querySelector<HTMLElement>('[data-node-probe-lag-room]')!;
+    expect(room().style.transition).toBe('opacity 260ms ease');
+    rerender(
+      <NodeSelfCard node={node} chain={chain} peers={wholeColony} layoutSide="left" onClose={() => {}} />,
+    );
+    expect(room().style.opacity).toBe('0');
+    expect(room().textContent).toBe('1 AHEAD · WE LAG 6 BLOCKS');
+    expect(container.querySelector('[data-node-probe-lag]')).toBeNull();
+  });
+
   it('survives a node with no peers at all', () => {
     const { container } = renderCard({ peers: [] });
     expect(container.querySelector('[data-node-probe-value="head"]')?.textContent)
@@ -338,9 +390,9 @@ describe('NodeSelfCard dossier', () => {
     vi.useFakeTimers();
     const { container } = renderCard({ sighting: sighting() });
     const stamp = () => container.querySelector('[data-sighting-stamp]')?.textContent;
-    expect(stamp()).toBe('SIGHTED 1M 0S AGO');
+    expect(stamp()).toBe('SIGHTED 1M 00S AGO');
     act(() => { vi.advanceTimersByTime(60_000); });
-    expect(stamp()).toBe('SIGHTED 2M 0S AGO');
+    expect(stamp()).toBe('SIGHTED 2M 00S AGO');
   });
 
   it('states the crawler\'s silence about us as an answer', () => {

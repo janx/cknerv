@@ -167,7 +167,7 @@ describe('the chip\'s AGE ticks, in a box that does not', () => {
     expect([...reserves]).toEqual([reserve]);
     // …and it grows once, at the turn into the minutes, then holds again.
     tick();
-    expect(age().textContent).toBe('AGE 1M 0S');
+    expect(age().textContent).toBe('AGE 1M 00S');
     const minutes = age().style.minWidth;
     expect(minutes).not.toBe(reserve);
     for (let second = 1; second <= 30; second += 1) tick();

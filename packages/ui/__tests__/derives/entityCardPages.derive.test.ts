@@ -190,7 +190,7 @@ describe('the dossier, re-edited for a phone (T15)', () => {
     const facts = entityDossierFacts(F.sighting(), 'peer', F.LOCAL_VERSION);
     expect(facts.map((fact) => fact.key)).toEqual(['whereabouts', 'exposure', 'network-age', 'advertised-by', 'advertises']);
     expect(at(facts, 'whereabouts').value).toBe('DE · AS8075 MICROSOFT CORPORATION');
-    expect(entityCardTextAt(at(facts, 'whereabouts').note!, F.NOW_MS)).toBe('SIGHTED 1H 9M AGO');
+    expect(entityCardTextAt(at(facts, 'whereabouts').note!, F.NOW_MS)).toBe('SIGHTED 1H 09M AGO');
     expect(at(facts, 'exposure')).toMatchObject({ value: 'PUBLIC · DIALED FROM OUTSIDE', note: 'THEIR DIAL 961 MS', valueColor: HUD_COLORS.dim });
     expect(entityCardTextAt(at(facts, 'network-age').value, F.NOW_MS)).toBe('ON NET 20 D');
     expect(at(facts, 'network-age').note).toBe('IDENTIFY AGREES');
@@ -211,7 +211,7 @@ describe('the dossier, re-edited for a phone (T15)', () => {
     );
     expect(facts[0].key).toBe('exposure');
     expect(facts[0]).toMatchObject({ value: 'UNREACHABLE FROM OUTSIDE', valueColor: HUD_COLORS.caution });
-    expect(entityCardTextAt(facts[0].note!, F.NOW_MS)).toBe('LAST DIAL 2H 0M AGO · THEIR DIAL 961 MS');
+    expect(entityCardTextAt(facts[0].note!, F.NOW_MS)).toBe('LAST DIAL 2H 00M AGO · THEIR DIAL 961 MS');
   });
 
   it('leaves the crawler-only dialect without the dial its RECORD prints, and without a one-party identify', () => {
@@ -226,7 +226,7 @@ describe('the dossier, re-edited for a phone (T15)', () => {
     expect(at(facts, 'crawler').value).toBe('NAMED BY THE NETWORK, NEVER VERIFIED');
     expect(at(facts, 'exposure').value).toBe('NO HANDSHAKE BEFORE THE DEADLINE');
     expect(at(facts, 'dialed')).toMatchObject({ label: 'DIALED AT', note: 'FURTHEST OF 3' });
-    expect(entityCardTextAt(at(facts, 'last-named').value, F.NOW_MS)).toBe('3H 0M AGO');
+    expect(entityCardTextAt(at(facts, 'last-named').value, F.NOW_MS)).toBe('3H 00M AGO');
     expect(at(facts, 'last-named').note).toBe('2 ROUNDS EXHAUSTED');
   });
 
