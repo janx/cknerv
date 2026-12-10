@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -10,7 +11,7 @@ import {
   type PointerEvent,
   type ReactNode,
 } from 'react';
-import { HUD_COLORS, HUD_FONTS, HUD_GLOSS_RESERVE, HUD_MOTION, HUD_RAIL, HUD_TYPE } from './hudTheme';
+import { HUD_COLORS, HUD_FONTS, HUD_MOTION, HUD_RAIL, HUD_TYPE } from './hudTheme';
 import { focusIsVisible } from './primitives';
 
 // ——— EXPLANATIONS SET BY THE HUD (B-1, D-9) ——————————————————————————————
@@ -146,33 +147,18 @@ export function useGloss(count: number, label: string): {
   };
 }
 
+/** The crossing every gloss makes, both ways: a DOM fade, kept under reduced
+ *  motion (`MOTION_POLICY`), and nothing travels. */
+const GLOSS_FADE = `opacity ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`;
+
 /**
- * The line under a bar: its legend at rest, the lit thing's gloss otherwise,
- * in one grid cell so the line's box is the larger of the two at all times.
- * `lineStyle` is the legend's own type (face, size, line height, margin), worn
- * by the gloss too, so the two are one line of the same height.
+ * What a gloss surface shows: the lit gloss, or — for one `flip` after it went
+ * out — the last one, standing at nothing while it fades, so the way back is a
+ * fade too and not an empty line. Then it is let go, so at rest the surface
+ * holds no text at all and a sentence read once is not left in the page.
  */
-export function GlossLine({ id, gloss, lineStyle, wrap = false, reserve, children }: {
-  id: string;
-  /** What the lit thing says, or `null` at rest. */
-  gloss: ReactNode | null;
-  lineStyle: CSSProperties;
-  /** A gloss of sentences rather than a reading: it wraps instead of clipping. */
-  wrap?: boolean;
-  /** Every gloss this line can be asked for, laid out unseen in the same cell,
-   *  so the cell is as tall as the longest from the first frame and a gloss
-   *  never grows the surface it stands in. Only a wrapping line needs it. The
-   *  sheet draws each as a pseudo-element's content (`HUD_GLOSS_RESERVE`), so
-   *  none of it is in the page's text, a selection or the accessibility tree. */
-  reserve?: readonly string[];
-  /** The legend: what the line says at rest. */
-  children: ReactNode;
-}) {
-  // The last gloss stays standing at nothing while it fades out, so the way
-  // back is a fade too and not an empty line — and is let go once the fade is
-  // over, so at rest the line holds no text at all (its box is the legend's:
-  // they share the cell) and a sentence read once is not left in the page.
-  const shown = useRef<ReactNode>(null);
+function useHeldGloss<T>(gloss: T | null): T | null {
+  const shown = useRef<T | null>(null);
   if (gloss !== null) shown.current = gloss;
   const [, letGo] = useState(0);
   const resting = gloss === null;
@@ -181,16 +167,31 @@ export function GlossLine({ id, gloss, lineStyle, wrap = false, reserve, childre
     const timer = window.setTimeout(() => { shown.current = null; letGo((n) => n + 1); }, HUD_MOTION.flip);
     return () => window.clearTimeout(timer);
   }, [resting]);
-  const fade = `opacity ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`;
+  return shown.current;
+}
+
+/**
+ * The line under a bar: its legend at rest, the lit thing's gloss otherwise,
+ * in one grid cell so the line's box is the larger of the two at all times.
+ * `lineStyle` is the legend's own type (face, size, line height, margin), worn
+ * by the gloss too, so the two are one line of the same height. A gloss here
+ * is a reading, one line long: it clips, never wraps (a gloss of sentences
+ * stands in a plate of its own — `GlossPlate`).
+ */
+export function GlossLine({ id, gloss, lineStyle, children }: {
+  id: string;
+  /** What the lit thing says, or `null` at rest. */
+  gloss: ReactNode | null;
+  lineStyle: CSSProperties;
+  /** The legend: what the line says at rest. */
+  children: ReactNode;
+}) {
+  const shown = useHeldGloss(gloss);
   return (
     <div data-hud-gloss={gloss === null ? 'rest' : 'gloss'} style={{ display: 'grid', minWidth: 0 }}>
-      <div style={{ gridArea: '1 / 1', minWidth: 0, opacity: gloss === null ? 1 : 0, transition: fade }}>
+      <div style={{ gridArea: '1 / 1', minWidth: 0, opacity: gloss === null ? 1 : 0, transition: GLOSS_FADE }}>
         {children}
       </div>
-      {reserve?.map((text, index) => (
-        // eslint-disable-next-line react/no-array-index-key
-        <div key={index} aria-hidden="true" {...{ [HUD_GLOSS_RESERVE]: text }} style={{ ...lineStyle, gridArea: '1 / 1', minWidth: 0, visibility: 'hidden', pointerEvents: 'none' }} />
-      ))}
       <div
         id={id}
         aria-live="polite"
@@ -199,13 +200,130 @@ export function GlossLine({ id, gloss, lineStyle, wrap = false, reserve, childre
           ...lineStyle,
           gridArea: '1 / 1',
           minWidth: 0,
-          ...(wrap ? null : { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' as const }),
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
           pointerEvents: 'none',
           opacity: gloss === null ? 0 : 1,
-          transition: fade,
+          transition: GLOSS_FADE,
         }}
       >
-        {shown.current}
+        {shown}
+      </div>
+    </div>
+  );
+}
+
+// ——— A PLATE'S GLOSS, OVER THE PLATE (U-40) ——————————————————————————————
+//
+// A card's footer that glosses its rows cannot do it in a line: the sentences
+// are paragraphs, and a cell reserved as tall as the longest of them stood the
+// cohort card 31.5 px taller AT REST — two printed lines over three empty ones,
+// the first thing the eye lands on, in a card decluttered over many rounds.
+// So a lit gloss is INK, never layout: it stands in a plate of its own laid OVER
+// the footer — the footer's own ground, edge, cut and type, so it reads as the
+// footer speaking — on its left, right and top edge, as tall as its sentence
+// and never shorter than the footer, and it may hang below the card. Out of
+// flow, it moves nothing and nothing the scene-card solver measures (the card's
+// border box) changes; it takes no pointer, so the row under a hand keeps it.
+//
+// A card clamped into the bottom band stands 14 px off the viewport's foot,
+// and a plate hanging from it would lose its last lines. So when its bottom
+// would pass the viewport's bottom it anchors by its BOTTOM to the footer's
+// bottom and grows upward over the plates above instead — decided once, when a
+// gloss lights (`glossPlateAnchor`), never per frame.
+
+/** Which way a gloss plate grows from the footer it stands over. */
+export type GlossPlateAnchor = 'below' | 'above';
+
+/**
+ * Where a lit gloss plate stands. Pure: the footer's box in viewport
+ * coordinates, the plate's height (its sentence's, never less than the
+ * footer's) and the viewport's in, a side out. It hangs from the footer's TOP
+ * while its bottom stays inside the viewport; otherwise it rises from the
+ * footer's BOTTOM — and where neither side holds the whole of it, it takes the
+ * side that shows more of the sentence.
+ */
+export function glossPlateAnchor(
+  footer: { top: number; bottom: number },
+  plateHeight: number,
+  viewportHeight: number,
+): GlossPlateAnchor {
+  const height = Math.max(plateHeight, footer.bottom - footer.top);
+  if (footer.top + height <= viewportHeight) return 'below';
+  if (footer.bottom - height >= 0) return 'above';
+  const shownBelow = Math.max(0, viewportHeight - footer.top);
+  const shownAbove = Math.max(0, footer.bottom);
+  return shownBelow >= shownAbove ? 'below' : 'above';
+}
+
+/**
+ * A plate that glosses: its own sentence at rest, a lit row's sentence in a
+ * plate laid over it otherwise. `plateStyle` is the plate's whole look — ground,
+ * edge, cut, padding, type — worn by the rest and by the gloss alike.
+ * `attributes` stamp the plate's box (the seat), which is exactly the rest
+ * plate's box in every state: the gloss is out of flow.
+ */
+export function GlossPlate({ id, gloss, plateStyle, attributes, children }: {
+  id: string;
+  /** The lit row's sentence, or `null` at rest. */
+  gloss: string | null;
+  plateStyle: CSSProperties;
+  attributes?: Record<string, string | boolean>;
+  /** What the plate says at rest. */
+  children: ReactNode;
+}) {
+  const shown = useHeldGloss(gloss);
+  const seatRef = useRef<HTMLDivElement | null>(null);
+  const glossRef = useRef<HTMLDivElement | null>(null);
+  const [anchor, setAnchor] = useState<GlossPlateAnchor>('below');
+  // Read once per gloss that lights — the footer's box, the plate's height,
+  // the viewport's — before the frame paints it; never per frame.
+  useLayoutEffect(() => {
+    const seat = seatRef.current;
+    const plate = glossRef.current;
+    if (gloss === null || !seat || !plate) return;
+    const box = seat.getBoundingClientRect();
+    setAnchor(glossPlateAnchor(box, plate.offsetHeight, window.innerHeight));
+  }, [gloss]);
+  return (
+    <div
+      ref={seatRef}
+      {...attributes}
+      style={{
+        position: 'relative',
+        zIndex: 1,
+        minWidth: 0,
+        boxSizing: 'border-box',
+        pointerEvents: 'auto',
+      }}
+    >
+      <div data-hud-gloss={gloss === null ? 'rest' : 'gloss'} style={plateStyle}>
+        <div style={{ opacity: gloss === null ? 1 : 0, transition: GLOSS_FADE }}>{children}</div>
+      </div>
+      <div
+        ref={glossRef}
+        id={id}
+        aria-live="polite"
+        data-hud-gloss-line="true"
+        data-hud-gloss-plate={anchor}
+        style={{
+          ...plateStyle,
+          position: 'absolute',
+          left: 0,
+          right: 0,
+          ...(anchor === 'below' ? { top: 0 } : { bottom: 0 }),
+          zIndex: 2,
+          minHeight: '100%',
+          boxSizing: 'border-box',
+          color: HUD_COLORS.ink,
+          pointerEvents: 'none',
+          userSelect: 'none',
+          opacity: gloss === null ? 0 : 1,
+          transition: GLOSS_FADE,
+        }}
+      >
+        {shown}
       </div>
     </div>
   );

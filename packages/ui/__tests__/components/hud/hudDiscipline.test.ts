@@ -6855,8 +6855,26 @@ describe('the cohort card\'s sentences are glosses', () => {
       }
       expect(tag, 'a row hangs a title off its box').not.toMatch(/rowAttributes=\{\{[^}]*title:/);
     }
-    expect(text).toContain('<GlossLine');
-    expect(text).toContain('reserve={');
+  });
+
+  // U-40 (batch H): the footer reserved its longest sentence and stood the
+  // card 31.5 px taller at rest. A card's gloss is INK laid over its footer
+  // in a plate of the footer's own — out of flow, so it reserves nothing and
+  // nothing the scene-card solver measures can change — and its side is
+  // decided once, by the pure anchor, when a gloss lights.
+  it('and a lit sentence is ink over the footer, never room in the card', () => {
+    const card = code(SOURCES.find((source) => source.name === 'MinerNodeCard.tsx')?.text ?? '');
+    expect(card).toContain('<GlossPlate');
+    expect(card).not.toContain('<GlossLine');
+    expect(card).not.toMatch(/\breserve=/);
+    const gloss = code(SOURCES.find((source) => source.name === 'glossLine.tsx')?.text ?? '');
+    const plate = gloss.slice(gloss.indexOf('export function GlossPlate'));
+    expect(plate, 'the gloss stands in flow').toMatch(/position: 'absolute'/);
+    expect(plate, 'the side is not the pure anchor\'s').toContain('glossPlateAnchor(');
+    expect(plate, 'the side is read in a frame').not.toMatch(/useFrame|requestAnimationFrame/);
+    expect(gloss, 'a gloss line still reserves').not.toMatch(/\breserve\b/);
+    const theme = code(SOURCES.find((source) => source.name === 'hudTheme.ts')?.text ?? '');
+    expect(theme, 'the sheet still reserves a gloss').not.toMatch(/gloss-reserve/);
   });
 });
 

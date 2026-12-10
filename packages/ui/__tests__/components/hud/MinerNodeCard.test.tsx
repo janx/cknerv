@@ -22,7 +22,8 @@ import MinerNodeCard, {
   minerRowGlosses,
   type MinerNodeSubject,
 } from '../../../src/components/hud/MinerNodeCard';
-import { HUD_MOTION } from '../../../src/components/hud/hudTheme';
+import { HUD_COLORS, HUD_FONTS, HUD_MOTION, HUD_TYPE } from '../../../src/components/hud/hudTheme';
+import { spatialPlate } from '../../../src/components/hud/primitives';
 import type {
   ProducerLedgerStanding,
   ProducerLedgerWindow,
@@ -460,11 +461,10 @@ describe('MinerNodeCard — its explanations, set by the HUD', () => {
         expect(row.tabIndex).toBe(0);
         expect(row.getAttribute('aria-describedby')).toBe(line.id);
       }
-      // The cell reserves every sentence the card can ask of it, unseen and
-      // out of the page's text, in the same grid area as the footer's own.
-      const reserve = Array.from(footer.querySelectorAll<HTMLElement>('[data-hud-gloss-reserve]'));
-      expect(reserve).toHaveLength(8);
-      expect(new Set(reserve.map((box) => box.style.gridArea))).toEqual(new Set([line.style.gridArea]));
+      // Nothing is reserved for the sentences (U-40): the line they stand in
+      // is a plate laid over the footer, out of flow.
+      expect(footer.querySelector('[data-hud-gloss-reserve]')).toBeNull();
+      expect(line.style.position).toBe('absolute');
       expect(footer.textContent).toBe('POSITION IS SCENE PLACEMENT · NONE OF ITS NODES OBSERVED · ITS MACHINES MAY ALSO STAND AS PEERS ABOVE');
       // A keyboard's focus.
       const hashrate = glossed.find((row) => row.dataset.minerProbeFact === 'hashrate')!;
@@ -483,6 +483,53 @@ describe('MinerNodeCard — its explanations, set by the HUD', () => {
       expect(footer.querySelector('[data-hud-gloss]')?.getAttribute('data-hud-gloss')).toBe('rest');
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  // U-40 (batch H, G-a): T34c reserved the footer at the height of its longest
+  // sentence and stood the card 31.5 px taller at rest. The footer is the
+  // plate it was before the glosses came — jsdom lays nothing out, so that is
+  // stated as structure: the footer's box is one plate, styled exactly as the
+  // footer was at `7402cf94`, holding exactly its own sentence; and a lit gloss
+  // changes no element in flow, only ink.
+  it('costs no room at rest: the footer is the plate it was, and a gloss is ink laid over it', () => {
+    const { container } = renderCard();
+    const footer = container.querySelector<HTMLElement>('[data-miner-probe-footer]')!;
+    const inFlow = () => Array.from(footer.children).filter((child) => (child as HTMLElement).style.position !== 'absolute') as HTMLElement[];
+    const [plate] = inFlow();
+    expect(inFlow()).toHaveLength(1);
+    // The seat itself adds nothing to the box.
+    expect([footer.style.padding, footer.style.border, footer.style.margin, footer.style.minHeight, footer.style.height]).toEqual(['', '', '', '', '']);
+    // …and the plate is the pre-T34c footer, property for property.
+    const before = document.createElement('div');
+    Object.assign(before.style, {
+      padding: '5px 12px 6px 14px',
+      fontFamily: HUD_FONTS.tech,
+      fontSize: `${HUD_TYPE.micro}px`,
+      letterSpacing: '1.2px',
+      lineHeight: '1.4',
+      color: HUD_COLORS.dim,
+    }, Object.fromEntries(Object.entries(spatialPlate(HUD_COLORS.dim)).map(([key, value]) => [key, String(value)])));
+    for (const key of ['padding', 'fontFamily', 'fontSize', 'letterSpacing', 'lineHeight', 'color', 'borderLeft', 'borderTop', 'borderBottom', 'background', 'clipPath'] as const) {
+      expect(plate.style[key], key).toBe(before.style[key]);
+    }
+    expect(plate.textContent).toBe('POSITION IS SCENE PLACEMENT · NONE OF ITS NODES OBSERVED · ITS MACHINES MAY ALSO STAND AS PEERS ABOVE');
+    const atRest = plate.getAttribute('style');
+    // Every gloss the card carries, lit in turn: the same in-flow plate, its
+    // style untouched; the sentence stands in the plate laid over it.
+    const line = footer.querySelector<HTMLElement>('[data-hud-gloss-line]')!;
+    for (const row of ['blocks', 'key', 'message', 'build', 'week', 'hashrate', 'payout', 'harvest']) {
+      const target = rowOf(container, row)!;
+      const over = new MouseEvent('pointerover', { bubbles: true });
+      Object.defineProperty(over, 'pointerType', { value: 'mouse' });
+      fireEvent(target, over);
+      expect(inFlow(), row).toEqual([plate]);
+      expect(plate.getAttribute('style'), row).toBe(atRest);
+      expect(line.textContent?.length, row).toBeGreaterThan(20);
+      expect(line.style.opacity, row).toBe('1');
+      const out = new MouseEvent('pointerout', { bubbles: true });
+      Object.defineProperty(out, 'pointerType', { value: 'mouse' });
+      fireEvent(target, out);
     }
   });
 });

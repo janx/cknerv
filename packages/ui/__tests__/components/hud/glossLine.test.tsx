@@ -8,6 +8,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   GLOSS_TAP_HOLD_MS,
   GlossLine,
+  GlossPlate,
+  glossPlateAnchor,
   glossSegmentFilter,
   glossStep,
 } from '../../../src/components/hud/glossLine';
@@ -135,6 +137,104 @@ describe('a gloss, as a rule', () => {
     // …and lets it go once the fade is over: nothing read once stays in the page.
     act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
     expect(gloss.textContent).toBe('');
+  });
+});
+
+// U-40 (batch H, G-a): a plate's gloss is INK over the plate, never room in it.
+describe('a gloss plate over its footer', () => {
+  it('hangs from the footer while it fits, rises from its foot where it would leave the viewport', () => {
+    // HASHRATE's five lines (≈ 66 px) under a card well above the foot.
+    expect(glossPlateAnchor({ top: 900, bottom: 934 }, 66, 1080)).toBe('below');
+    // The same card clamped into the bottom band, 14 px off the edge: the
+    // hanging plate's last 32 px would leave the viewport.
+    expect(glossPlateAnchor({ top: 1032, bottom: 1066 }, 66, 1080)).toBe('above');
+    // Ending exactly on the viewport's foot still hangs; a pixel past it rises.
+    expect(glossPlateAnchor({ top: 1014, bottom: 1048 }, 66, 1080)).toBe('below');
+    expect(glossPlateAnchor({ top: 1015, bottom: 1049 }, 66, 1080)).toBe('above');
+    // A one-line gloss is never shorter than the footer it covers.
+    expect(glossPlateAnchor({ top: 1032, bottom: 1066 }, 12, 1080)).toBe('below');
+    // Neither side holds the whole of it: the side that shows more.
+    expect(glossPlateAnchor({ top: 40, bottom: 74 }, 400, 300)).toBe('below');
+    expect(glossPlateAnchor({ top: 250, bottom: 284 }, 400, 300)).toBe('above');
+  });
+
+  const PLATE = { padding: '5px 12px 6px 14px', fontSize: 8, lineHeight: 1.4, background: 'rgb(1, 2, 3)', clipPath: 'inset(0px)' };
+  const renderPlate = (gloss: string | null) => (
+    <GlossPlate id="f" gloss={gloss} plateStyle={PLATE} attributes={{ 'data-footer': true }}>
+      FOOTER SAYS
+    </GlossPlate>
+  );
+
+  it('stands the footer\'s box in every state and lays the gloss over it, out of flow, in the footer\'s own look', () => {
+    vi.useFakeTimers();
+    const { container, rerender } = render(renderPlate(null));
+    const seat = container.querySelector<HTMLElement>('[data-footer]')!;
+    const [ground, plate] = Array.from(seat.children) as HTMLElement[];
+    // The seat adds nothing to the box: no padding, no border, no margin.
+    expect([seat.style.padding, seat.style.border, seat.style.margin]).toEqual(['', '', '']);
+    // In flow: the footer's own plate and nothing else.
+    const inFlow = () => Array.from(seat.children).filter((child) => (child as HTMLElement).style.position !== 'absolute');
+    expect(inFlow()).toEqual([ground]);
+    expect(ground.style.padding).toBe('5px 12px 6px 14px');
+    expect(ground.style.clipPath).toBe('inset(0px)');
+    expect(seat.textContent).toBe('FOOTER SAYS');
+    expect(plate.style.position).toBe('absolute');
+    expect([plate.style.left, plate.style.right, plate.style.top, plate.style.minHeight]).toEqual(['0px', '0px', '0px', '100%']);
+    expect(plate.style.pointerEvents).toBe('none');
+    // The footer's ground, cut, padding and type, worn by the gloss too.
+    for (const key of ['padding', 'background', 'clipPath', 'fontSize', 'lineHeight'] as const) {
+      expect(plate.style[key], key).toBe(ground.style[key]);
+    }
+    expect(plate.style.opacity).toBe('0');
+    expect(plate.style.transition).toBe(`opacity ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`);
+    const restInk = ground.firstElementChild as HTMLElement;
+    expect(restInk.style.opacity).toBe('1');
+    const groundStyle = ground.getAttribute('style');
+
+    rerender(renderPlate('A SENTENCE A READER ASKED FOR'));
+    // The same in-flow box, its style untouched; only ink crossed.
+    expect(inFlow()).toEqual([ground]);
+    expect(ground.getAttribute('style')).toBe(groundStyle);
+    expect(plate.textContent).toBe('A SENTENCE A READER ASKED FOR');
+    const ink = document.createElement('div');
+    ink.style.color = HUD_COLORS.ink;
+    expect(plate.style.color).toBe(ink.style.color);
+    expect(plate.style.opacity).toBe('1');
+    expect(restInk.style.opacity).toBe('0');
+    expect(ground.dataset.hudGloss).toBe('gloss');
+    // jsdom lays nothing out: a zero box sits far above the foot — it hangs.
+    expect(plate.dataset.hudGlossPlate).toBe('below');
+
+    // The way back fades too, then lets the sentence go.
+    rerender(renderPlate(null));
+    expect(plate.textContent).toBe('A SENTENCE A READER ASKED FOR');
+    expect(plate.style.opacity).toBe('0');
+    expect(restInk.style.opacity).toBe('1');
+    act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
+    expect(plate.textContent).toBe('');
+    expect(seat.textContent).toBe('FOOTER SAYS');
+  });
+
+  it('decides its side once, when a gloss lights, from the footer\'s box and its own height', () => {
+    const { container, rerender } = render(renderPlate(null));
+    const seat = container.querySelector<HTMLElement>('[data-footer]')!;
+    const plate = seat.lastElementChild as HTMLElement;
+    // A card in the bottom band: the footer 14 px off the viewport's foot.
+    const foot = window.innerHeight - 14;
+    const box = vi.spyOn(seat, 'getBoundingClientRect').mockReturnValue({ top: foot - 34, bottom: foot, left: 0, right: 340, width: 340, height: 34, x: 0, y: foot - 34, toJSON: () => ({}) });
+    Object.defineProperty(plate, 'offsetHeight', { configurable: true, get: () => 66 });
+    rerender(renderPlate('HASHRATE SAYS FIVE LINES'));
+    expect(box).toHaveBeenCalledTimes(1);
+    expect(plate.dataset.hudGlossPlate).toBe('above');
+    expect([plate.style.top, plate.style.bottom]).toEqual(['', '0px']);
+    // Re-renders that light nothing new read nothing.
+    rerender(renderPlate('HASHRATE SAYS FIVE LINES'));
+    expect(box).toHaveBeenCalledTimes(1);
+    // A short gloss on a card high on the stage hangs again.
+    box.mockReturnValue({ top: 300, bottom: 334, left: 0, right: 340, width: 340, height: 34, x: 0, y: 300, toJSON: () => ({}) });
+    rerender(renderPlate('KEY SAYS ONE LINE'));
+    expect(plate.dataset.hudGlossPlate).toBe('below');
+    expect([plate.style.top, plate.style.bottom]).toEqual(['0px', '']);
   });
 });
 

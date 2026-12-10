@@ -86,7 +86,7 @@ import type {
 } from '../../derives/blockProducers.derive';
 import { midTruncate } from './cellFormat';
 import { idHead } from '../../derives/idHead.derive';
-import { GlossLine, GlossMark, useGlossRows, type RowAnswer } from './glossLine';
+import { GlossMark, GlossPlate, useGlossRows, type RowAnswer } from './glossLine';
 import { HudAge } from './hudClock';
 import PhoneEntityCard from './PhoneEntityCard';
 import { cohortCardPages } from '../../derives/entityCardPages.derive';
@@ -210,9 +210,19 @@ export interface MinerNodeCardProps {
   phoneMeasure?: PhoneCardMeasure | null;
 }
 
-/** The footer's line keeps the footer's own type; a gloss in it reads one ink
- *  up, so a sentence a reader asked for is not set as quietly as a footnote. */
-const FOOTER_GLOSS_LINE: CSSProperties = { lineHeight: 1.4 };
+/** The footer plate's whole look — ground, edge, cut, padding, type — worn by
+ *  its own sentence and by a lit row's gloss over it alike (`GlossPlate`), so
+ *  the gloss reads as the footer speaking. A gloss reads one ink up, so a
+ *  sentence a reader asked for is not set as quietly as a footnote. */
+const FOOTER_PLATE: CSSProperties = {
+  padding: '5px 12px 6px 14px',
+  fontFamily: HUD_FONTS.tech,
+  fontSize: HUD_TYPE.micro,
+  letterSpacing: 1.2,
+  lineHeight: 1.4,
+  color: HUD_COLORS.dim,
+  ...spatialPlate(HUD_COLORS.dim),
+};
 
 /**
  * Each row's sentence (T34c): what the row's `title` used to say, word for
@@ -781,33 +791,20 @@ export default function MinerNodeCard({
           is a machine and a cohort is a set of them. What may stand above is
           one of its MACHINES, and the honest count of the ones we have seen is
           none of them. */}
-      <div
-        data-miner-probe-footer
-        style={{
-          ...stackedSatelliteBase,
-          padding: '5px 12px 6px 14px',
-          fontFamily: HUD_FONTS.tech,
-          fontSize: HUD_TYPE.micro,
-          letterSpacing: 1.2,
-          lineHeight: 1.4,
-          color: HUD_COLORS.dim,
-          ...spatialPlate(HUD_COLORS.dim),
-        }}
+      {/* The footer's own sentence at rest; a row's gloss, when one is lit,
+          in a plate of the footer's own laid OVER it (U-40) — so the footer
+          costs no room for the sentences it can be asked for, and a gloss is
+          ink, never layout. It hangs below the card, or rises over the plates
+          above where the card stands in the bottom band. */}
+      <GlossPlate
+        id={rows.glossId}
+        gloss={(rows.hot && glosses[rows.hot]) || null}
+        plateStyle={FOOTER_PLATE}
+        attributes={{ 'data-miner-probe-footer': true }}
       >
-        {/* The footer's own sentence at rest, a row's gloss when one is lit —
-          in one cell as tall as the longest of them, so a gloss never grows
-          the card (T34c). */}
-        <GlossLine
-          id={rows.glossId}
-          gloss={rows.hot && glosses[rows.hot] ? <span style={{ color: HUD_COLORS.ink }}>{glosses[rows.hot]}</span> : null}
-          lineStyle={FOOTER_GLOSS_LINE}
-          wrap
-          reserve={Object.values(glosses).filter((text): text is string => Boolean(text))}
-        >
-          POSITION IS SCENE PLACEMENT · NONE OF ITS NODES OBSERVED · ITS MACHINES
-          MAY ALSO STAND AS PEERS ABOVE
-        </GlossLine>
-      </div>
+        POSITION IS SCENE PLACEMENT · NONE OF ITS NODES OBSERVED · ITS MACHINES
+        MAY ALSO STAND AS PEERS ABOVE
+      </GlossPlate>
     </div>
   );
 }
