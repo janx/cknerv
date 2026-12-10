@@ -1156,3 +1156,47 @@ describe('the phone bar', () => {
     expect(menu.querySelector('[data-cell-display-control]')).not.toBeNull();
   });
 });
+
+// M-2, M-3 (T31): the PANELS menu was 96 % opaque (CKB·01's tip ghosted
+// through its first row, L* 33 against 10), and it stayed open over a press on
+// QUALITY, whose press stops its own propagation before `document` hears it.
+describe('StatusStrip — the PANELS menu is a surface (M-2, M-3)', () => {
+  it('stands on an opaque ground', () => {
+    const { container } = render(<StatusStrip panelControls={panelControls} onPanelVisibilityChange={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Configure HUD panels, 4 of 4 visible' }));
+    const menu = container.querySelector<HTMLElement>('[data-panel-visibility-menu]');
+    expect(menu?.style.background).toBe('rgb(2, 3, 10)');
+  });
+
+  it('closes through its presence on a press on a QUALITY tier, and the tier is still chosen', () => {
+    vi.useFakeTimers();
+    try {
+      setQualityMode('auto');
+      const { container } = render(<StatusStrip panelControls={panelControls} onPanelVisibilityChange={() => {}} />);
+      const toggle = screen.getByRole('button', { name: 'Configure HUD panels, 4 of 4 visible' });
+      fireEvent.click(toggle);
+      const menu = () => container.querySelector<HTMLElement>('[data-panel-visibility-menu]');
+      expect(menu()?.dataset.presence).toBe('entering');
+      const med = container.querySelector('[data-quality-option="med"]') as HTMLElement;
+      fireEvent.pointerDown(med);
+      fireEvent.click(med);
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+      expect(menu()?.dataset.presence).toBe('leaving');
+      expect(getQualityRuntimeSnapshot().mode).toBe('med');
+      act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
+      expect(menu()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('listens for the press outside in capture, as it listens for Escape', () => {
+    const add = vi.spyOn(document, 'addEventListener');
+    render(<StatusStrip panelControls={panelControls} onPanelVisibilityChange={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Configure HUD panels, 4 of 4 visible' }));
+    const pointer = add.mock.calls.filter(([type]) => type === 'pointerdown');
+    expect(pointer.length).toBeGreaterThan(0);
+    expect(pointer.every(([, , options]) => options === true)).toBe(true);
+    add.mockRestore();
+  });
+});

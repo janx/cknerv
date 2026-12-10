@@ -204,10 +204,17 @@ function PanelVisibilityControl({ panels, onChange, compact = false, menuOffset 
       event.preventDefault();
       setOpen(false);
     };
-    document.addEventListener('pointerdown', closeOutside);
+    // …and a press outside it is heard in CAPTURE too. In bubble it never
+    // arrived from the controls that matter most: QUALITY, STAGE CELLS, BUILD,
+    // a DAO figure and a card's × each stop their press's propagation, and
+    // React stops the native event at its root with it — so the menu stayed
+    // open over the next thing pressed (M-3, measured: still open after a
+    // click on QUALITY). Capture hears the press first and closes the menu
+    // through its presence; the press goes on to do what it was for.
+    document.addEventListener('pointerdown', closeOutside, true);
     document.addEventListener('keydown', closeOnEscape, true);
     return () => {
-      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('pointerdown', closeOutside, true);
       document.removeEventListener('keydown', closeOnEscape, true);
     };
   }, [open]);
@@ -320,7 +327,11 @@ function PanelVisibilityControl({ panels, onChange, compact = false, menuOffset 
             boxSizing: 'border-box',
             padding: '7px 8px 8px',
             border: `1px solid ${rgba(HUD_COLORS.orange, 0.34)}`,
-            background: rgba(HUD_COLORS.stageGround, 0.96),
+            // OPAQUE. The menu drops over CKB·01, and at 96 % the tip's 22 px
+            // hero numeral ghosted through its first row — measured L* 33
+            // under the row against 10 over the ground (M-2). A menu is read
+            // in the moment it is open; nothing under it is.
+            background: HUD_COLORS.stageGround,
             boxShadow: `0 8px 28px ${rgba(HUD_COLORS.ground, 0.72)}, 0 0 18px ${rgba(HUD_COLORS.orange, 0.08)}`,
             // THE FLOATING CUT, not two brackets. `primitives.tsx` states the
             // shape grammar in four forms and this menu was wearing the wrong
