@@ -814,6 +814,16 @@ function PhoneSourceWord({ source }: { source: EnrichmentSourceStatus }) {
   const lag = source.lag_blocks == null ? '' : ` · LAG ${source.lag_blocks}`;
   // The fault's cause after its word (T34d), the same ellipsis cutting it
   // where the bar runs out: on a phone a tooltip is nowhere at all.
+  //
+  // ⚠️ AND THE ELLIPSIS IS THE INK OF WHAT IT CUTS (U-43). The browser draws
+  // the `…` in its clipping box's colour, so one box in the status hue cut a
+  // dim cause with a red `…` — a fragment of alarm hung off the quiet half.
+  // While a cause is printed the word and the cause clip in boxes of their
+  // own: the cause, dim, gives way first and to nothing; the word never
+  // shrinks before it, and only where the bar is narrower than the word
+  // itself (a 320-px phone and `INCOMPATIBLE · LAG 0`) is it cut, in its own
+  // hue. Still one ellipsis on the bar. A word with no cause is the box it
+  // always was.
   const cause = enrichmentFaultCause(source);
   return (
     <span
@@ -837,10 +847,30 @@ function PhoneSourceWord({ source }: { source: EnrichmentSourceStatus }) {
     >
       <span aria-hidden="true" style={{ flex: '0 0 auto', width: 6, height: 6, borderRadius: '50%', background: color, boxShadow: `0 0 6px ${color}` }} />
       <span style={{ flex: '0 0 auto' }}>{source.source.toUpperCase()}</span>
-      <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color }}>
-        {source.status.toUpperCase()}{lag}
-        {cause ? <span data-enrichment-cause style={{ color: HUD_COLORS.dim }}>{` · ${cause}`}</span> : null}
-      </span>
+      {cause ? (
+        <span data-phone-enrichment-clip style={{ display: 'flex', minWidth: 0, overflow: 'hidden', whiteSpace: 'nowrap' }}>
+          <span
+            data-phone-enrichment-status
+            style={{ flex: '0 0 auto', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color }}
+          >
+            {source.status.toUpperCase()}{lag}
+          </span>
+          {/* Its own block now, so the space that leads ` · ` would be
+              stripped at its line's start: the spaces are kept (`preserve`),
+              the line still never wraps (`nowrap` first, then the collapse
+              longhand over it). */}
+          <span
+            data-enrichment-cause
+            style={{ flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', whiteSpaceCollapse: 'preserve', color: HUD_COLORS.dim }}
+          >
+            {` · ${cause}`}
+          </span>
+        </span>
+      ) : (
+        <span data-phone-enrichment-clip style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color }}>
+          {source.status.toUpperCase()}{lag}
+        </span>
+      )}
     </span>
   );
 }

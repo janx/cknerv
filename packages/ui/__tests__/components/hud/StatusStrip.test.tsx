@@ -1255,4 +1255,46 @@ describe('StatusStrip — the index\'s fault says why', () => {
     expect(word.textContent).toBe('CKBADGERINCOMPATIBLE · BLOCK 7 HASH DIFFERS BETWEEN CKB AND CKBADGER');
     expect(word.hasAttribute('title')).toBe(false);
   });
+
+  // U-43 (batch H, G-c): the browser draws an ellipsis in its clipping box's
+  // colour. A cause being cut is cut in the cause's ink, never the status red;
+  // the status word keeps its hue (and, on a bar narrower than the word, is cut
+  // in it); a word with no cause is unchanged.
+  it('cuts a cause in the cause\'s ink, and keeps the status word its hue', () => {
+    const ink = (color: string) => { const probe = document.createElement('i'); probe.style.color = color; return probe.style.color; };
+    const clips = (element: HTMLElement) => element.style.textOverflow === 'ellipsis' && element.style.overflow === 'hidden' && element.style.whiteSpace === 'nowrap';
+    for (const [status, hue] of [['error', HUD_COLORS.danger], ['incompatible', HUD_COLORS.danger], ['stale', HUD_COLORS.caution]] as const) {
+      const { container, unmount } = render(
+        <StatusStrip enrichmentSource={source(status, 'could not connect to ckbadger')} onPanelVisibilityChange={() => {}} phone />,
+      );
+      const clip = container.querySelector<HTMLElement>('[data-phone-enrichment-clip]')!;
+      const [word, cause] = Array.from(clip.children) as HTMLElement[];
+      // Two clipping boxes, each drawing its own ellipsis in its own ink: the
+      // word in its hue, the cause in dim — and the box round them draws none.
+      expect(clip.style.textOverflow, status).toBe('');
+      expect(word.hasAttribute('data-phone-enrichment-status'), status).toBe(true);
+      expect(clips(word), status).toBe(true);
+      expect(word.style.color, status).toBe(ink(hue));
+      expect(cause.hasAttribute('data-enrichment-cause'), status).toBe(true);
+      expect(clips(cause), status).toBe(true);
+      expect(cause.style.color, status).toBe(ink(HUD_COLORS.dim));
+      // The cause gives way first, and to nothing; the word never shrinks
+      // before it, and is cut only past the bar's own width.
+      expect(word.style.flex, status).toBe('0 0 auto');
+      expect(word.style.maxWidth, status).toBe('100%');
+      expect(cause.style.flex, status).toBe('0 1 auto');
+      expect(['0', '0px'], status).toContain(cause.style.minWidth);
+      expect(clip.textContent, status).toBe(`${status.toUpperCase()} · COULD NOT CONNECT TO CKBADGER`);
+      unmount();
+    }
+    // No cause: one box in the status hue, the word as it always was.
+    const { container } = render(
+      <StatusStrip enrichmentSource={source('ready', 'Enhanced context')} onPanelVisibilityChange={() => {}} phone />,
+    );
+    const clip = container.querySelector<HTMLElement>('[data-phone-enrichment-clip]')!;
+    expect(clips(clip)).toBe(true);
+    expect(clip.style.color).toBe(ink(HUD_COLORS.nominal));
+    expect(clip.children).toHaveLength(0);
+    expect(clip.textContent).toBe('READY');
+  });
 });
