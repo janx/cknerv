@@ -12,6 +12,7 @@ import {
   orbitCameraSuspendsPicking,
   orbitGestureHeld,
   orbitGestureSuppressesPointerAction,
+  orbitHoverResync,
   orbitInMotion,
   settleOrbitCameraFrame,
 } from '../src/orbit-gesture-state';
@@ -280,5 +281,49 @@ describe('orbit motion window', () => {
     expect(orbitInMotion(state)).toBe(true);
     expect(settleOrbitCameraFrame(state)).toBe(false);
     expect(orbitInMotion(state)).toBe(false);
+  });
+});
+
+// H-6: a camera that moves under a still pointer sends no pointer event, so
+// the hover stayed on the Cell that slid away and nothing lit under the
+// pointer once the glide settled. The stage re-asks the pointer on each EDGE
+// of the picking suspension — and only there.
+describe('a hover that follows the camera', () => {
+  it('re-asks the pointer where suspension begins and where it lifts, never between', () => {
+    for (const pointer of ['mouse', 'pen', undefined]) {
+      expect(orbitHoverResync(false, true, pointer)).toBe(true);
+      expect(orbitHoverResync(true, false, pointer)).toBe(true);
+      expect(orbitHoverResync(true, true, pointer)).toBe(false);
+      expect(orbitHoverResync(false, false, pointer)).toBe(false);
+    }
+  });
+
+  it('never asks for a finger: a touch has no hover to follow', () => {
+    expect(orbitHoverResync(false, true, 'touch')).toBe(false);
+    expect(orbitHoverResync(true, false, 'touch')).toBe(false);
+  });
+
+  it('asks exactly twice for a wheel notch: once as the camera jumps, once as it settles', () => {
+    // The probe that found H-6: four notches with the pointer still. Zoom is
+    // not damped, so a notch is one frame of motion and three still frames.
+    const state = createOrbitGestureState();
+    let was = false;
+    const asks: number[] = [];
+    const frame = (n: number, changed: boolean, driftPx: number) => {
+      if (changed) noteOrbitCameraChange(state);
+      settleOrbitCameraFrame(state, driftPx);
+      const suspended = orbitCameraSuspendsPicking(state);
+      // A wheel event carries no pointerType: it is the mouse's.
+      if (orbitHoverResync(was, suspended, undefined)) asks.push(n);
+      was = suspended;
+    };
+    beginOrbitGesture(state);
+    changeOrbitGesture(state);
+    endOrbitGesture(state, 0);
+    frame(1, true, 40);
+    frame(2, false, 0);
+    frame(3, false, 0);
+    frame(4, false, 0);
+    expect(asks).toEqual([1, 2]);
   });
 });

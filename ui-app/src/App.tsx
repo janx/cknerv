@@ -23,6 +23,7 @@ import * as THREE from 'three';
 import {
   AdaptiveQualityController,
   applyStageHeld,
+  eventPointerType,
   beginBootPhase,
   BootFrameSentinel,
   BootViewSentinel,
@@ -183,6 +184,7 @@ import {
   orbitCameraSuspendsPicking,
   orbitGestureHeld,
   orbitGestureSuppressesPointerAction,
+  orbitHoverResync,
   orbitInMotion,
   settleOrbitCameraFrame,
   type OrbitGestureState,
@@ -325,7 +327,9 @@ function CameraMotionSentinel({
   motionActiveRef: { current: boolean };
 }) {
   const driftRef = useRef(createOrbitCameraDrift());
-  useFrame(({ camera, size }) => {
+  // The suspension verdict the last frame settled, so its EDGES can be told.
+  const wasSuspendedRef = useRef(false);
+  useFrame(({ camera, size, events, internal }) => {
     const gesture = gestureRef.current;
     // The orbit target is where translation becomes pixels: it is the depth
     // the reader is looking at, and the pivot the tail is decaying around.
@@ -337,9 +341,20 @@ function CameraMotionSentinel({
       orbitCameraDriftPx(driftRef.current, camera, target, size.height),
     );
     const automation = automationActiveRef.current;
-    pickingSuspendedRef.current = orbitCameraSuspendsPicking(gesture)
-      || automation;
+    const suspended = orbitCameraSuspendsPicking(gesture) || automation;
+    pickingSuspendedRef.current = suspended;
     motionActiveRef.current = orbitInMotion(gesture) || automation;
+    // A hover that follows the camera (H-6): on each edge of the suspension,
+    // re-ask the pointer that did not move — after both verdicts are written,
+    // so the picker reads this frame's. See `orbitHoverResync`.
+    if (orbitHoverResync(
+      wasSuspendedRef.current,
+      suspended,
+      eventPointerType(internal.lastEvent.current),
+    )) {
+      events.update?.();
+    }
+    wasSuspendedRef.current = suspended;
   });
   return null;
 }

@@ -345,6 +345,27 @@ describe('HudOverlay wiring', () => {
     expect(APP_SOURCE).not.toMatch(/settleOrbitCameraFrame\(\s*gesture\s*\)/);
   });
 
+  it('re-asks the still pointer on each edge of the suspension, after both verdicts are written', () => {
+    // H-6: the rule is `orbitHoverResync` (tested in orbit-gesture-state);
+    // what only this file can show is that the sentinel runs it, through R3F's
+    // own replay of the last pointer event, on the verdict it has just written.
+    const sentinel = APP_SOURCE.slice(
+      APP_SOURCE.indexOf('function CameraMotionSentinel('),
+      APP_SOURCE.indexOf('function BlockWindowSentinel('),
+    );
+    expect(sentinel).toContain('useFrame(({ camera, size, events, internal }) => {');
+    expect(sentinel).toMatch(
+      /if \(orbitHoverResync\(\s*wasSuspendedRef\.current,\s*suspended,\s*eventPointerType\(internal\.lastEvent\.current\),\s*\)\) \{\s*events\.update\?\.\(\);\s*\}\s*wasSuspendedRef\.current = suspended;/,
+    );
+    const writes = sentinel.indexOf('pickingSuspendedRef.current = suspended;');
+    const motion = sentinel.indexOf('motionActiveRef.current = orbitInMotion(gesture) || automation;');
+    const ask = sentinel.indexOf('events.update?.()');
+    expect(writes).toBeGreaterThan(-1);
+    expect(motion).toBeGreaterThan(-1);
+    expect(ask).toBeGreaterThan(writes);
+    expect(ask).toBeGreaterThan(motion);
+  });
+
   it('keeps motion windows out of the adaptive-quality sample', () => {
     // The sampler reads the sentinel's second verdict — the picking OR
     // widened by the un-moved press — through the same kind of ref replay

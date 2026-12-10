@@ -242,6 +242,35 @@ export function orbitCameraSuspendsPicking(state: OrbitGestureState): boolean {
 }
 
 /**
+ * Whether the stage should ASK THE POINTER AGAIN this frame (H-6).
+ *
+ * Hover is written only from pointer events, and a camera moving under a
+ * still pointer sends none. So a wheel zoom slid the hovered Cell out from
+ * under the pointer with its bloom and the hand still on it while the Cell
+ * now under the pointer stayed dark, and a glide that settled with the
+ * pointer resting on a Cell lit nothing until the mouse moved a pixel: for a
+ * second or two the highlight said "what I was pointing at".
+ *
+ * So on each EDGE of the picking suspension the stage replays the last
+ * pointer event through R3F (`events.update()`), and the two edges do the two
+ * halves with no new machinery: where suspension BEGINS, the suspended picker
+ * answers the replay with nothing and its own pointer-out retracts the bloom;
+ * where it LIFTS, the picker answers again and whatever is under the pointer
+ * now — a Cell, a peer, the anchor — answers it. Once per edge, never a frame
+ * more: the suspension exists so that a moving camera costs no probes.
+ *
+ * ⚠️ Never for a finger. A touch has no hover (T1's rule), and replaying a
+ * lifted finger's last position would light the Cell it left behind.
+ */
+export function orbitHoverResync(
+  wasSuspended: boolean,
+  suspended: boolean,
+  pointerType: string | undefined,
+): boolean {
+  return wasSuspended !== suspended && pointerType !== 'touch';
+}
+
+/**
  * Whether the frame that just settled lies inside a MOTION WINDOW: a pointer
  * gesture is held (`start` to `end` — a press that has not yet moved the
  * camera included), or the camera moved during that frame, by the hand or by
