@@ -22,7 +22,8 @@ import { ecgCondition, expectedBlockMs, windowMeanMs, ECG_WINDOW, type EcgCondit
 import { alertLevel, reorgAlertStanding } from '../../derives/alertLevel';
 import { useHeldAlert } from '../../hooks/useHeldAlert';
 import { hudDocumentTitle, titleTipFrozen } from '../../derives/documentTitle.derive';
-import { presenceMounted, usePresenceSlot, type PresencePhase } from '../../hooks/usePresence';
+import { presenceMounted, usePresence, usePresenceSlot, type PresencePhase } from '../../hooks/usePresence';
+import { RailMembershipFlip, railArrival } from './railFlip';
 import type { CellsStats } from '../../derives/cellsStats.derive';
 import type { CellPopulationFieldModel } from '../../derives/cellPopulationField.derive';
 import type { BlockProducerView } from '../../derives/blockProducers.derive';
@@ -916,6 +917,39 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [phone, bootRitual, bootRoster, bootLate, bootCounting, bootWaiting, bootLit]);
 
+  // ——— A RAIL THAT CHANGES IS NOT A CUT (C-5) ——————————————————————————————
+  //
+  // Every rail panel was `visible ? <panel/> : null`: summoned from PANELS it
+  // stood whole in a frame, dismissed it was gone in a frame, and whatever sat
+  // under it in the rail jumped by its height (lane A, 9). Each desktop rail
+  // panel now has a presence of its own (`usePresence`): it arrives lit from
+  // the ghost on `reveal`, leaves on `flip` and is unmounted after, and
+  // `railArrival` says what that asks of its wrapper on top of the count-off's
+  // dress. The panels that stay travel to their new places on `seat`
+  // (`RailMembershipFlip`, keyed on which panels stand in the rails). A
+  // phone's sheet is not a rail and keeps its own rules.
+  const railPresence = {
+    chain: usePresence(chainPanelVisible),
+    stage: usePresence(panelVisibility.stage),
+    render: usePresence(panelVisibility.render),
+    dao: usePresence(daoPanelVisible),
+    pulse: usePresence(panelVisibility.pulse),
+    peers: usePresence(panelVisibility.peers),
+    cells: usePresence(panelVisibility.cells),
+  };
+  const railHas = (id: keyof typeof railPresence): boolean => presenceMounted(railPresence[id]);
+  const railPanelStyle = (
+    id: keyof typeof railPresence,
+    base?: CSSProperties,
+  ): CSSProperties => ({ ...bootPanelStyle(id, base), ...railArrival(railPresence[id]) });
+  const railPanelAttributes = (id: keyof typeof railPresence) => ({
+    'data-presence': railPresence[id],
+    ...(railPresence[id] === 'leaving' ? { 'aria-hidden': true } : {}),
+  });
+  const railMembership = phone
+    ? ''
+    : `${(['chain', 'stage', 'render', 'dao', 'pulse'] as const).filter(railHas).join(',')}|${(['peers', 'cells'] as const).filter(railHas).join(',')}`;
+
   // Menu order is module-number order — the codes ARE the registry, so the
   // list reads 01→08 regardless of which rail a panel docks on, and ·06 is in
   // it: the Jukebox chip is app-side but it wears a module code, and a
@@ -1299,6 +1333,7 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
     railScrolls,
     bootLit,
     sheet,
+    railMembership,
   ]);
 
   /** Everything the strip is told that is not which layout to wear — built
@@ -1466,6 +1501,7 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
       data-stream-phase={streamPhase ?? undefined}
       data-hud-boot={bootWaiting ? 'waiting' : bootCounting ? 'counting' : 'done'}
     >
+      <RailMembershipFlip membership={railMembership} reduced={reduced} root={rootRef} />
       <div style={SCAN_STYLE} />
       {/* Chrome and safety surfaces are exempt from the ritual: a status
           strip, an alert, a frozen-stream banner and a backfill readout are
@@ -1579,30 +1615,31 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
           it is an overlay and clears nobody. */}
       <WarningBar level={alert.level} trigger={alert.trigger} reducedMotion={reduced} top={alarmTop} />
       {/* The rails are the `rails` class's alone: a phone has none. */}
-      {!phone && (chainPanelVisible
-      || panelVisibility.stage
-      || panelVisibility.render
-      || daoPanelVisible
-      || panelVisibility.pulse) ? (
+      {!phone && (railHas('chain')
+      || railHas('stage')
+      || railHas('render')
+      || railHas('dao')
+      || railHas('pulse')) ? (
         <div
           ref={leftRailRef}
           data-hud-left-rail
           style={{ ...LEFT_HUD_STYLE, top: contentTop, maxWidth: viewportMinusSafeArea('width', 28), transition: railTravel }}
         >
-          {chainPanelVisible || panelVisibility.stage || panelVisibility.render ? (
+          {railHas('chain') || railHas('stage') || railHas('render') ? (
             <div
               className="cknerv-chain-cluster"
               data-hud-chain-cluster
-              style={chainPanelVisible
+              style={railHas('chain')
                 ? CHAIN_CLUSTER_HEAD_STYLE[railsCollapsed ? 'folded' : 'full']
                 : CHAIN_CLUSTER_STYLE}
             >
-              {chainPanelVisible ? (
+              {railHas('chain') ? (
                 <div
                   className="cknerv-chain-panel-scroll"
                   data-hud-panel="chain"
                   data-chain-panel-scroll
-                  style={bootPanelStyle('chain', PANEL_SCROLL_STYLE)}
+                  {...railPanelAttributes('chain')}
+                  style={railPanelStyle('chain', PANEL_SCROLL_STYLE)}
                 >
                   <BlockchainReadout
                     chain={chainReadout}
@@ -1624,11 +1661,12 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
               ) : null}
               {/* The two opt-in dev instruments dock in a row beside CKB·01,
                   keeping the bottom-right corner free for the Jukebox chip. */}
-              {panelVisibility.stage ? (
+              {railHas('stage') ? (
                 <div
                   className="cknerv-chain-panel-scroll"
                   data-hud-panel="stage"
-                  style={bootPanelStyle('stage', PANEL_SCROLL_STYLE)}
+                  {...railPanelAttributes('stage')}
+                  style={railPanelStyle('stage', PANEL_SCROLL_STYLE)}
                 >
                   <StageCapacityPanel
                     stats={cellsStats}
@@ -1640,27 +1678,29 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
                   />
                 </div>
               ) : null}
-              {panelVisibility.render ? (
+              {railHas('render') ? (
                 <div
                   className="cknerv-chain-panel-scroll"
                   data-hud-panel="render"
-                  style={bootPanelStyle('render', PANEL_SCROLL_STYLE)}
+                  {...railPanelAttributes('render')}
+                  style={railPanelStyle('render', PANEL_SCROLL_STYLE)}
                 >
                   <RenderStatsPanel style={PANEL_FLOW} />
                 </div>
               ) : null}
             </div>
           ) : null}
-          {daoPanelVisible || panelVisibility.pulse ? (
+          {railHas('dao') || railHas('pulse') ? (
             <div
               data-hud-bottom-stack
               style={BOTTOM_STACK_STYLE}
             >
-              {daoPanelVisible ? (
+              {railHas('dao') ? (
                 <div
                   className="cknerv-chain-panel-scroll"
                   data-hud-panel="dao"
-                  style={bootPanelStyle('dao', DAO_PANE_STYLE)}
+                  {...railPanelAttributes('dao')}
+                  style={railPanelStyle('dao', DAO_PANE_STYLE)}
                 >
                   <DaoStatePanel
                     source={enrichmentSource}
@@ -1669,11 +1709,12 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
                   />
                 </div>
               ) : null}
-              {panelVisibility.pulse ? (
+              {railHas('pulse') ? (
                 <div
                   data-hud-panel="pulse"
                   data-hud-pulse-anchor
-                  style={bootPanelStyle('pulse', PULSE_ANCHOR_STYLE)}
+                  {...railPanelAttributes('pulse')}
+                  style={railPanelStyle('pulse', PULSE_ANCHOR_STYLE)}
                 >
                   <BlockCadenceEcg
                     intervalsMs={chain.recent_block_intervals_ms}
@@ -1695,7 +1736,7 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
       {/* MESH RAIL — fixed summary telemetry only. Cell, peer and local-node
           detail all follow their entity in scene space now; nothing docks
           beside a summary here any more. */}
-      {!phone && (panelVisibility.cells || panelVisibility.peers) ? (
+      {!phone && (railHas('cells') || railHas('peers')) ? (
         <div ref={railRef} className="cknerv-mesh-rail" style={railStyle}>
           {/* ⭐ PEER·02 STANDS OVER CELL·03, which is a swap and not a
               preference. The eye reads this rail top-down, so the codes on it
@@ -1708,13 +1749,13 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
               is an identity that lives in memory notes, tests and the panel
               menu — moving one to make a position tidy is the tail wagging the
               dog (the user's D-17). */}
-          {panelVisibility.peers ? (
-            <div data-hud-panel="peers" style={bootPanelStyle('peers')}>
+          {railHas('peers') ? (
+            <div data-hud-panel="peers" {...railPanelAttributes('peers')} style={railPanelStyle('peers')}>
               <NetworkPanel summary={summary} consensus={consensus} syncRatio={syncRatio} enrichmentSource={enrichmentSource} networkAtlas={networkAtlas} producers={producerView} dense={railsCollapsed} style={PANEL_FLOW} />
             </div>
           ) : null}
-          {panelVisibility.cells ? (
-            <div data-hud-panel="cells" style={bootPanelStyle('cells')}>
+          {railHas('cells') ? (
+            <div data-hud-panel="cells" {...railPanelAttributes('cells')} style={railPanelStyle('cells')}>
               <CellsPanel
                 stats={cellsStats}
                 churn={churn}

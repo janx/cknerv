@@ -993,6 +993,10 @@ describe('HudOverlay', () => {
   });
 
   it('controls each main panel independently from the top-bar menu', () => {
+    // A panel switched off fades on `flip` before it leaves the rail (C-5,
+    // T27): each removal is read once that fade has run.
+    vi.useFakeTimers();
+    const gone = () => act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
     const { container, getByRole } = render(
       <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} />,
     );
@@ -1004,6 +1008,7 @@ describe('HudOverlay', () => {
     fireEvent.click(getByRole('menuitemcheckbox', {
       name: 'COMMON KNOWLEDGE BASE panel',
     }));
+    gone();
 
     expect(container.querySelector('[data-hud-panel="chain"]')).toBeNull();
     expect(container.querySelector('[data-hud-panel="pulse"]')).not.toBeNull();
@@ -1020,11 +1025,13 @@ describe('HudOverlay', () => {
     })).not.toBeNull();
 
     fireEvent.click(getByRole('menuitemcheckbox', { name: 'CELL MESH panel' }));
+    gone();
     expect(container.querySelector('[data-hud-panel="cells"]')).toBeNull();
     expect(container.querySelector('[data-hud-panel="peers"]')).not.toBeNull();
     expect(container.querySelector('.cknerv-mesh-rail')).not.toBeNull();
 
     fireEvent.click(getByRole('menuitemcheckbox', { name: 'PULSE panel' }));
+    gone();
     expect(container.querySelector('[data-hud-left-rail]')).toBeNull();
     expect(container.querySelector('[data-hud-panel="peers"]')).not.toBeNull();
 
@@ -1037,11 +1044,14 @@ describe('HudOverlay', () => {
     fireEvent.click(getByRole('menuitemcheckbox', { name: 'RENDER STATS panel' }));
     expect(container.querySelector('[data-hud-panel="render"]')).not.toBeNull();
     fireEvent.click(getByRole('menuitemcheckbox', { name: 'STAGE SAMPLE panel' }));
+    gone();
     expect(container.querySelector('[data-hud-panel="stage"]')).toBeNull();
     fireEvent.click(getByRole('menuitemcheckbox', { name: 'RENDER STATS panel' }));
+    gone();
     expect(container.querySelector('[data-hud-left-rail]')).toBeNull();
 
     fireEvent.click(getByRole('menuitemcheckbox', { name: 'PEER MESH panel' }));
+    gone();
     expect(container.querySelector('.cknerv-mesh-rail')).toBeNull();
     expect(container.querySelector('[data-panel-visibility-menu]')).not.toBeNull();
     expect(container.textContent).toContain('CKNERV');
@@ -1155,6 +1165,8 @@ describe('HudOverlay', () => {
       name: 'Configure HUD panels, 6 of 8 visible',
     }));
     fireEvent.click(getByRole('menuitemcheckbox', { name: 'NERVOS DAO panel' }));
+    // It fades on `flip` before it leaves the rail (C-5, T27).
+    act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
     expect(container.querySelector('[data-hud-panel="dao"]')).toBeNull();
     expect(container.querySelector('[data-hud-panel="chain"]')).not.toBeNull();
   });
@@ -3164,5 +3176,138 @@ describe('HudOverlay — an outage that ends (C-9)', () => {
     expect(document.title).toBe(tip);
     rerender(<HudOverlay {...props()} streamHealth={node(null)} />);
     expect(document.title).toBe(tip);
+  });
+});
+
+import { RAIL_FLIP_TIMING, railArrival, railFlipDeltas, railFlipKeyframes } from '../../../src/components/hud/railFlip';
+import { HUD_LIGHT_KEYFRAME } from '../../../src/components/hud/hudTheme';
+
+// C-5 (T27): a panel summoned from PANELS stood whole in a frame, one switched
+// off was gone in a frame, and CELL·03 jumped ~260 px under a toggled PEER·02.
+describe('HudOverlay — a rail that changes is not a cut (C-5)', () => {
+  it('asks the wrapper for the ghost-to-lit arrival, the flip exit and the return, and nothing standing', () => {
+    expect(railArrival('entering')).toEqual({ animation: `${HUD_LIGHT_KEYFRAME} ${HUD_MOTION.reveal}ms ${HUD_MOTION.enterEase}` });
+    expect(railArrival('leaving')).toEqual({
+      opacity: 0,
+      transition: `opacity ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`,
+      pointerEvents: 'none',
+    });
+    expect(railArrival('returning')).toEqual({ transition: `opacity ${HUD_MOTION.reveal}ms ${HUD_MOTION.enterEase}` });
+    expect(railArrival('standing')).toEqual({});
+  });
+
+  it('carries back exactly the panels that stayed and moved, by where they stood', () => {
+    const before = new Map([['peers', { x: 1500, y: 64 }], ['cells', { x: 1500, y: 364 }]]);
+    const after = new Map([['cells', { x: 1500, y: 64 }]]);
+    expect(railFlipDeltas(before, after)).toEqual([{ id: 'cells', dx: 0, dy: 300 }]);
+    // An arrival is not a journey; nor is a sub-pixel settle.
+    expect(railFlipDeltas(new Map(), after)).toEqual([]);
+    expect(railFlipDeltas(new Map([['cells', { x: 1500, y: 64.3 }]]), after)).toEqual([]);
+    expect(railFlipKeyframes(0, 300)).toEqual([{ transform: 'translate(0px, 300px)' }, { transform: 'none' }]);
+    expect(RAIL_FLIP_TIMING).toEqual({ duration: HUD_MOTION.seat, easing: HUD_MOTION.enterEase });
+  });
+
+  // jsdom has no layout and no Web Animations: each rail panel is placed by its
+  // index among the rail's panels (300 px apart), and `animate` is recorded.
+  const placeRails = () => {
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const id = this.getAttribute('data-hud-panel');
+      const rail = this.closest('[data-hud-left-rail], .cknerv-mesh-rail');
+      if (!id || !rail) return { x: 0, y: 0, left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0, toJSON: () => ({}) } as DOMRect;
+      const index = Array.from(rail.querySelectorAll('[data-hud-panel]')).indexOf(this);
+      const y = 64 + index * 300;
+      return { x: 1500, y, left: 1500, top: y, width: 380, height: 280, right: 1880, bottom: y + 280, toJSON: () => ({}) } as DOMRect;
+    });
+    const calls: Array<[string | null, Keyframe[], KeyframeAnimationOptions]> = [];
+    const animate = vi.fn(function (this: HTMLElement, frames: Keyframe[], options: KeyframeAnimationOptions) {
+      calls.push([this.getAttribute('data-hud-panel'), frames, options]);
+      return {} as Animation;
+    });
+    Object.defineProperty(HTMLElement.prototype, 'animate', { value: animate, configurable: true, writable: true });
+    return { calls, restore: () => { rect.mockRestore(); delete (HTMLElement.prototype as { animate?: unknown }).animate; } };
+  };
+
+  it('lets a panel switched on after the count light from the ghost in place, the count untouched', () => {
+    vi.useFakeTimers();
+    const { container, getByRole } = render(
+      <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} />,
+    );
+    const root = container.firstElementChild as HTMLElement;
+    tick(BOOT_SETTLED_MS);
+    expect(root.dataset.hudBoot).toBe('done');
+    // Standing since the first frame: no arrival owed.
+    expect(wrapper(container, 'chain').dataset.presence).toBe('standing');
+    expect(wrapper(container, 'chain').style.animation).toBe('');
+    fireEvent.click(getByRole('button', { name: 'Configure HUD panels, 5 of 7 visible' }));
+    fireEvent.click(getByRole('menuitemcheckbox', { name: 'STAGE SAMPLE panel' }));
+    const stage = wrapper(container, 'stage');
+    expect(stage.dataset.presence).toBe('entering');
+    expect(stage.style.animation).toBe(`${HUD_LIGHT_KEYFRAME} ${HUD_MOTION.reveal}ms ${HUD_MOTION.enterEase}`);
+    expect(stage.style.opacity).toBe('1');
+    expect(root.dataset.hudBoot).toBe('done');
+  });
+
+  it('lets a panel switched off fade on flip, inert, and only then leave the rail', () => {
+    vi.useFakeTimers();
+    const { container, getByRole } = render(
+      <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} />,
+    );
+    tick(BOOT_SETTLED_MS);
+    fireEvent.click(getByRole('button', { name: 'Configure HUD panels, 5 of 7 visible' }));
+    fireEvent.click(getByRole('menuitemcheckbox', { name: 'PEER MESH panel' }));
+    const peersPanel = wrapper(container, 'peers');
+    expect(peersPanel).not.toBeNull();
+    expect(peersPanel.dataset.presence).toBe('leaving');
+    expect(peersPanel.style.opacity).toBe('0');
+    expect(peersPanel.style.transition).toBe(`opacity ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`);
+    expect(peersPanel.style.pointerEvents).toBe('none');
+    expect(peersPanel.getAttribute('aria-hidden')).toBe('true');
+    act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
+    expect(wrapper(container, 'peers')).toBeNull();
+  });
+
+  it('moves the panel under a leaving one to its new place on seat, by a transform that leaves nothing behind', () => {
+    vi.useFakeTimers();
+    const rails = placeRails();
+    try {
+      const { container, getByRole } = render(
+        <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} />,
+      );
+      tick(BOOT_SETTLED_MS);
+      fireEvent.click(getByRole('button', { name: 'Configure HUD panels, 5 of 7 visible' }));
+      fireEvent.click(getByRole('menuitemcheckbox', { name: 'PEER MESH panel' }));
+      // While PEER·02 fades it still holds its room: nothing has moved yet.
+      expect(rails.calls).toEqual([]);
+      act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
+      // It has gone: CELL·03 is laid out 300 px higher and travels there.
+      expect(rails.calls).toEqual([['cells', [{ transform: 'translate(0px, 300px)' }, { transform: 'none' }], { duration: HUD_MOTION.seat, easing: HUD_MOTION.enterEase }]]);
+      // The layout's place is the place: no transform is written on the panel.
+      expect(wrapper(container, 'cells').style.transform).toBe('');
+    } finally {
+      rails.restore();
+    }
+  });
+
+  it('lands the neighbour when motion has been asked to stop, and still fades the panel', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('prefers-reduced-motion'),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    vi.useFakeTimers();
+    const rails = placeRails();
+    try {
+      const { container, getByRole } = render(
+        <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} />,
+      );
+      fireEvent.click(getByRole('button', { name: 'Configure HUD panels, 5 of 7 visible' }));
+      fireEvent.click(getByRole('menuitemcheckbox', { name: 'PEER MESH panel' }));
+      expect(wrapper(container, 'peers').dataset.presence).toBe('leaving');
+      act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
+      expect(wrapper(container, 'peers')).toBeNull();
+      expect(rails.calls).toEqual([]);
+    } finally {
+      rails.restore();
+    }
   });
 });
