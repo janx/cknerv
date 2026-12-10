@@ -3057,6 +3057,26 @@ describe('HudOverlay — an outage that ends (C-9)', () => {
     }
   });
 
+  it('names the channels the outage was about in the band\'s order, whatever order they fell in', () => {
+    vi.useFakeTimers();
+    try {
+      const now = Date.now();
+      const three = (chainPhase: 'live' | 'retrying', cellsPhase: 'live' | 'retrying'): StreamHealthChannels => ({
+        chain: { phase: chainPhase, attempt: chainPhase === 'live' ? 0 : 1, lastMessageAtMs: now - 1_000, reason: chainPhase === 'live' ? null : 'closed' },
+        cells: { phase: cellsPhase, attempt: cellsPhase === 'live' ? 0 : 1, lastMessageAtMs: now - 1_000, reason: cellsPhase === 'live' ? null : 'closed' },
+      });
+      const { container, rerender } = render(<HudOverlay {...props()} streamHealth={three('live', 'live')} />);
+      rerender(<HudOverlay {...props()} streamHealth={three('live', 'retrying')} />);
+      rerender(<HudOverlay {...props()} streamHealth={three('retrying', 'retrying')} />);
+      act(() => { vi.advanceTimersByTime(HUD_MOTION.hold); });
+      rerender(<HudOverlay {...props()} streamHealth={three('live', 'live')} />);
+      expect(band(container)?.textContent).toContain('DATA PLANE LIVE');
+      expect(band(container)?.textContent).toContain('CHAIN + CELLS');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('lets a blip shorter than a hold go on the exit\'s fade, saying nothing about the ending', () => {
     vi.useFakeTimers();
     try {

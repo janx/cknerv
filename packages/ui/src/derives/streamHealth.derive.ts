@@ -308,6 +308,19 @@ export function deriveStreamHealthSummary(
   };
 }
 
+/** The order the band names channels in, whatever order they fell in: the
+ *  browser's three sockets as the summary lists them, then the node hop. */
+const STREAM_CHANNEL_ORDER: ReadonlyArray<keyof StreamHealthChannels> = ['chain', 'cells', 'semantics', 'node'];
+
+/** Every channel named in either list, once, in the band's order — the
+ *  channels an outage was about, gathered as they fell. */
+export function joinStreamChannels(
+  known: ReadonlyArray<keyof StreamHealthChannels>,
+  fell: ReadonlyArray<keyof StreamHealthChannels>,
+): Array<keyof StreamHealthChannels> {
+  return STREAM_CHANNEL_ORDER.filter((name) => known.includes(name) || fell.includes(name));
+}
+
 /** The channels an outage is about, by name, with no clock — what the band
  *  names when the outage ends (`DATA PLANE LIVE · CHAIN + CELLS`). */
 export function streamInterruptedChannels(

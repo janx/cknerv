@@ -9,6 +9,7 @@ import {
   NODE_STAMP_PUBLISH_STEP_MS,
   nodeStreamHealthLifecycleChanged,
   nodeStreamHealthNeedsPublish,
+  joinStreamChannels,
   streamInterruptedChannels,
   streamOutageEarnsRecovery,
   type NodeStreamHealth,
@@ -343,6 +344,13 @@ describe('an outage that ends', () => {
       semantics: health('retrying', 1),
     })).toEqual(['cells', 'semantics']);
     expect(streamInterruptedChannels({ chain: health('live', 1), cells: health('live', 1) })).toEqual([]);
+  });
+
+  it('gathers the channels an outage was about in the band\'s own order, not the order they fell in', () => {
+    expect(joinStreamChannels(['semantics'], ['cells'])).toEqual(['cells', 'semantics']);
+    expect(joinStreamChannels(['semantics', 'cells'], ['chain'])).toEqual(['chain', 'cells', 'semantics']);
+    expect(joinStreamChannels([], ['node', 'chain'])).toEqual(['chain', 'node']);
+    expect(joinStreamChannels(['cells'], ['cells'])).toEqual(['cells']);
   });
 
   it('lets the tab say FROZEN before a tip it can no longer vouch for', () => {

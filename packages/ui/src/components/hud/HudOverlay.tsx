@@ -77,6 +77,7 @@ import { useMediaQuery } from './useMediaQuery';
 import {
   deriveStreamHealthPhase,
   deriveStreamHealthSummary,
+  joinStreamChannels,
   streamInterruptedChannels,
   streamOutageEarnsRecovery,
   type StreamHealthChannels,
@@ -1176,14 +1177,16 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
     const id = setTimeout(() => setStreamRecovery(null), HUD_MOTION.linger);
     return () => clearTimeout(id);
   }, [streamFaultShown]);
-  // Which channels it was about — every one that fell during it, kept in the
-  // order the summary names them.
+  // Which channels it was about — every one that fell during it, named in the
+  // band's own order and not the order they fell in (measured live: a thaw
+  // read `SEMANTICS + CELLS + CHAIN`, where every other line of the band says
+  // `CHAIN + CELLS + SEMANTICS`).
   useEffect(() => {
     if (!streamFaultShown || !streamHealth) return;
     const fell = streamInterruptedChannels(streamHealth);
     const known = outageChannels.current;
     if (fell.every((name) => known.includes(name))) return;
-    outageChannels.current = [...known, ...fell.filter((name) => !known.includes(name))];
+    outageChannels.current = joinStreamChannels(known, fell);
   }, [streamFaultShown, streamHealth]);
   // The thaw's OWN render already knows: decided only in the effect, the band
   // was let go for a frame and taken back the next — a dip, measured live.
