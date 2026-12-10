@@ -1183,8 +1183,14 @@ export function injectHudTheme(doc: Document = document): void {
   const style = doc.createElement('style');
   style.id = HUD_THEME_STYLE_ID;
   const vars = Object.entries(HUD_COLORS).map(([k, v]) => `--hud-${k}:${v};`).join('');
+  // The label face may already stand, put in by the view chunk ahead of the
+  // rest (`primeHudLabelFace`); declaring it again would make a second face
+  // the browser has to load before it will draw a label in it.
+  const faces = doc.getElementById(HUD_LABEL_FACES_STYLE_ID)
+    ? FONT_FACES.filter((rule) => !LABEL_FACE_RULES.includes(rule))
+    : FONT_FACES;
   style.textContent =
-    FONT_FACES.join('') + `\n:root{${vars}}` +
+    faces.join('') + `\n:root{${vars}}` +
     // THE FOUR KEYFRAMES, and the ONE breathe. The application ran two —
     // this one and a `cknerv-jukebox-breathe` (.72 → 1 over 3.4 s) injected by
     // SND·06's own stylesheet, one idea drawn twice at two depths four hundred
@@ -1383,9 +1389,16 @@ export function injectHudTheme(doc: Document = document): void {
 // shell faded off a HUD set in the stack's second family, which then re-set
 // every label inside the one transition meant to present it (report E, E-8).
 //
-// So the view chunk primes the theme as it evaluates — while the snapshot is
-// still on the wire, the only idle network the page has — and asks for the 500
-// outright; the shell's leave waits for it, capped (`ui-app/src/boot-shell.ts`).
+// So the view chunk puts the label face's two `@font-face` rules in as it
+// evaluates — while the snapshot is still on the wire, the only idle network
+// the page has — and asks for the 500 outright; the shell's leave waits for it,
+// capped (`ui-app/src/boot-shell.ts`). ⚠️ ONLY those two: the rest of this
+// sheet re-declares the shell's own boot faces (Saira, Share Tech Mono,
+// JetBrains) with `swap`, and put in while the shell stands it overrides their
+// `optional` — measured on an 8 Mbit/s, 300 ms link, the shell's wordmark
+// re-set its face a second before the handoff, mid-wait. The whole theme still
+// arrives with the HUD's first effect, as it always did, and does not declare
+// the label face a second time (a face declared twice is a face loaded twice).
 // 700 sets card headers, state chips and a phone's page tags, none of which
 // stands at boot: it is warmed once the boot has settled, at the browser's
 // next idle moment, so the first inspection does not swap its headers inside
@@ -1409,10 +1422,21 @@ function askForFace(doc: Document, query: string): void {
   }
 }
 
-/** The theme in the document and the label face on its way — what the view
- *  chunk does as it evaluates. Idempotent with `injectHudTheme`. */
-export function primeHudTheme(doc: Document = document): void {
-  injectHudTheme(doc);
+/** The label face's own rules, and the element that carries them when the
+ *  view chunk puts them in ahead of the theme. */
+const LABEL_FACE_RULES = FONT_FACES.filter((rule) => rule.includes(`font-family:${HUD_LABEL_FAMILY};`));
+export const HUD_LABEL_FACES_STYLE_ID = 'cknerv-hud-label-faces';
+
+/** The label face in the document and on its way — what the view chunk does
+ *  as it evaluates. Nothing else of the theme (see above). Idempotent, and a
+ *  no-op for the rules once the theme itself stands. */
+export function primeHudLabelFace(doc: Document = document): void {
+  if (!doc.getElementById(HUD_LABEL_FACES_STYLE_ID) && !doc.getElementById(HUD_THEME_STYLE_ID)) {
+    const style = doc.createElement('style');
+    style.id = HUD_LABEL_FACES_STYLE_ID;
+    style.textContent = LABEL_FACE_RULES.join('');
+    doc.head.appendChild(style);
+  }
   askForFace(doc, HUD_LABEL_FACE);
 }
 

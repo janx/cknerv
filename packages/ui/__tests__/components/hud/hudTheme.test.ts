@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { HUD_COLORS, HUD_CONTROL_FILTER_TRANSITION, HUD_FONTS, HUD_LABEL_FACE, HUD_LABEL_FACE_BOLD, HUD_MOTION, injectHudTheme, HUD_THEME_STYLE_ID, primeHudTheme, rgba, warmHudFaceAtIdle } from '../../../src/components/hud/hudTheme';
+import { HUD_COLORS, HUD_CONTROL_FILTER_TRANSITION, HUD_FONTS, HUD_LABEL_FACE, HUD_LABEL_FACE_BOLD, HUD_LABEL_FACES_STYLE_ID, HUD_MOTION, injectHudTheme, HUD_THEME_STYLE_ID, primeHudLabelFace, rgba, warmHudFaceAtIdle } from '../../../src/components/hud/hudTheme';
 
 describe('hudTheme', () => {
   beforeEach(() => { document.getElementById(HUD_THEME_STYLE_ID)?.remove(); });
@@ -129,6 +129,7 @@ describe('the label face, on time (report E, E-8)', () => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
     document.getElementById(HUD_THEME_STYLE_ID)?.remove();
+    document.getElementById(HUD_LABEL_FACES_STYLE_ID)?.remove();
   });
 
   it('asks for the face every stat-row label is set in, by the family HUD_FONTS.tech names first', () => {
@@ -138,24 +139,48 @@ describe('the label face, on time (report E, E-8)', () => {
     expect(HUD_LABEL_FACE_BOLD).toBe(`700 9px ${family}`);
   });
 
-  it('primes the theme and starts the 500 at once, and the 500 only', () => {
+  it('puts the label face in and starts the 500 — and nothing else of the theme', () => {
     const fonts = plant(() => Promise.resolve([]));
-    primeHudTheme(document);
-    expect(document.getElementById(HUD_THEME_STYLE_ID)).not.toBeNull();
+    primeHudLabelFace(document);
+    const faces = document.getElementById(HUD_LABEL_FACES_STYLE_ID)?.textContent ?? '';
+    expect(faces.match(/@font-face/g)).toHaveLength(2);
+    expect(faces).toContain("font-family:'Chakra Petch';font-weight:500;");
+    expect(faces).toContain("font-family:'Chakra Petch';font-weight:700;");
+    // The shell's own boot faces are re-declared by the theme with `swap`;
+    // in while the shell stands, they override its `optional` and re-set its
+    // wordmark mid-wait. The theme waits for the HUD.
+    expect(faces).not.toContain("'Saira'");
+    expect(document.getElementById(HUD_THEME_STYLE_ID)).toBeNull();
     expect(fonts.load.mock.calls).toEqual([[HUD_LABEL_FACE]]);
+  });
+
+  it('declares the label face once when the theme follows the early rules', () => {
+    plant(() => Promise.resolve([]));
+    primeHudLabelFace(document);
+    injectHudTheme(document);
+    const chakra = Array.from(document.querySelectorAll('style'))
+      .map((style) => style.textContent ?? '')
+      .join('')
+      .match(/@font-face\{font-family:'Chakra Petch'/g);
+    expect(chakra).toHaveLength(2);
+    expect(document.getElementById(HUD_THEME_STYLE_ID)?.textContent).toContain("font-family:'Saira'");
+    // …and a theme that stands already needs no early rules at all.
+    document.getElementById(HUD_LABEL_FACES_STYLE_ID)?.remove();
+    primeHudLabelFace(document);
+    expect(document.getElementById(HUD_LABEL_FACES_STYLE_ID)).toBeNull();
   });
 
   it('never lets a face that cannot load become a fault', async () => {
     plant(() => Promise.reject(new Error('offline')));
-    expect(() => primeHudTheme(document)).not.toThrow();
+    expect(() => primeHudLabelFace(document)).not.toThrow();
     await Promise.resolve();
     plant(() => { throw new Error('a set that refuses the query'); });
-    expect(() => primeHudTheme(document)).not.toThrow();
-    // …and with no FontFaceSet at all, the theme still goes in.
+    expect(() => primeHudLabelFace(document)).not.toThrow();
+    // …and with no FontFaceSet at all, the rules still go in.
     delete (document as { fonts?: unknown }).fonts;
-    document.getElementById(HUD_THEME_STYLE_ID)?.remove();
-    primeHudTheme(document);
-    expect(document.getElementById(HUD_THEME_STYLE_ID)).not.toBeNull();
+    document.getElementById(HUD_LABEL_FACES_STYLE_ID)?.remove();
+    primeHudLabelFace(document);
+    expect(document.getElementById(HUD_LABEL_FACES_STYLE_ID)).not.toBeNull();
   });
 
   it('warms the 700 at the next idle moment, bounded by hold, and can be called off', () => {
