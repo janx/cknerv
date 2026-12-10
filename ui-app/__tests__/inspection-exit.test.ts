@@ -46,6 +46,24 @@ describe('useInspectionExit', () => {
     expect(cleared).toHaveBeenCalledTimes(1);
   });
 
+  it('makes the stage click-away one exit: the pointer-up and the miss that follows', () => {
+    // C-3: a click on the empty stage closes a network card twice — on the
+    // pointer-up (the card's dismiss boundary) and on the R3F miss a moment
+    // later. One fade, one clear, at the fade's end — never a cut.
+    const cleared = vi.fn();
+    const { result } = renderHook(() => useInspectionExit(EXIT_MS));
+
+    act(() => { result.current.close(cleared); });
+    act(() => { vi.advanceTimersByTime(8); });
+    act(() => { result.current.close(cleared); });
+    expect(result.current.leaving).toBe(true);
+    expect(cleared).not.toHaveBeenCalled();
+
+    act(() => { vi.advanceTimersByTime(EXIT_MS - 8); });
+    expect(cleared).toHaveBeenCalledTimes(1);
+    expect(result.current.leaving).toBe(false);
+  });
+
   it('abandons the hold when the selection moved instead of ending', () => {
     // A cell → cell switch: the card stays and is re-dressed, so nothing may
     // clear the selection a hundred milliseconds later.

@@ -1852,6 +1852,18 @@ export const INSPECTION_CARD_STYLE: CSSProperties = {
  * Written imperatively for the reason A3's dim is: the frame writer owns
  * `opacity` on this element, so React's own idea of the style is already stale
  * and re-rendering it would not move anything.
+ *
+ * ⭐ AND AN EXIT THAT IS CALLED OFF HANDS THE CARD BACK TO THE ENTRANCE (C-3).
+ * A click on another entity starts the open card's exit on its pointer-up and
+ * selects the next one on its click, so the next card MOUNTS while `leaving`
+ * is still true and this wrote the exit's 120 ms `ease` onto a card that had
+ * never been shown; the app then cancels the hold, React never rewrites an
+ * inline style it believes unchanged, and the card arrived on the exit's
+ * timing instead of the chassis's one entrance. So when `leaving` goes false
+ * on an element the exit has written, the entrance's transition is put back
+ * and the frame writer is told the card is not shown (`handles.visible`), so
+ * its next frame shows it through `reveal` — the same way a card re-selected
+ * mid-fade comes back instead of standing at whatever opacity the fade left.
  */
 export function useSceneInspectionExit(
   handles: SceneInspectionHandles,
@@ -1859,14 +1871,25 @@ export function useSceneInspectionExit(
   leaving: boolean,
   reduced = false,
 ): void {
+  // The element the exit last wrote its fade onto, so a cancelled exit is
+  // undone on exactly that card and never on one it did not touch.
+  const exitedRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     handles.leaving = leaving;
     const element = card.current;
-    if (!element || !leaving) return;
+    if (!element) return;
+    if (!leaving) {
+      if (exitedRef.current !== element) return;
+      exitedRef.current = null;
+      element.style.transition = String(INSPECTION_CARD_STYLE.transition);
+      handles.visible = false;
+      return;
+    }
     element.style.transition = reduced
       ? 'none'
       : `opacity ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`;
     element.style.opacity = '0';
+    exitedRef.current = element;
   }, [handles, card, leaving, reduced]);
 }
 

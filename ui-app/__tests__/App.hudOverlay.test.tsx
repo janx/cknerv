@@ -72,6 +72,24 @@ describe('HudOverlay wiring', () => {
     expect(missed.indexOf('if (phoneSheetRef.current !== null) {')).toBeLessThan(missed.indexOf('clearCellSelection();'));
   });
 
+  it('lets a network card leave the way a Cell card does when the stage is clicked away (C-3)', () => {
+    // The commonest way out of a card is a click on the empty stage. Its
+    // pointer-up starts the hold; the R3F miss that follows used to write the
+    // network selection directly and unmount the card inside the first frame
+    // of its own fade. Both now go through the hold, which is idempotent.
+    const missed = APP_SOURCE.slice(
+      APP_SOURCE.indexOf('onPointerMissed={() => {'),
+      APP_SOURCE.indexOf('</Canvas>'),
+    );
+    const handler = missed.slice(0, missed.indexOf('\n          }}') + 1);
+    expect(handler).toContain('clearCellSelection();');
+    expect(handler).toContain('if (selectionRef.current.net !== null) clearNetSelection();');
+    expect(handler).not.toContain('setSelectedNetId(null)');
+    // …and the hold it goes through is the one the ×, Escape and the peer's
+    // retention expiry already use.
+    expect(APP_SOURCE).toContain('netExit.close(() => setSelectedNetId(null));');
+  });
+
   it('closes a phone\'s open sheet when the GL context is lost, and only then (O-34)', () => {
     const created = APP_SOURCE.slice(
       APP_SOURCE.indexOf("onCreated={({ gl }) => {"),

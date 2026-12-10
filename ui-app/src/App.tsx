@@ -2607,7 +2607,13 @@ export default function App({
               return;
             }
             clearCellSelection();
-            setSelectedNetId(null);
+            // Through the network dialects' exit, as the Cell's goes through
+            // its own (C-3): the commonest way out of a card is this click,
+            // and writing the selection directly unmounted the card inside
+            // the first frame of the fade its own pointer-up had just begun.
+            // The hold is idempotent, so the pointer-up and this click are one
+            // exit; with nothing selected there is nothing to hold.
+            if (selectionRef.current.net !== null) clearNetSelection();
           }}
         >
           {/* The ground the scene clears to every frame, and the same token the

@@ -1068,6 +1068,82 @@ describe('the chassis enters and leaves once', () => {
     expect(card.style.opacity).toBe('0');
   });
 
+  // C-3: a click on another entity starts the open card's exit on its
+  // pointer-up and selects the next on its click, so the next card MOUNTS
+  // while `leaving` is true; the app then calls the hold off.
+  it('lets a card that mounted during another\'s exit enter on the chassis\'s one entrance', () => {
+    const handles = createSceneInspectionHandles({
+      defaultSize: { width: 340, height: 300 },
+      accent: '#ffffff',
+      placementDataKey: 'testPlacement',
+      connectorDataKey: 'testConnector',
+    });
+    // A fresh card, as React renders it: invisible, on the entrance rung.
+    const card = document.createElement('div');
+    card.style.opacity = '0';
+    card.style.transition = String(INSPECTION_CARD_STYLE.transition);
+    const ref = { current: card as HTMLDivElement | null };
+    const view = renderHook(
+      ({ leaving }: { leaving: boolean }) => useSceneInspectionExit(handles, ref, leaving),
+      { initialProps: { leaving: true } },
+    );
+    // Mounted mid-exit: the exit wrote its fade onto it.
+    expect(card.style.transition).toBe(`opacity ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`);
+    act(() => { view.rerender({ leaving: false }); });
+    // The hold was called off: the entrance is back, and the frame writer
+    // will show the card through it.
+    expect(card.style.transition).toBe(String(INSPECTION_CARD_STYLE.transition));
+    expect(card.style.transition).toBe(`opacity ${HUD_MOTION.reveal}ms ${HUD_MOTION.enterEase}`);
+    expect(handles.leaving).toBe(false);
+    expect(handles.visible).toBe(false);
+  });
+
+  it('brings a card re-selected mid-fade back, instead of leaving it where the fade stopped', () => {
+    const handles = createSceneInspectionHandles({
+      defaultSize: { width: 340, height: 300 },
+      accent: '#ffffff',
+      placementDataKey: 'testPlacement',
+      connectorDataKey: 'testConnector',
+    });
+    const card = document.createElement('div');
+    card.style.opacity = '1';
+    handles.visible = true;
+    const ref = { current: card as HTMLDivElement | null };
+    const view = renderHook(
+      ({ leaving }: { leaving: boolean }) => useSceneInspectionExit(handles, ref, leaving),
+      { initialProps: { leaving: false } },
+    );
+    act(() => { view.rerender({ leaving: true }); });
+    expect(card.style.opacity).toBe('0');
+    act(() => { view.rerender({ leaving: false }); });
+    // The writer only writes an opacity that CHANGED: it must be told the card
+    // is not shown, or it would leave it at the fade's zero.
+    expect(handles.visible).toBe(false);
+    expect(card.style.transition).toBe(String(INSPECTION_CARD_STYLE.transition));
+  });
+
+  it('touches nothing on a card the exit never wrote', () => {
+    const handles = createSceneInspectionHandles({
+      defaultSize: { width: 340, height: 300 },
+      accent: '#ffffff',
+      placementDataKey: 'testPlacement',
+      connectorDataKey: 'testConnector',
+    });
+    const card = document.createElement('div');
+    card.style.opacity = '1';
+    card.style.transition = 'opacity 1ms linear';
+    handles.visible = true;
+    const ref = { current: card as HTMLDivElement | null };
+    const view = renderHook(
+      ({ leaving }: { leaving: boolean }) => useSceneInspectionExit(handles, ref, leaving),
+      { initialProps: { leaving: false } },
+    );
+    act(() => { view.rerender({ leaving: false }); });
+    expect(card.style.transition).toBe('opacity 1ms linear');
+    expect(card.style.opacity).toBe('1');
+    expect(handles.visible).toBe(true);
+  });
+
   it('does not reposition or re-show a card on its way out', () => {
     // The frame writer's own guard, read off the source: a card repositioned
     // mid-exit would slide as it faded, which is a second gesture nobody asked
