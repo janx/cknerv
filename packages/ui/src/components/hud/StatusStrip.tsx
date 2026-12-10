@@ -32,7 +32,8 @@ import {
   TOUCH_TARGET_MIN_PX,
   viewportMinusSafeArea,
 } from './hudTheme';
-import { DiamondMark, DirectionMark, FADING_WASH_HOST, FadingWash, PanelGridMark, PLATE_CUT_CLIP } from './primitives';
+import { barFillStyle, DiamondMark, DirectionMark, FADING_WASH_HOST, FadingWash, PanelGridMark, PLATE_CUT_CLIP } from './primitives';
+import { useReducedMotion } from './useReducedMotion';
 import { ScrollGauge, useScrollGauge } from './ScrollGauge';
 import {
   setStageCellsDisclosed,
@@ -844,6 +845,7 @@ function CellDisplayControl({
   const display = useCellDisplayRuntime();
   const asked = useStageCellsDisclosed();
   const coarse = useCoarsePointer();
+  const reduced = useReducedMotion();
   // Not in the bar until the quality rail has been used, and never out of it
   // while the cap is manual — `stageCellsDisclosure.ts` argues both halves.
   // Every hook stands ABOVE this line: the control keeps its subscriptions
@@ -995,6 +997,14 @@ function CellDisplayControl({
             background: rgba(HUD_COLORS.cyanWire, 0.16),
           }}
         />
+        {/* What the stage is showing travels to its count (`barFillStyle`),
+            and the two marks that stand on the fill's end ride it on the
+            same rung — the headroom's start and the shown bead — so they never
+            come apart from the line they end. The CAP does not: the diamond
+            is the reader's own hand on the slider, and a hand's mark answers
+            in the frame it moved. That is why the headroom runs to the cap by
+            its `right` edge rather than by a width: its far end is the hand's,
+            its near end is the stage's. */}
         <span
           aria-hidden="true"
           data-cell-display-shown-fill
@@ -1006,6 +1016,7 @@ function CellDisplayControl({
             height: 1,
             background: rgba(HUD_COLORS.cyanWire, 0.78),
             boxShadow: `0 0 5px ${rgba(HUD_COLORS.cyanWire, 0.32)}`,
+            ...barFillStyle('width', reduced),
           }}
         />
         {headroomProgress > 0 ? (
@@ -1015,10 +1026,11 @@ function CellDisplayControl({
             style={{
               position: 'absolute',
               left: `${shownProgress}%`,
+              right: `${100 - progress}%`,
               top: 9,
-              width: `${headroomProgress}%`,
               height: 1,
               background: `repeating-linear-gradient(90deg,${rgba(accent, 0.42)} 0 2px,transparent 2px 4px)`,
+              ...barFillStyle('left', reduced),
             }}
           />
         ) : null}
@@ -1051,6 +1063,7 @@ function CellDisplayControl({
               top: 7,
               width: 4,
               height: 4,
+              ...barFillStyle('left', reduced),
               borderRadius: '50%',
               border: `1px solid ${HUD_COLORS.cyanWire}`,
               background: HUD_COLORS.ground,

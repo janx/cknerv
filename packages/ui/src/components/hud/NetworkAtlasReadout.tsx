@@ -12,6 +12,8 @@ import {
   networkAtlasVisualState,
 } from '../../derives/networkAtlas.derive';
 import { HUD_COLORS, HUD_FONTS, HUD_TYPE, rgba, STALE_OPACITY } from './hudTheme';
+import { barFillStyle } from './primitives';
+import { useReducedMotion } from './useReducedMotion';
 
 const fmt = (value: number) => value.toLocaleString('en-US');
 
@@ -144,6 +146,7 @@ function ReachStrip({ segments, total, remembered, provenance }: {
   remembered: number;
   provenance: string;
 }) {
+  const reduced = useReducedMotion();
   // A round that considered nobody. There is no shape to draw and no
   // denominator to draw it against; the panel's own measured rows are still
   // the whole story above.
@@ -179,7 +182,7 @@ function ReachStrip({ segments, total, remembered, provenance }: {
             // argument is that a cohort resolving to zero stays on screen in
             // the LEGEND — so a zero here draws nothing, and a non-zero one
             // never disappears under a rounding.
-            style={{ width: `${(segment.peers / total) * 100}%`, minWidth: segment.peers > 0 ? 1 : 0, background: segment.color }}
+            style={{ width: `${(segment.peers / total) * 100}%`, minWidth: segment.peers > 0 ? 1 : 0, background: segment.color, ...barFillStyle('width', reduced) }}
           />
         ))}
       </div>
@@ -196,6 +199,7 @@ function BucketStrip({ label, buckets, total, provenance }: {
   total: number;
   provenance: string;
 }) {
+  const reduced = useReducedMotion();
   if (total === 0) return null;
   const detail = buckets.map((bucket) => `${bucket.label} ${bucket.count}`).join(' · ');
   return (
@@ -217,6 +221,7 @@ function BucketStrip({ label, buckets, total, provenance }: {
               minWidth: bucket.count > 0 ? 1 : 0,
               background: bucket.color,
               boxShadow: `0 0 5px ${rgba(bucket.color, 0.25)}`,
+              ...barFillStyle('width', reduced),
             }}
           />
         ))}

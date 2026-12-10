@@ -56,7 +56,7 @@
 
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
@@ -6898,6 +6898,120 @@ describe('a bar and the legend that names it', () => {
       // that mount it.
       'TaxonomyBar.tsx qualitative',
     ]);
+  });
+});
+
+// ——— A bar travels to its measure ————————————————————————————————————————
+//
+// `enter` is "a bar growing to its measure", and for the life of the ladder no
+// bar in the rails wore it: every fill was a width written inline with nothing
+// to carry it, so BORN and DIED jumped once a block and a composing stage
+// advanced in steps (report A, 1). `barFillStyle` is the one spelling, and this
+// is its sweep.
+//
+// The jurisdiction is the RAILS — what `HudOverlay` draws, found by walking its
+// imports rather than by naming files: the panels, the band, the strip, the
+// replay plate. A rail's reading is re-measured in place, on a stream, while
+// it is being read. A CARD's bar is not: a card measures its subject, and a
+// Cell does not re-measure — the CAPACITY strip on a Cell card changes only
+// when the card is describing a different Cell, and nothing travels between
+// two Cells (`CellInspectionOverlay.tsx`).
+//
+// The construct is the MEASURE: a `width` or `height` written as a ratio — a
+// `${…}%` interpolation, or a share function's call (`seg(…)`). That is every
+// fill, gauge, segment and hour bar the rails draw, and nothing else in them is
+// measured that way.
+
+/** The modules a source draws with: its relative VALUE imports, walked to the
+ *  end. A type import draws nothing, and following one would pull a card into
+ *  the rails for the sake of a prop's shape. */
+function importClosure(entry: string): HudSource[] {
+  const byName = new Map(PACKAGE_SOURCES.map((source) => [source.name, source]));
+  const seen = new Set<string>();
+  const queue = [entry];
+  while (queue.length > 0) {
+    const name = queue.pop() as string;
+    const source = byName.get(name);
+    if (seen.has(name) || !source) continue;
+    seen.add(name);
+    for (const match of code(source.text).matchAll(/^import\s+(?!type\s)[^'"]*?from\s+'(\.[^']+)'/gm)) {
+      const base = posix.normalize(posix.join(posix.dirname(name), match[1]));
+      const found = [`${base}.tsx`, `${base}.ts`, `${base}/index.ts`].find((candidate) => byName.has(candidate));
+      if (found) queue.push(found);
+    }
+  }
+  return [...seen].map((name) => byName.get(name) as HudSource);
+}
+
+/** Every ratio-measured `width` / `height` in a source, with the style object
+ *  it is written in. */
+function ratioMeasures(text: string): Array<{ edge: string; object: string }> {
+  const found: Array<{ edge: string; object: string }> = [];
+  for (const hit of text.matchAll(/(?<![\w$-])(width|height):\s*(?:`\$\{[^`]*\}%`|seg\()/g)) {
+    const object = enclosingObject(text, hit.index ?? 0);
+    if (object !== null) found.push({ edge: hit[1], object });
+  }
+  return found;
+}
+
+describe('a bar travels to its measure', () => {
+  const RAILS = importClosure('components/hud/HudOverlay.tsx');
+
+  it('the rails are what the overlay draws, and a card is not one of them', () => {
+    const names = RAILS.map((source) => source.name);
+    // The walk reaches every rail that draws a bar…
+    for (const rail of [
+      'components/hud/CellsPanel.tsx', 'components/hud/NetworkPanel.tsx', 'components/hud/NetworkAtlasReadout.tsx',
+      'components/hud/TaxonomyBar.tsx', 'components/hud/TransactionHorizonReadout.tsx', 'components/hud/StageCapacityPanel.tsx',
+      'components/hud/StatusStrip.tsx', 'components/hud/TopBand.tsx', 'components/hud/BackfillBar.tsx', 'components/hud/primitives.tsx',
+    ]) expect(names, `${rail} is not reached from HudOverlay`).toContain(rail);
+    // …and stops at the cards: the Cell card's bars measure a subject that
+    // does not change, and a Cell card's byte strip travelling would be a
+    // travel between two Cells.
+    for (const card of ['components/hud/CellDetailPanel.tsx', 'components/hud/CellByteBudget.tsx', 'components/hud/CellReadingPlate.tsx']) {
+      expect(names).not.toContain(card);
+    }
+  });
+
+  it('every fill the rails draw wears the travel, on the edge its measure is written in', () => {
+    const offenders: string[] = [];
+    const drawers = new Map<string, number>();
+    for (const source of RAILS) {
+      for (const { edge, object } of ratioMeasures(code(source.text))) {
+        drawers.set(source.name, (drawers.get(source.name) ?? 0) + 1);
+        if (!object.includes(`...barFillStyle('${edge}', `)) {
+          offenders.push(`${source.name}: a ${edge} measured as a ratio, not travelling — ${object.replace(/\s+/g, ' ').slice(0, 90)}`);
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
+    // The population: every bar the rails draw, read off the construct.
+    expect(Object.fromEntries([...drawers].sort())).toEqual({
+      'components/hud/CellsPanel.tsx': 1,
+      'components/hud/NetworkAtlasReadout.tsx': 2,
+      'components/hud/NetworkPanel.tsx': 4,
+      'components/hud/StageCapacityPanel.tsx': 2,
+      'components/hud/StatusStrip.tsx': 1,
+      'components/hud/TaxonomyBar.tsx': 1,
+      'components/hud/TopBand.tsx': 1,
+      'components/hud/TransactionHorizonReadout.tsx': 1,
+      'components/hud/primitives.tsx': 1,
+    });
+  });
+
+  it('the travel is spelled once, from the ladder', () => {
+    // No surface eases a measure of its own beside the helper — a second
+    // spelling is how a rung starts drifting — and the helper names the edge
+    // as a parameter, so no transition in the HUD spells `width` or `height`.
+    const spelled: string[] = [];
+    for (const source of SOURCES) {
+      for (const value of motionValues(code(source.text))) {
+        if (/(?<![\w-])(width|height)(?![\w-])/.test(value)) spelled.push(`hud/${source.name}: ${value.trim()}`);
+      }
+    }
+    expect(spelled).toEqual([]);
+    const primitives = code(SOURCES.find((source) => source.name === 'primitives.tsx')?.text ?? '');
+    expect(primitives).toContain('`${edge} ${HUD_MOTION.enter}ms ${HUD_MOTION.enterEase}`');
   });
 });
 

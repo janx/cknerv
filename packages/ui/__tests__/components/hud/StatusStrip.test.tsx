@@ -27,7 +27,7 @@ import {
   getStageCellsDisclosed,
   setStageCellsDisclosed,
 } from '../../../src/components/hud/stageCellsDisclosure';
-import { HUD_COLORS } from '../../../src/components/hud/hudTheme';
+import { HUD_COLORS, HUD_MOTION } from '../../../src/components/hud/hudTheme';
 
 /** jsdom hands inline colours back as `rgb()`. */
 function rgbOf(hex: string): string {
@@ -509,6 +509,55 @@ describe('StatusStrip', () => {
     ).toContain('/2K');
     expect(control.querySelector('[data-cell-display-headroom]')).toBeNull();
     expect(control.querySelector('[data-cell-display-shown-marker]')).toBeNull();
+  });
+
+  it('lets the shown count travel to its measure, the marks on its end ride it, and the cap answer the hand at once', () => {
+    const travel = (edge: string) => `${edge} ${HUD_MOTION.enter}ms ${HUD_MOTION.enterEase}`;
+    const { rerender } = render(<StatusStrip cellCount={2_700} />);
+    const control = screen.getByRole('group', { name: 'Cell display count' });
+    const slider = within(control).getByRole('slider', { name: 'Displayed cell limit' }) as HTMLInputElement;
+    fireEvent.change(slider, { target: { value: '59' } });   // a manual cap above what the stage holds
+    const shown = () => control.querySelector<HTMLElement>('[data-cell-display-shown-fill]')!;
+    const headroom = () => control.querySelector<HTMLElement>('[data-cell-display-headroom]')!;
+    const bead = () => control.querySelector<HTMLElement>('[data-cell-display-shown-marker]')!;
+    const cap = () => control.querySelector<HTMLElement>('[data-cell-display-cap-marker]')!;
+
+    expect(shown().style.transition).toBe(travel('width'));
+    expect(headroom().style.transition).toBe(travel('left'));
+    expect(bead().style.transition).toBe(travel('left'));
+    // The headroom starts where the fill ends and runs to the cap by its far
+    // edge, so its two ends answer two different hands.
+    expect(headroom().style.left).toBe(shown().style.width);
+    expect(headroom().style.right).toBe(`${100 - parseFloat(cap().style.left)}%`);
+    expect(headroom().style.width).toBe('');
+    // The cap is the reader's own: no ease between the hand and its mark.
+    expect(cap().style.transition).toBe('');
+
+    // A new count moves the fill and its riders together, on the same rung.
+    const before = shown().style.width;
+    rerender(<StatusStrip cellCount={3_400} />);
+    expect(shown().style.width).not.toBe(before);
+    expect(headroom().style.left).toBe(shown().style.width);
+    expect(bead().style.left).toBe(shown().style.width);
+    expect(shown().style.transition).toBe(travel('width'));
+  });
+
+  it('lands the shown count at its measure when motion has been asked to stop', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('prefers-reduced-motion'),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    try {
+      render(<StatusStrip cellCount={2_700} />);
+      const control = screen.getByRole('group', { name: 'Cell display count' });
+      fireEvent.change(within(control).getByRole('slider', { name: 'Displayed cell limit' }), { target: { value: '59' } });
+      for (const mark of ['shown-fill', 'headroom', 'shown-marker']) {
+        expect(control.querySelector<HTMLElement>(`[data-cell-display-${mark}]`)!.style.transition, mark).toBe('none');
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('offers an always-visible auto/high/med/low render-quality control', () => {

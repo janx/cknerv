@@ -4,7 +4,8 @@ import type { NetworkSummary } from '../../derives/peers.derive';
 import type { FleetConsensus } from '../../derives/fleetTelemetry';
 import type { BlockProducerView } from '../../derives/blockProducers.derive';
 import { HUD_COLORS, HUD_FONTS, HUD_TYPE, rgba } from './hudTheme';
-import { DirectionMark, HudPanel, PanelHeader, StatRow } from './primitives';
+import { barFillStyle, DirectionMark, HudPanel, PanelHeader, StatRow } from './primitives';
+import { useReducedMotion } from './useReducedMotion';
 import { producerFleetText, producerFleetTitle } from './producerReadout';
 import NetworkAtlasReadout from './NetworkAtlasReadout';
 
@@ -54,6 +55,10 @@ function NetworkPanel({ summary, consensus, syncRatio, enrichmentSource, network
   // a tally that HAS somebody in it — a one-pixel red sliver over `0 AHEAD`
   // would be an alarm about an empty set.
   const segFloor = (n: number) => (n > 0 ? 1 : 0);
+  // Three tallies of one whole, on one rung: when a peer crosses from behind to
+  // at-tip the two segments trade the same width at the same speed, so the
+  // bar's total never breathes.
+  const reduced = useReducedMotion();
   return (
     <HudPanel style={{ width: dense ? DENSE_PANEL_WIDTH_PX : PANEL_WIDTH_PX, paddingTop: 14, ...style }}>
       <PanelHeader en="PEER MESH" cjk="节点场" idx="PEER·02" accent={HUD_COLORS.peerWire} />
@@ -81,15 +86,15 @@ function NetworkPanel({ summary, consensus, syncRatio, enrichmentSource, network
         <StatRow label="Head consensus">{consensus.atTip} / {consensus.total}</StatRow>
       )}
       <div style={{ display: 'flex', height: 7, border: `1px solid ${rgba(HUD_COLORS.orange, 0.2)}`, background: HUD_COLORS.trackGround, margin: '4px 0' }}>
-        <span style={{ width: seg(consensus.atTip), minWidth: segFloor(consensus.atTip), background: HUD_COLORS.nominal, boxShadow: `0 0 7px ${rgba(HUD_COLORS.nominal, 0.55)}` }} />
-        <span style={{ width: seg(consensus.behind), minWidth: segFloor(consensus.behind), background: HUD_COLORS.dim }} />
+        <span data-consensus-segment="at-tip" style={{ width: seg(consensus.atTip), minWidth: segFloor(consensus.atTip), background: HUD_COLORS.nominal, boxShadow: `0 0 7px ${rgba(HUD_COLORS.nominal, 0.55)}`, ...barFillStyle('width', reduced) }} />
+        <span data-consensus-segment="behind" style={{ width: seg(consensus.behind), minWidth: segFloor(consensus.behind), background: HUD_COLORS.dim, ...barFillStyle('width', reduced) }} />
         {/* AHEAD is DANGER here, as it is on both cards (the user's D-18
           * ruling). A peer past our head is the one reading in this panel
           * that indicts the local node — it says WE are behind — and it wore
           * caution while the same fact wore danger one click away, on the
           * NODE card's lag box and the PEER card's sync ladder. One fact, one
           * severity, whichever surface a reader meets it on. */}
-        <span style={{ width: seg(consensus.ahead), minWidth: segFloor(consensus.ahead), background: HUD_COLORS.danger }} />
+        <span data-consensus-segment="ahead" style={{ width: seg(consensus.ahead), minWidth: segFloor(consensus.ahead), background: HUD_COLORS.danger, ...barFillStyle('width', reduced) }} />
       </div>
       {dense ? null : (
       <div style={{ display: 'flex', gap: 11, fontFamily: HUD_FONTS.mono, fontSize: HUD_TYPE.nav, letterSpacing: 0.35, marginBottom: 8 }}>
@@ -112,7 +117,7 @@ function NetworkPanel({ summary, consensus, syncRatio, enrichmentSource, network
         <div data-network-sync="catching-up">
           <StatRow label="Syncing" valueColor={HUD_COLORS.caution}>{(syncRatio * 100).toFixed(1)}% of #{fmt(summary.bestKnown)}</StatRow>
           <div style={{ height: 4, background: HUD_COLORS.trackGround, border: `1px solid ${rgba(HUD_COLORS.caution, 0.22)}`, margin: '2px 0 4px' }}>
-            <span style={{ display: 'block', height: '100%', width: `${Math.max(0, syncRatio) * 100}%`, background: HUD_COLORS.caution, boxShadow: `0 0 6px ${rgba(HUD_COLORS.caution, 0.5)}` }} />
+            <span data-network-sync-fill style={{ display: 'block', height: '100%', width: `${Math.max(0, syncRatio) * 100}%`, background: HUD_COLORS.caution, boxShadow: `0 0 6px ${rgba(HUD_COLORS.caution, 0.5)}`, ...barFillStyle('width', reduced) }} />
           </div>
         </div>
       ) : null}

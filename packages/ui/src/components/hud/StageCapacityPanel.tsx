@@ -10,7 +10,8 @@ import {
 } from '../../derives/scriptFamilies.derive';
 import { ASSET_COLORS, CLASS_MIX_COLORS, LOCK_COLORS, formatCkb } from './cellFormat';
 import { HUD_COLORS, HUD_FONTS, HUD_TYPE, rgba } from './hudTheme';
-import { HudPanel, PanelHeader, SCOPE_TAG, StatRow } from './primitives';
+import { barFillStyle, HudPanel, PanelHeader, SCOPE_TAG, StatRow } from './primitives';
+import { useReducedMotion } from './useReducedMotion';
 import TaxonomyBar from './TaxonomyBar';
 import {
   POPULATION_SCOPE,
@@ -33,6 +34,7 @@ function FunnelRow({ label, value, scope, widthPct, alpha }: {
   widthPct: number;
   alpha: number;
 }) {
+  const reduced = useReducedMotion();
   return (
     <div data-population-row={label}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, height: 15, whiteSpace: 'nowrap' }}>
@@ -55,6 +57,7 @@ function FunnelRow({ label, value, scope, widthPct, alpha }: {
             width: `${widthPct}%`,
             background: HUD_COLORS.cyanWire,
             opacity: alpha,
+            ...barFillStyle('width', reduced),
           }}
         />
       </div>
@@ -104,6 +107,7 @@ function ReserveRow({ row }: { row: StageReserveRow }) {
  *  real Cells keeps a visible sliver even when its share rounds below a
  *  pixel. */
 function MixBar({ mix }: { mix: CompositionMix }) {
+  const reduced = useReducedMotion();
   const total = mix.counts.dao + mix.counts.typed + mix.counts.plain;
   const segments = [
     { key: 'dao', label: 'DAO', count: mix.counts.dao, text: mix.dao, color: CLASS_MIX_COLORS.dao },
@@ -141,6 +145,7 @@ function MixBar({ mix }: { mix: CompositionMix }) {
                 width: `${total > 0 ? (segment.count / total) * 100 : 0}%`,
                 minWidth: 1,
                 background: segment.color,
+                ...barFillStyle('width', reduced),
               }}
             />
           ) : null)}

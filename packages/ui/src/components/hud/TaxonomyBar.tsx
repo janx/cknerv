@@ -1,6 +1,7 @@
 import type { ScriptFamilyBucket } from '../../derives/scriptFamilies.derive';
 import { HUD_COLORS, HUD_FONTS, HUD_TYPE, rgba } from './hudTheme';
-import { SCOPE_TAG, SUBHEAD } from './primitives';
+import { barFillStyle, SCOPE_TAG, SUBHEAD } from './primitives';
+import { useReducedMotion } from './useReducedMotion';
 
 /** Mainnet is 99% one lock family, so every other family rounds to zero and a
  *  bar naming 120 real cells would read "JoyID 0%" — present in the legend and
@@ -26,6 +27,7 @@ export default function TaxonomyBar({ title, scope, buckets }: {
   scope?: string;
   buckets: ScriptFamilyBucket[];
 }) {
+  const reduced = useReducedMotion();
   const total = buckets.reduce((sum, bucket) => sum + bucket.count, 0);
   if (total <= 0) return null;
   const nonZero = buckets.filter((bucket) => bucket.count > 0);
@@ -51,7 +53,7 @@ export default function TaxonomyBar({ title, scope, buckets }: {
           <span
             key={bucket.key}
             data-taxonomy-segment={bucket.key}
-            style={{ width: `${(bucket.count / total) * 100}%`, minWidth: 1, background: bucket.color }}
+            style={{ width: `${(bucket.count / total) * 100}%`, minWidth: 1, background: bucket.color, ...barFillStyle('width', reduced) }}
           />
         ))}
       </div>

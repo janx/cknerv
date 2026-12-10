@@ -1,5 +1,6 @@
 import { useMemo, useState, type CSSProperties, type FocusEvent, type PointerEvent, type ReactNode } from 'react';
 import { CJK_BASELINE_LIFT, COMPANION_OPACITY, DIAMOND_ROTATION, HUD_COLORS, HUD_FONTS, HUD_MOTION, HUD_TYPE, rgba } from './hudTheme';
+import { useReducedMotion } from './useReducedMotion';
 
 // ——— The shape grammar ————————————————————————————————————————————————
 //
@@ -426,14 +427,51 @@ export function ReadoutHeader({ title, meta, accent, stale = false, compact = fa
   );
 }
 
+/** The edge a fill moves when its reading changes: its length along the track
+ *  (`width`), the height of an hour bar (`height`), or — for a mark that rides
+ *  a fill's end, so the two never come apart — the `left` that end stands at. */
+export type BarFillEdge = 'width' | 'height' | 'left';
+
+/** A bar travels to its measure (report A, 1).
+ *
+ *  Every fill in the rails was written inline with no transition, so BORN and
+ *  DIED jumped once a block, a replay and a composing stage advanced in steps,
+ *  and `enter` — which the ladder defines as "a bar growing to its measure" —
+ *  had no bar wearing it. One spelling now, worn by every fill the rails draw
+ *  (`hudDiscipline.test.ts` finds them by the ratio in their measure, not by
+ *  name): the edge moves on `enter`, with `enterEase`, because a bar that
+ *  re-measures is a thing arriving at a new length and the distance is what
+ *  there is to read.
+ *
+ *  It costs nothing on the first paint. A transition runs from the style an
+ *  element HAD, and a fill that has just mounted had none — so a panel that
+ *  opens on a reading shows it at its measure, and only a reading that changes
+ *  under the eye travels. A fill that mounts at zero and then measures (CELL·03
+ *  before its first block) travels from empty, because that is what the data
+ *  did.
+ *
+ *  ⚠️ AND UNDER REDUCED MOTION IT LANDS. `MOTION_POLICY` lets a DOM surface
+ *  FADE, and a fade is ink changing in place: nothing in the field of view
+ *  moves. A width is not that — the end of the bar travels across the panel,
+ *  which is the movement the visitor asked to be spared, and the policy's own
+ *  word for an event under reduced motion is its END STATE. So the fill is
+ *  written at its measure in the frame the reading changes, which is exactly
+ *  what it showed before this rule existed: nothing is withheld, only the
+ *  journey. The identity plate's route-progress diamond makes the same call
+ *  (its `left`, off when reduced) for the same reason. */
+export function barFillStyle(edge: BarFillEdge, reducedMotion: boolean): CSSProperties {
+  return { transition: reducedMotion ? 'none' : `${edge} ${HUD_MOTION.enter}ms ${HUD_MOTION.enterEase}` };
+}
+
 /** The track is derived from the fill, so a REORG-red or rebuild-violet gauge
  *  stops sitting inside a green frame — the hardcoded surround was a second,
  *  contradictory reading of the same bar. */
 export function Gauge({ ratio, color }: { ratio: number; color: string }) {
+  const reduced = useReducedMotion();
   const pct = Math.max(0, Math.min(1, ratio)) * 100;
   return (
     <div style={{ height: 5, background: HUD_COLORS.trackGround, border: `1px solid ${rgba(color, 0.2)}`, position: 'relative', margin: '2px 0 3px' }}>
-      <span data-fill style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${pct}%`, background: color, boxShadow: `0 0 8px ${color}` }} />
+      <span data-fill style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${pct}%`, background: color, boxShadow: `0 0 8px ${color}`, ...barFillStyle('width', reduced) }} />
     </div>
   );
 }

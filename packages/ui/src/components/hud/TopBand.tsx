@@ -1,5 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { HUD_COLORS, HUD_FONTS, HUD_TYPE, rgba } from './hudTheme';
+import { barFillStyle } from './primitives';
+import { useReducedMotion } from './useReducedMotion';
 
 /** The band's height. Exported because `HudOverlay` stacks the alarm on top of
  *  a band and both numbers have to be the same 30.
@@ -135,6 +137,7 @@ export default function TopBand({
   attrs?: Record<string, string | undefined>;
   children?: ReactNode;
 }) {
+  const reduced = useReducedMotion();
   const bar: CSSProperties | null = fill === null ? null : {
     position: 'absolute',
     left: 0,
@@ -150,6 +153,9 @@ export default function TopBand({
     // and can afford to glow, while this runs the width of the stage and the
     // chapter it belongs to is the quiet one.
     boxShadow: `0 0 6px ${rgba(accent, 0.55)}`,
+    // …and it travels to each new fraction rather than stepping to it: the
+    // composing chapter advances while a reader is watching it.
+    ...barFillStyle('width', reduced),
   };
   return (
     <div

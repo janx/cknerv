@@ -2,7 +2,7 @@ import { memo, type CSSProperties } from 'react';
 import type { CellsStats } from '../../derives/cellsStats.derive';
 import type { ChurnRates } from '../../derives/cellChurn';
 import { CELL_PANEL_ACCENT, HUD_COLORS, HUD_FONTS, HUD_MOTION, HUD_TYPE, rgba } from './hudTheme';
-import { DirectionMark, HudPanel, PanelHeader, StatRow } from './primitives';
+import { barFillStyle, DirectionMark, HudPanel, PanelHeader, StatRow } from './primitives';
 import { POPULATION_SCOPE } from './cellPopulation.presentation';
 
 const fmt = (n: number) => n.toLocaleString('en-US');
@@ -23,7 +23,7 @@ const UNMEASURED = '—';
  *  sign already does. */
 const UNMEASURED_HERO_MIN_WIDTH = '3.14ch';
 
-function FlowRow({ label, direction, color, width, value }: { label: string; direction: 'up' | 'down'; color: string; width: string; value: number | null }) {
+function FlowRow({ label, direction, color, share, value, reducedMotion }: { label: string; direction: 'up' | 'down'; color: string; share: number; value: number | null; reducedMotion: boolean }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 7, height: 16 }}>
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontFamily: HUD_FONTS.tech, fontWeight: 500, fontSize: HUD_TYPE.nav, letterSpacing: 0.9, width: 54, color }}>
@@ -31,7 +31,7 @@ function FlowRow({ label, direction, color, width, value }: { label: string; dir
         {label}
       </span>
       <span style={{ flex: 1, height: 6, background: HUD_COLORS.trackGround, border: `1px solid ${rgba(HUD_COLORS.orange, 0.12)}`, position: 'relative' }}>
-        <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width, background: color, boxShadow: `0 0 7px ${color}66` }} />
+        <span data-cell-flow-fill={label} style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${share * 100}%`, background: color, boxShadow: `0 0 7px ${color}66`, ...barFillStyle('width', reducedMotion) }} />
       </span>
       <span style={{ fontFamily: HUD_FONTS.mono, fontSize: HUD_TYPE.label, width: 30, textAlign: 'right', color: value === null ? HUD_COLORS.dim : color }}>{value === null ? UNMEASURED : value.toFixed(1)}</span>
     </div>
@@ -60,8 +60,11 @@ function CellsPanel({ stats, churn, reducedMotion = false, dense = false, style 
   style?: CSSProperties;
 }) {
   const maxRate = churn ? Math.max(churn.bornPerBlock, churn.spentPerBlock, 0.001) : 1;
-  const bornW = churn ? `${Math.min(100, (churn.bornPerBlock / maxRate) * 100)}%` : '0%';
-  const spentW = churn ? `${Math.min(100, (churn.spentPerBlock / maxRate) * 100)}%` : '0%';
+  // The two tracks stand empty until a rate exists, and the first block's
+  // rates TRAVEL out of that emptiness (`barFillStyle`): no measurement, then
+  // one, is what happened.
+  const bornShare = churn ? Math.min(1, churn.bornPerBlock / maxRate) : 0;
+  const spentShare = churn ? Math.min(1, churn.spentPerBlock / maxRate) : 0;
   // One axis, one code. The hero and the two rows 20px under it are the same
   // reading at two resolutions — net IS born minus died — and they used to
   // speak two colour languages about it: cyan/yellow up here, green/red down
@@ -113,9 +116,9 @@ function CellsPanel({ stats, churn, reducedMotion = false, dense = false, style 
           would be this row at zero. */}
       {dense ? null : (
         <>
-          <FlowRow label="BORN" direction="up" color={HUD_COLORS.nominal} width={bornW} value={churn?.bornPerBlock ?? null} />
+          <FlowRow label="BORN" direction="up" color={HUD_COLORS.nominal} share={bornShare} value={churn?.bornPerBlock ?? null} reducedMotion={reducedMotion} />
           <div style={{ height: 5 }} />
-          <FlowRow label="DIED" direction="down" color={HUD_COLORS.ember} width={spentW} value={churn?.spentPerBlock ?? null} />
+          <FlowRow label="DIED" direction="down" color={HUD_COLORS.ember} share={spentShare} value={churn?.spentPerBlock ?? null} reducedMotion={reducedMotion} />
         </>
       )}
       {/* `stats.live` is births minus deaths in the BACKEND'S OBSERVATION

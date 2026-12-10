@@ -636,7 +636,13 @@ export function viewportMinusSafeArea(
 //   enter   360   Something ARRIVING — with a shape, from somewhere else. A
 //                 bar growing to its measure, a hop locking on the route, a
 //                 level kicking on a block. Longer than a reveal because
-//                 there is a distance in it to read.
+//                 there is a distance in it to read. Its wearers: every fill
+//                 the rails draw, through `barFillStyle` (`primitives.tsx`) —
+//                 CELL·03's BORN and DIED, PEER·02's head consensus, sync
+//                 gauge and atlas strips, the census and TX HORIZON bars, the
+//                 stage's funnel and mixes, the replay gauge, the composing
+//                 band's edge and STAGE CELLS' shown count; the route hop's
+//                 lock; SND·06's kick; the phone sheet's rise.
 //   linger  700   A beat HELD so it can be read: the boot band's last frame,
 //                 the alarm's flash period.
 //   grow  1,200   A change with a shape to watch: the scene's births and its

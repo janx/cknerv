@@ -8,7 +8,8 @@ import {
   transactionHorizonVisualState,
 } from '../../derives/transactionHorizon.derive';
 import { HUD_COLORS, HUD_FONTS, HUD_TYPE, rgba, STALE_OPACITY } from './hudTheme';
-import { ReadoutHeader } from './primitives';
+import { barFillStyle, ReadoutHeader } from './primitives';
+import { useReducedMotion } from './useReducedMotion';
 
 function compactCount(value: number): string {
   if (value < 1_000) return value.toLocaleString('en-US');
@@ -35,6 +36,7 @@ export default function TransactionHorizonReadout({ source, record, compact = fa
     () => (record ? deriveTransactionHorizonVisual(record) : null),
     [record],
   );
+  const reduced = useReducedMotion();
   if (!source || !record) return null;
   const visualState = transactionHorizonVisualState(source, record);
   if (!visualState || !visual) return null;
@@ -111,6 +113,10 @@ export default function TransactionHorizonReadout({ source, record, compact = fa
               flex: 1,
               minWidth: 1,
               height: `${Math.max(1, ratio * 100)}%`,
+              // The hour grows UP to its count, on the rung every fill in
+              // the rails travels on. At the turn of an hour every slot takes
+              // its neighbour's height, and they travel together.
+              ...barFillStyle('height', reduced),
               background: accent,
               boxShadow: ratio > 0.65 ? `0 0 4px ${rgba(accent, 0.38)}` : undefined,
               opacity: ratio === 0 ? 0.16 : 0.32 + ratio * 0.68,
