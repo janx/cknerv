@@ -56,6 +56,14 @@ export interface BootSequenceSnapshot {
   /** Independent of diagnostic phase completion and frame-rate quality. */
   viewPresented?: boolean;
   viewKind?: 'populated' | 'empty' | null;
+  /** The static startup layer in `index.html`, as the page's own readout
+   *  reports it: `none` until a readout claims one (a page, or a test, with no
+   *  shell never leaves `none`), `standing` while it is in the document —
+   *  through its fade, which begins at `viewPresented` and lasts a few hundred
+   *  milliseconds — and `gone` from the moment it is removed. The HUD's boot
+   *  count-off waits on this rather than on `viewPresented`, so none of its
+   *  beats runs under a wordmark that is still dissolving. */
+  shell?: 'none' | 'standing' | 'gone';
 }
 
 export type BootModuleId = 'view' | 'react-dom' | 'cell-field' | 'diagnostics';
@@ -122,6 +130,7 @@ let snapshot: BootSequenceSnapshot = {
   viewPreparingAtMs: null,
   viewPresented: false,
   viewKind: null,
+  shell: 'none',
 };
 
 function isTerminal(state: BootPhaseState): boolean {
@@ -316,6 +325,19 @@ export function markBootViewPresented(kind: 'populated' | 'empty'): void {
   publishSnapshot({ ...snapshot, viewPresented: true, viewKind: kind });
 }
 
+/** The readout found the startup layer in the document and owns it now. */
+export function markBootShellStanding(): void {
+  if (snapshot.shell !== 'none' && snapshot.shell !== undefined) return;
+  publishSnapshot({ ...snapshot, shell: 'standing' });
+}
+
+/** The startup layer has left the document. Terminal: a page has one shell
+ *  and it does not come back. */
+export function markBootShellGone(): void {
+  if (snapshot.shell === 'gone') return;
+  publishSnapshot({ ...snapshot, shell: 'gone' });
+}
+
 /**
  * Applies a transition to one line. `next` returns the phase it was handed to
  * decline the write — declining publishes nothing, so a repeated call (React
@@ -432,6 +454,7 @@ export function resetBootSequenceForTest(): void {
     viewPreparingAtMs: null,
     viewPresented: false,
     viewKind: null,
+    shell: 'none',
   };
   for (const listener of listeners) listener();
 }

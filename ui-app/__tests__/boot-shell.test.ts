@@ -318,12 +318,67 @@ describe('startup shell lifecycle', () => {
       .toContain('CELLS #1 CELLS-JSON REQUESTING');
   });
 
-  it('removes immediately with reduced motion', () => {
+  it('fades under reduced motion too, because a fade is not a loop', () => {
+    // It used to be removed in one frame for a visitor who asked for less
+    // motion — the largest transition in the application played as a cut,
+    // while every card under it may fade (`MOTION_POLICY`). The loops stop
+    // (`index.html`); the fade runs.
+    vi.useFakeTimers();
     vi.mocked(matchMedia).mockReturnValue({ matches: true } as MediaQueryList);
     installMarkup();
     installBootShellReadout(() => 0);
     markBootViewPresented('empty');
+    const shell = document.getElementById(BOOT_SHELL_ID);
+    expect(shell).not.toBeNull();
+    expect(shell?.dataset.state).toBe('leaving');
+    expect(getBootSequence().shell).toBe('standing');
+    shell!.dispatchEvent(new Event('transitionend'));
     expect(document.getElementById(BOOT_SHELL_ID)).toBeNull();
+    expect(getBootSequence().shell).toBe('gone');
+  });
+
+  it('keeps the layer\'s fade out of the reduced-motion rule, and the loops in it', () => {
+    const reduced = /@media \(prefers-reduced-motion:reduce\) \{(.*)\}\s*$/m.exec(INDEX_HTML)?.[1] ?? '';
+    expect(reduced).toContain('.cknerv-startup-center-halo,.boot-progress { animation:none!important;');
+    expect(reduced).not.toContain('#cknerv-startup');
+    expect(INDEX_HTML).toContain('transition:opacity 400ms ease;');
+  });
+
+  it('tells the record the layer stands from install until it has left the document', () => {
+    vi.useFakeTimers();
+    installMarkup();
+    expect(getBootSequence().shell).toBe('none');
+    installBootShellReadout(() => 0);
+    expect(getBootSequence().shell).toBe('standing');
+    markBootViewPresented('populated');
+    // Leaving is not gone: the count-off waits through the whole fade.
+    expect(document.getElementById(BOOT_SHELL_ID)?.dataset.state).toBe('leaving');
+    expect(getBootSequence().shell).toBe('standing');
+    vi.advanceTimersByTime(600);
+    expect(document.getElementById(BOOT_SHELL_ID)).toBeNull();
+    expect(getBootSequence().shell).toBe('gone');
+  });
+
+  it('claims nothing for a page with no startup layer', () => {
+    document.body.innerHTML = '<div id="root"></div>';
+    installBootShellReadout(() => 0);
+    expect(getBootSequence().shell).toBe('none');
+  });
+
+  it('says nothing over the handoff: the status line is cleared as the fade begins', () => {
+    vi.useFakeTimers();
+    installMarkup();
+    installBootShellReadout(() => 0);
+    const chain = beginBootRequest('chain', 'chain-json', 0);
+    const cells = beginBootRequest('cells', 'cells-binary', 0);
+    completeBootRequest('chain', chain, 1);
+    completeBootRequest('cells', cells, 1);
+    markBootViewPreparing(1);
+    expect(document.getElementById(BOOT_SHELL_PHASE_ID)?.textContent).toBe('PREPARING THE VIEW');
+    markBootViewPresented('populated');
+    expect(document.getElementById(BOOT_SHELL_ID)?.dataset.state).toBe('leaving');
+    expect(document.getElementById(BOOT_SHELL_PHASE_ID)?.textContent).toBe('');
+    expect(document.getElementById(BOOT_SHELL_DETAIL_ID)?.textContent).toBe('');
   });
 
   it('charges the first unfinished diagnostic phase without overwriting an earlier fault', () => {

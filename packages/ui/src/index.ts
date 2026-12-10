@@ -96,6 +96,8 @@ export {
   markBootModuleStarted,
   markBootViewPreparing,
   markBootViewPresented,
+  markBootShellStanding,
+  markBootShellGone,
   reportBootRequestProgress,
   reportBootRequestResponse,
   reportBootSeeding,

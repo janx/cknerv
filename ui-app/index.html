@@ -101,7 +101,9 @@
       #cknerv-startup[data-state="waiting"] #cknerv-startup-status { color:#FFB000; }
       @keyframes cknerv-breathe { 0%,100% { opacity:.035; transform:scale(1); } 50% { opacity:.095; transform:scale(1.5); } }
       @keyframes cknerv-flow { from { stroke-dashoffset:1; } to { stroke-dashoffset:0; } }
-      @media (prefers-reduced-motion:reduce) { .cknerv-startup-center-halo,.boot-progress { animation:none!important; transition:none!important; } #cknerv-startup { transition:none; } }
+      /* Reduced motion stops the loops — the halo's breathe, the dash's flow.
+         The layer's own opacity fade is not a loop and stays (`boot-shell.ts`). */
+      @media (prefers-reduced-motion:reduce) { .cknerv-startup-center-halo,.boot-progress { animation:none!important; transition:none!important; } }
       @media (max-width:480px) { #cknerv-startup { padding:18px; } .cknerv-startup-mark { width:132px; height:132px; } .cknerv-startup-word { margin-top:23px; font-size:25px; } .cknerv-startup-tagline { font-size:14px; } .cknerv-startup-tagline span { display:block; } .cknerv-startup-readout { height:144px; } }
       @media (pointer:coarse) { #cknerv-startup-reload { min-width:64px; min-height:44px; padding:5px 10px; } }
       @media (max-height:440px) and (orientation:landscape) { .cknerv-startup-mark { width:68px; height:68px; } .cknerv-startup-word { margin-top:8px; font-size:21px; } .cknerv-startup-tagline { margin-top:2px; font-size:12px; } .cknerv-startup-readout { height:78px; } #cknerv-startup:is([data-state="waiting"],[data-state="failed"]) .cknerv-startup-body { flex:0 1 138px; min-height:112px; } #cknerv-startup:is([data-state="waiting"],[data-state="failed"]) .cknerv-startup-readout { height:auto; min-height:0; max-height:calc(100dvh - 148px); } .cknerv-startup-diagnostics { margin-top:4px; } }

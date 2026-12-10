@@ -819,12 +819,23 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
   // would leave every panel ghosted for as long as the tab is open. Any fault
   // ends the wait too: the galaxy is not coming, and a HUD that refuses to
   // light is a worse answer than one that lights early.
+  //
+  // ⚠️ AND THE STAGE IS NOT CLEAR UNTIL THE SHELL HAS GONE. `viewPresented` is
+  // the frame the startup layer BEGINS to fade, not the frame it is out of the
+  // way: the count used to spend its first two or three beats under a layer
+  // still 60–20 % opaque, CKB·01 lighting behind a wordmark dissolving at the
+  // centre of the stage — two entrances played at once (report E, E-12). While
+  // the page's readout says a shell is standing (`boot.shell`), the count waits
+  // for its removal, and neither the first frame, nor FIRST LIGHT, nor a record
+  // that completed during the fade ends that wait — only a fault, for the
+  // reason above. A page with no shell keeps the exits it always had.
   const galaxyLit = boot.phases.some(
     (phase) => phase.id === 'first_light' && phase.state === 'done',
   );
   const bootFaulted = boot.phases.some((phase) => phase.state === 'failed');
-  const bootWaiting = bootRitual && !boot.viewPresented && boot.active
-    && !galaxyLit && !bootFaulted;
+  const shellStanding = boot.shell === 'standing';
+  const bootWaiting = bootRitual && !bootFaulted && (shellStanding
+    || (!boot.viewPresented && boot.active && !galaxyLit));
   const bootCounting = bootRitual && !bootWaiting && bootLit < bootBeats;
   // One timeout alive at a time, re-armed by its own result: the ritual costs
   // exactly one re-render per module and stops re-arming when the roster runs

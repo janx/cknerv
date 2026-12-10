@@ -11,6 +11,8 @@ import {
   failBootPhase,
   failBootModule,
   getBootSequence,
+  markBootShellGone,
+  markBootShellStanding,
   reportBootRequestProgress,
   reportBootRequestResponse,
   reportBootSeeding,
@@ -78,8 +80,28 @@ describe('boot sequence — initial state', () => {
   it('rewinds to that same shape for a second mount', () => {
     completeBootPhase('instrument');
     reportBootSeeding(4, 90);
+    markBootShellStanding();
     resetBootSequenceForTest();
     expect(getBootSequence()).toEqual(AT_MODULE_LOAD);
+  });
+});
+
+describe('boot sequence — the startup layer', () => {
+  it('claims no shell until a readout finds one, and lets it go exactly once', () => {
+    // A page (or a test) with no startup layer never says it has one — the
+    // HUD's count-off then keeps the exits it always had.
+    expect(AT_MODULE_LOAD.shell).toBe('none');
+    const listener = watch();
+    markBootShellStanding();
+    expect(getBootSequence().shell).toBe('standing');
+    markBootShellStanding();
+    markBootShellGone();
+    expect(getBootSequence().shell).toBe('gone');
+    // Terminal: one page, one shell, and it does not come back.
+    markBootShellGone();
+    markBootShellStanding();
+    expect(getBootSequence().shell).toBe('gone');
+    expect(listener).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -1,4 +1,11 @@
-import { failBootPhase, getBootSequence, subscribeBootSequence, type BootPhaseId } from '@cknerv/ui/boot';
+import {
+  failBootPhase,
+  getBootSequence,
+  markBootShellGone,
+  markBootShellStanding,
+  subscribeBootSequence,
+  type BootPhaseId,
+} from '@cknerv/ui/boot';
 import { bootPresentation, OPTIONAL_BOOT_MODULES } from './boot-presentation';
 
 export const BOOT_SHELL_ID = 'cknerv-startup';
@@ -23,6 +30,9 @@ export function installBootShellReadout(now: () => number = () => performance.no
   window.__cknervBootTakeover?.();
   const shell = document.getElementById(BOOT_SHELL_ID);
   if (!shell) return () => {};
+  // The HUD's count-off waits for this layer to be gone, so the record says it
+  // is here — and a page with no layer never claims one, and waits for nothing.
+  markBootShellStanding();
   let timer: ReturnType<typeof setInterval> | null = null;
   let fadeTimer: ReturnType<typeof setTimeout> | null = null;
   let unsubscribe: (() => void) | null = null;
@@ -61,6 +71,10 @@ export function installBootShellReadout(now: () => number = () => performance.no
       root.inert = false;
       root.removeAttribute('inert');
     }
+    // Last, once the page under it is released: this is the instant the HUD's
+    // count-off starts from (`HudOverlay`), so its first beat lands on a stage
+    // with nothing over it.
+    markBootShellGone();
   };
   const paint = (): void => {
     const state = getBootSequence();
@@ -94,8 +108,18 @@ export function installBootShellReadout(now: () => number = () => performance.no
       const root = document.getElementById('root');
       if (active instanceof HTMLElement && (root?.contains(active) || shell.contains(active))) active.blur();
       if (root) root.inert = true;
-      if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) destroy();
-      else if (shell.dataset.state !== 'leaving') {
+      // The handoff says nothing. `PREPARING THE VIEW` is not true of a view
+      // that has drawn, and a status line left standing was read off a
+      // dissolving layer for the whole of its fade.
+      setText(document.getElementById(BOOT_SHELL_PHASE_ID), presentation.heading);
+      setText(document.getElementById(BOOT_SHELL_DETAIL_ID), presentation.detail);
+      // ⚠️ ONE FADE, AND REDUCED MOTION KEEPS IT. This layer used to be removed
+      // in a frame for a visitor who asked for less motion — the largest
+      // transition in the application played as a cut, while every card under
+      // it may still fade (`MOTION_POLICY`: a DOM surface may fade, it may not
+      // loop). The halo and the dash are the loops, and `index.html` stops
+      // them under the same query; the opacity fade is not one.
+      if (shell.dataset.state !== 'leaving') {
         shell.dataset.state = 'leaving';
         shell.setAttribute('aria-hidden', 'true');
         shell.addEventListener('transitionend', onTransitionEnd);

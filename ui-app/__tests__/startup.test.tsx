@@ -233,10 +233,13 @@ describe('a render error has a face', () => {
     await act(async () => { await bootstrap(mountedDependencies(BreakableView)); });
     expect(root().querySelector('[data-test-view]')).not.toBeNull();
 
-    // Reduced motion: the shell is removed on presentation, and its cleanup
-    // takes `__cknervBootFault` with it.
-    vi.mocked(matchMedia).mockReturnValue({ matches: true } as MediaQueryList);
+    // The shell fades on presentation — under reduced motion too, since T9 —
+    // and is removed when its fade ends; its cleanup takes `__cknervBootFault`
+    // with it.
     act(() => { markBootViewPresented('populated'); });
+    const shell = document.getElementById(BOOT_SHELL_ID)!;
+    expect(shell.dataset.state).toBe('leaving');
+    act(() => { shell.dispatchEvent(new Event('transitionend')); });
     expect(document.getElementById(BOOT_SHELL_ID)).toBeNull();
     expect(window.__cknervBootFault).toBeUndefined();
 

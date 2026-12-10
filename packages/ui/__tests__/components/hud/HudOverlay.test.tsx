@@ -9,6 +9,9 @@ import {
   failBootPhase,
   getBootSequence,
   beginBootRequest,
+  markBootShellGone,
+  markBootShellStanding,
+  markBootViewPresented,
   reportBootRequestProgress,
   reportBootRequestResponse,
   resetBootSequenceForTest,
@@ -611,6 +614,59 @@ describe('HudOverlay', () => {
     for (const id of ['chain', 'peers', 'cells', 'pulse']) {
       expect(wrapper(container, id).style.opacity).toBe('1');
     }
+  });
+
+  it('starts the count from the startup layer\'s removal, not from the frame it begins to fade', () => {
+    // ⭐ ONE ENTRANCE AT THE HANDOFF (report E, E-12). `viewPresented` is the
+    // frame the shell STARTS its fade; the count used to start there, so its
+    // first beats lit CKB·01 behind a wordmark still dissolving at the centre
+    // of the stage. While a shell stands, nothing but its removal (or a fault)
+    // ends the wait — not the first frame, not FIRST LIGHT, not a record that
+    // completed during the fade.
+    vi.useFakeTimers();
+    resetBootSequenceForTest();
+    for (const id of ['instrument', 'snapshot', 'decode', 'gl'] as const) completeBootPhase(id);
+    markBootShellStanding();
+    const { container } = render(
+      <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} />,
+    );
+    const root = container.firstElementChild as HTMLElement;
+    expect(root.dataset.hudBoot).toBe('waiting');
+
+    act(() => {
+      markBootViewPresented('populated');
+      finishBootRecord();
+    });
+    expect(getBootSequence().active).toBe(false);
+    expect(root.dataset.hudBoot).toBe('waiting');
+    tick(BOOT_SETTLED_MS);
+    expect(root.dataset.hudBoot).toBe('waiting');
+    for (const id of ['chain', 'peers', 'cells', 'pulse']) {
+      expect(wrapper(container, id).style.opacity).toBe(BOOT_GHOST);
+    }
+
+    act(() => { markBootShellGone(); });
+    expect(root.dataset.hudBoot).toBe('counting');
+    expect(wrapper(container, 'chain').style.opacity).toBe(BOOT_GHOST);
+    tick(BOOT_BEAT_MS);
+    expect(wrapper(container, 'chain').style.opacity).toBe('1');
+    expect(wrapper(container, 'peers').style.opacity).toBe(BOOT_GHOST);
+  });
+
+  it('still ends the wait on a fault while the startup layer stands', () => {
+    // The layer stays up to carry a fault, and the galaxy it was waiting for
+    // is not coming: the HUD under it lights, as it always has on a fault.
+    vi.useFakeTimers();
+    resetBootSequenceForTest();
+    completeBootPhase('instrument');
+    markBootShellStanding();
+    const { container } = render(
+      <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} />,
+    );
+    const root = container.firstElementChild as HTMLElement;
+    expect(root.dataset.hudBoot).toBe('waiting');
+    act(() => { failBootPhase('gl', 'no context'); });
+    expect(root.dataset.hudBoot).toBe('counting');
   });
 
   it('counts off anyway when the galaxy is never coming', () => {
