@@ -24,7 +24,10 @@
 //!      `FullSnapshot` / `ReplayDelta` / `NothingToReplay` per
 //!      [`decide_action`]. A `since` past the current revision belongs to a
 //!      previous life of this process and is always snapshotted.
-//!   3. Live loop dedupes against `last_sent_*` so the racy ring/broadcast
+//!   3. A client with `NothingToReplay` is told so at once, with the
+//!      heartbeat it would otherwise first receive five seconds later. The
+//!      cadence after it is unchanged.
+//!   4. Live loop dedupes against `last_sent_*` so the racy ring/broadcast
 //!      boundary doesn't produce double-sent frames.
 
 use std::sync::atomic::Ordering;
@@ -269,7 +272,25 @@ pub async fn handle_chain_stream(
                 }
             }
         }
-        StreamAction::NothingToReplay => {}
+        StreamAction::NothingToReplay => {
+            // A caught-up subscription is the ordinary one, not the edge: a
+            // page boots from the HTTP snapshot and opens this stream with
+            // `since=<that revision>`, which is exactly a cursor with nothing
+            // newer behind it. A client calls a socket live only on a frame
+            // (`@cknerv/cache`'s `streamHealth`), so sending nothing here left
+            // every boot reading CONNECTING DATA PLANE over a finished galaxy
+            // until the next block or the first heartbeat, up to five seconds
+            // later — about a socket that was open and current the whole time.
+            //
+            // The heartbeat is the frame that already says it: "the last
+            // revision this stream vouches for is N". So it goes out once now,
+            // with no new frame kind and nothing for the client to learn, and
+            // the interval below still first ticks five seconds from here.
+            let frame = heartbeat_frame(last_sent_revision);
+            if socket.send(Message::Text(frame.to_string())).await.is_err() {
+                return;
+            }
+        }
     }
 
     // Catch-up is over, so let go of the ring's contents. The snapshot is up
@@ -438,6 +459,13 @@ pub async fn handle_projection_stream(
             // `since`).
             if let Some(last) = ring_snapshot.last() {
                 last_sent_seq = last.seq;
+            }
+            // Told at once that it is current, as on the entity stream: the
+            // cells stream is the page's other boot socket, opened the same
+            // way from the same kind of snapshot.
+            let frame = heartbeat_frame(last_sent_revision);
+            if socket.send(Message::Text(frame.to_string())).await.is_err() {
+                return;
             }
         }
     }
@@ -1111,6 +1139,95 @@ mod tests {
             None | Some(Err(_)) | Some(Ok(tokio_tungstenite::tungstenite::Message::Close(_))) => {}
             Some(Ok(other)) => panic!("the stream kept talking past the close: {other:?}"),
         }
+
+        server.abort();
+    }
+
+    /// The first frame a stream sends, read with the same bound as the two
+    /// tests above: one second against a five-second [`HEARTBEAT_INTERVAL`],
+    /// so a frame that arrives in time cannot be the interval's first tick.
+    async fn first_frame(addr: std::net::SocketAddr, path: &str) -> serde_json::Value {
+        use futures_util::StreamExt;
+
+        let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{addr}{path}"))
+            .await
+            .expect("the stream accepts the upgrade");
+        let frame = tokio::time::timeout(Duration::from_secs(1), socket.next())
+            .await
+            .expect("a caught-up client heard nothing before the first heartbeat tick")
+            .expect("the stream stayed open")
+            .expect("the frame is readable");
+        serde_json::from_str(frame.to_text().expect("the frame is text"))
+            .expect("the frame is JSON")
+    }
+
+    /// A page boots from the HTTP snapshot and subscribes with its revision —
+    /// the caught-up case, and the common one. The client calls a socket live
+    /// only on a frame, so a stream that said nothing here held CONNECTING DATA
+    /// PLANE on screen for up to five seconds over a socket that was current.
+    /// It is answered at once with the heartbeat it already understands,
+    /// vouching for exactly the revision the client holds.
+    #[tokio::test]
+    async fn a_caught_up_client_is_told_so_by_the_entity_stream_before_the_first_tick() {
+        let state = Arc::new(crate::state::ServerState::new());
+        let revision = state.apply_mutation(Mutation::BlockMined {
+            number: 100,
+            hash: "0xblock100".into(),
+            tx_count: 2,
+            size: 1_024,
+            at: 1_700_000_000_000,
+            producer_key: None,
+            producer_message: None,
+        });
+        let (_shutdown_tx, shutdown_rx) = watch::channel(false);
+        let (addr, server) = serve(crate::routes::build_router(
+            state.clone(),
+            shutdown_rx,
+            None,
+            None,
+            crate::BrowserAccessPolicy::default(),
+        ))
+        .await;
+
+        let frame = first_frame(
+            addr,
+            &format!("/api/entities/chain/stream?since={revision}"),
+        )
+        .await;
+        assert_eq!(frame, heartbeat_frame(revision), "first frame: {frame}");
+
+        server.abort();
+    }
+
+    /// The projection stream's twin: the cells socket is the page's other
+    /// boot subscription, opened the same way.
+    #[tokio::test]
+    async fn a_caught_up_client_is_told_so_by_the_projection_stream_before_the_first_tick() {
+        let state = Arc::new(crate::state::ServerState::new());
+        state
+            .projections
+            .write()
+            .unwrap()
+            .register(FrameFixtureProjection);
+        // One mutation, so the projection's ring holds an entry and the
+        // client's cursor sits at its tail rather than at an empty start.
+        let revision = state.apply_mutation(Mutation::ChainReorganized { from_block: 1 });
+        let (_shutdown_tx, shutdown_rx) = watch::channel(false);
+        let (addr, server) = serve(crate::routes::build_router(
+            state.clone(),
+            shutdown_rx,
+            None,
+            None,
+            crate::BrowserAccessPolicy::default(),
+        ))
+        .await;
+
+        let frame = first_frame(
+            addr,
+            &format!("/api/projections/frames/stream?since={revision}"),
+        )
+        .await;
+        assert_eq!(frame, heartbeat_frame(revision), "first frame: {frame}");
 
         server.abort();
     }

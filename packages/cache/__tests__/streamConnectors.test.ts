@@ -758,6 +758,57 @@ describe('server frame envelopes', () => {
     handle.disconnect();
     warn.mockRestore();
   });
+
+  /** The boot case, which the server answers with a heartbeat before anything
+   *  else (`ws.rs`, `NothingToReplay`): the page holds an HTTP snapshot at
+   *  revision N, subscribes with `since=N`, and the first frame vouches for
+   *  exactly N. That frame is the whole of "connected" — it must end the
+   *  CONNECTING phase at once, and it must not read as news: no state change,
+   *  no resync, no second socket. */
+  const bootChanges = vi.fn();
+  const bootHealth: StreamHealth[] = [];
+  it.each([
+    ['entity', () => connectEntityStream(
+      'ws://localhost/api/entities/chain/stream',
+      { ...emptyChainEntityCache(), revision: 1 },
+      bootChanges,
+      { onHealth: (next) => bootHealth.push(next) },
+    ), frames.entity.heartbeat],
+    ['projection', () => connectCellsStream(
+      'ws://localhost/api/projections/cells/stream',
+      { ...emptyCellsCache(), revision: 1 },
+      bootChanges,
+      { onHealth: (next) => bootHealth.push(next) },
+    ), frames.projection.heartbeat],
+  ] as const)('the %s stream is live on the heartbeat that answers a caught-up boot', (_kind, connect, heartbeat) => {
+    vi.useFakeTimers();
+    vi.stubGlobal('WebSocket', MockWebSocket);
+    bootChanges.mockClear();
+    bootHealth.length = 0;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const handle = connect();
+    const socket = MockWebSocket.instances[0];
+    // The cursor the page boots with is the snapshot's revision, and the
+    // fixture's heartbeat is the server vouching for that same revision.
+    expect(socket.url).toContain('since=1');
+    expect((heartbeat as { revision: number }).revision).toBe(1);
+
+    socket.open();
+    expect(bootHealth.at(-1)?.phase).toBe('connecting');
+    send(socket, heartbeat);
+    expect(bootHealth.at(-1)?.phase).toBe('live');
+
+    // Proof of life, not a reading: nothing reduced, nothing resynced, and
+    // the socket the page opened is the one it keeps.
+    vi.advanceTimersByTime(4_000);
+    expect(bootChanges).not.toHaveBeenCalled();
+    expect(socket.closeCalls).toBe(0);
+    expect(MockWebSocket.instances).toHaveLength(1);
+    expect(bootHealth.at(-1)?.phase).toBe('live');
+    expect(warn).not.toHaveBeenCalled();
+    handle.disconnect();
+    warn.mockRestore();
+  });
 });
 
 describe('instrumented reducer apply', () => {
