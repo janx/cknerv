@@ -24,16 +24,21 @@
 // claiming. Nothing here is a reading off a machine, which is the honest
 // amount for a subject nobody has ever addressed.
 //
-// ⭐⭐ AND EVERY GLOSS IS A HOVER RATHER THAN A LINE. Every one of those rows
-// used to print a sentence under its value saying what the value meant — ten
-// sentences under nine rows, which is a paragraph a reader has to walk past to
-// reach the next number, and it made the card read as prose with figures in it
-// rather than as an instrument. The sentences are all still here and not one of
-// them was softened: they are the rows' `title`s, so the column is facts and the
-// gloss arrives when somebody asks for it. What is still printed UNDER a value
-// is the harvest's second reading, which is data and not a gloss on data.
+// ⭐⭐ AND EVERY SENTENCE IS A GLOSS RATHER THAN A LINE. Every one of those
+// rows used to print a sentence under its value saying what the value meant —
+// ten sentences under nine rows, which is a paragraph a reader has to walk past
+// to reach the next number, and it made the card read as prose with figures in
+// it rather than as an instrument. The sentences are all still here and not
+// one of them was softened: each is its row's GLOSS (`minerRowGlosses`), so the
+// column is facts and the sentence arrives when somebody asks for it. A row
+// that carries one wears the `◇`; under a pointer, a keyboard's focus or a tap
+// its sentence stands in a plate of the footer's own laid OVER the footer
+// (`GlossPlate`) — out of flow, so the card is no taller at rest for the
+// sentences it can be asked for, and no browser tooltip speaks for it. What is
+// still printed UNDER a value is the harvest's second reading, which is data
+// and not a gloss on data.
 //
-// ⚠️ AND A ROW THAT ALREADY SAID IT SAYS IT ONCE. Three titles — WEEK,
+// ⚠️ AND A ROW THAT ALREADY SAID IT SAYS IT ONCE. Three glosses — WEEK,
 // HASHRATE, LAST PAID — were already carrying in prose what their caption said
 // in caps, so nothing was appended to those. The rule is that the sentence is
 // REACHABLE, never that it is written twice.
@@ -312,10 +317,11 @@ function MinerReadout({
  *  three dialects already use.
  *
  *  ⭐ ON THIS CARD IT CARRIES DATA AND NEVER AN EXPLANATION ANY MORE. The
- *  sentences that used to sit under nine values are the rows' GLOSSES now (in
- *  the footer's line, T34c — they were `title`s before that); the one thing
- *  left under a value is the harvest's live cells and transactions, which is
- *  a second READING of the address rather than a gloss on the first. */
+ *  sentences that used to sit under nine values are the rows' GLOSSES now (a
+ *  lit one stands in a plate laid over the footer — they were `title`s before
+ *  T34c); the one thing left under a value is the harvest's live cells and
+ *  transactions, which is a second READING of the address rather than a gloss
+ *  on the first. */
 function ReadoutCaption({ children }: { children: ReactNode }) {
   return <PlateReadoutCaption>{children}</PlateReadoutCaption>;
 }
@@ -416,9 +422,10 @@ export default function MinerNodeCard({
   // ⭐ THE CARD'S SENTENCES ARE GLOSSES (T34c, B-1). They stay off the card's
   // face, as the card argues they must — and off the browser's tooltip, which
   // was the one text in the instrument not set by the instrument: each row
-  // that carries one wears the `◇`, and its sentence takes the footer's line
-  // under a pointer, a keyboard's focus or a tap. Word for word what the rows'
-  // titles said, in the HUD's one case.
+  // that carries one wears the `◇`, and under a pointer, a keyboard's focus
+  // or a tap its sentence stands in the plate laid over the footer (the
+  // `GlossPlate` below). Word for word what the rows' titles said, in the
+  // HUD's one case.
   const glosses = minerRowGlosses(producer, {
     declared,
     buildShare,

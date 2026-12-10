@@ -1389,10 +1389,13 @@ export function injectHudTheme(doc: Document = document): void {
     // on the byte reader's dump, the arrow keys' way into the bytes (B-5),
     // which drew the browser's own ring.
     + `\nbutton:focus-visible,.cknerv-hud-control-button:focus-visible,.${HUD_COPY_CONTROL_CLASS}:focus-visible,[data-hud-gloss-bar]:focus-visible,[data-cell-data-reader-dump]:focus-visible{outline:1px solid ${rgba(HUD_COLORS.cyanWire, 0.55)};outline-offset:1px}`
-    // A selected hex string is a reading being COPIED, which is the one thing
-    // the reader can do with the card that leaves the page. The browser's
-    // default highlight is the OS accent — the last unbranded surface in the
-    // instrument, on the surface that carries its longest strings.
+    // A selection is the HUD's ink, not the OS accent the browser would paint
+    // — the last unbranded surface in the instrument. What it still paints is
+    // text a reader drags across to take away: a hash, an address or a figure
+    // on a card or in a rail, and a phone's byte dump, which keeps the
+    // browser's selection (D-12). The desktop's byte dump takes no native one
+    // (`user-select: none`, T36): the reader keeps its own range there and
+    // washes it itself, so its hex never meets this rule.
     + `\n::selection{background:${rgba(HUD_COLORS.cyanWire, 0.32)}}`
     + `\n.cknerv-cell-display-track:focus-within{filter:brightness(1.35)}`
     + `\n.cknerv-cell-display-track:focus-within::after{content:'';position:absolute;left:0;right:0;bottom:0;height:1px;background:${rgba(HUD_COLORS.cyanWire, 0.42)};box-shadow:0 0 5px ${rgba(HUD_COLORS.cyanWire, 0.3)}}`
