@@ -276,6 +276,28 @@ export function orbitHoverResync(
 }
 
 /**
+ * …AND ONCE MORE WHERE THE WHEEL'S DOLLY LANDS (T41).
+ *
+ * An eased notch (`stepDollyDistance`) is still moving the camera when the
+ * picture comes to rest by this module's measure — a pixel a frame at the
+ * orbit target's depth: the last per cent of a zoom is spent under that, and
+ * at the rim it carries the Cell under a still pointer a few pixels on, in
+ * dense tissue onto a neighbour (measured: 2 of 3 `wheelhover` runs). The
+ * settle's re-ask came too early to know. So the stage asks once more on the
+ * frame the dolly lands — unless picking is suspended, whose own lift will ask
+ * — and never for a finger. The settle still hands picking back as soon as
+ * the picture rests; this only corrects what it lit.
+ */
+export function wheelDollyLandingResync(
+  wasDollying: boolean,
+  dollying: boolean,
+  suspended: boolean,
+  pointerType: string | undefined,
+): boolean {
+  return wasDollying && !dollying && !suspended && pointerType !== 'touch';
+}
+
+/**
  * Whether the frame that just settled lies inside a MOTION WINDOW: a pointer
  * gesture is held (`start` to `end` — a press that has not yet moved the
  * camera included), or the camera moved during that frame, by the hand or by

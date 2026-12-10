@@ -396,7 +396,7 @@ describe('HudOverlay wiring', () => {
       'controls.dampingFactor = orbitDampingForDelta(ORBIT_DAMPING_PER_60HZ_FRAME, delta);',
     );
     expect(physics).toContain('}, ORBIT_PHYSICS_FRAME_PRIORITY);');
-    expect(APP_SOURCE).toContain('<OrbitPhysics controlsRef={orbitControlsRef} />');
+    expect(APP_SOURCE).toMatch(/<OrbitPhysics\s+controlsRef=\{orbitControlsRef\}/);
     const controls = APP_SOURCE.match(/<OrbitControls\n[\s\S]*?\/>/)?.[0] ?? '';
     expect(controls).toContain('enableDamping={!reducedMotion}');
     expect(controls).not.toContain('dampingFactor=');
@@ -407,7 +407,7 @@ describe('HudOverlay wiring', () => {
     // camera-physics; what only this file can show is where they run.
     const press = APP_SOURCE.match(/const notePress = \(event: PointerEvent\) => \{[\s\S]*?\n    \};/)?.[0] ?? '';
     expect(press).toMatch(
-      /if \(controls && pressCatchesGlide\(\s*event\.target === cellGalaxyCanvasRef\.current,\s*gesture\.active,\s*controls\.enabled,\s*\)\) catchOrbitGlide\(controls, gesture\);/,
+      /if \(controls && pressCatchesGlide\(\s*event\.target === cellGalaxyCanvasRef\.current,\s*gesture\.active,\s*controls\.enabled,\s*\)\) \{?\s*catchOrbitGlide\(controls, gesture\);/,
     );
     expect(press.indexOf('catchOrbitGlide(')).toBeLessThan(press.indexOf('noteOrbitPointerDown('));
     expect(APP_SOURCE).toContain("window.addEventListener('pointerdown', notePress, true);");
@@ -415,6 +415,48 @@ describe('HudOverlay wiring', () => {
     const guard = change.indexOf('if (gesture.catching) return;');
     expect(guard).toBeGreaterThan(-1);
     expect(guard).toBeLessThan(change.indexOf('noteOrbitCameraChange(gesture);'));
+  });
+
+  it('hears the wheel above the canvas and the rails, takes only the stage\'s, and eases the camera after it (T41, U-41)', () => {
+    // The stepper and the predicate are tested in camera-physics; what only
+    // this file can show is the wiring: one window listener in capture that
+    // may cancel the wheel, the gesture state hearing start / change / end
+    // as it did, the frame loop easing, and a press letting the dolly go.
+    const wheel = APP_SOURCE.match(/const noteWheel = \(event: WheelEvent\) => \{[\s\S]*?\n    \};/)?.[0] ?? '';
+    expect(wheel).toContain('if (!stageTakesWheel(event.target, cellGalaxyCanvasRef.current)) return;');
+    expect(wheel.indexOf('event.preventDefault();')).toBeGreaterThan(wheel.indexOf('stageTakesWheel('));
+    expect(wheel).toContain('event.stopPropagation();');
+    expect(wheel).toContain('const from = wheelDollyRef.current ?? controls.getDistance();');
+    expect(wheel).toContain('wheelDollyTarget(from, event.deltaY, controls.minDistance, controls.maxDistance)');
+    const start = wheel.indexOf("controls.dispatchEvent({ type: 'start', target: controls });");
+    const change = wheel.indexOf("controls.dispatchEvent({ type: 'change', target: controls });");
+    const end = wheel.indexOf("controls.dispatchEvent({ type: 'end', target: controls });");
+    expect(start).toBeGreaterThan(-1);
+    expect(change).toBeGreaterThan(start);
+    expect(end).toBeGreaterThan(change);
+    expect(APP_SOURCE).toContain("window.addEventListener('wheel', noteWheel, { capture: true, passive: false });");
+    const physics = APP_SOURCE.slice(
+      APP_SOURCE.indexOf('function OrbitPhysics('),
+      APP_SOURCE.indexOf('function CameraMotionSentinel('),
+    );
+    expect(physics).toContain('stepDollyDistance(camera.position.distanceTo(controls.target), goal, delta, reducedMotion)');
+    expect(physics).toContain('dollyAlong(camera.position, controls.target, next);');
+    expect(APP_SOURCE).toMatch(/<OrbitPhysics[^>]*reducedMotion=\{reducedMotion\}/);
+    const press = APP_SOURCE.match(/const notePress = \(event: PointerEvent\) => \{[\s\S]*?\n    \};/)?.[0] ?? '';
+    expect(press).toContain('wheelDollyRef.current = null;');
+    // The hover re-ask (T6) keeps its two edges, and the sentinel asks once
+    // more on the frame the dolly lands (`wheelDollyLandingResync`).
+    const sentinel = APP_SOURCE.slice(
+      APP_SOURCE.indexOf('function CameraMotionSentinel('),
+      APP_SOURCE.indexOf('function BlockWindowSentinel('),
+    );
+    expect(sentinel).toMatch(
+      /wasSuspendedRef\.current = suspended;[\s\S]*const dollying = wheelDollyRef\.current !== null;\s*if \(wheelDollyLandingResync\(\s*wasDollyingRef\.current,\s*dollying,\s*suspended,\s*eventPointerType\(internal\.lastEvent\.current\),\s*\)\) \{\s*events\.update\?\.\(\);\s*\}\s*wasDollyingRef\.current = dollying;/,
+    );
+    expect(APP_SOURCE.match(/<CameraMotionSentinel[\s\S]*?\/>/)?.[0]).toContain('wheelDollyRef={wheelDollyRef}');
+    // Pinch stays the controls': nothing turns their zoom off.
+    expect(APP_SOURCE).not.toContain('enableZoom={false}');
+    expect(APP_SOURCE).not.toContain('enableZoom = false');
   });
 
   it('keeps motion windows out of the adaptive-quality sample', () => {

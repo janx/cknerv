@@ -220,6 +220,9 @@ export { HUD_COLORS, HUD_FONTS, HUD_MOTION, HUD_TYPE, rgba } from './components/
 // …and the label face, which the view chunk starts as it evaluates and the
 // boot shell's leave waits on (`ui-app/src/boot-shell.ts`, report E, E-8).
 export { HUD_LABEL_FACE, primeHudLabelFace } from './components/hud/hudTheme';
+// …and the rails' pointer names and the gauge's overflow reading, which the
+// stage reads to tell its own wheel from a pane's (`stageTakesWheel`, U-41).
+export { HUD_RAIL, SCROLL_GAUGE } from './components/hud/hudTheme';
 export { default as HudOverlay } from './components/hud/HudOverlay';
 export { default as CellDetailPanel } from './components/hud/CellDetailPanel';
 export { default as CellNucleusPortrait } from './components/hud/CellNucleusPortrait';
@@ -299,6 +302,7 @@ export { consensusMemoryTraceIdentityKey } from './nerve/consensusMemoryTraceCon
 export { default as ConsensusWriteSeal } from './nerve/DendriticBurst';
 export {
   default as ConsensusRouteCamera,
+  CONSENSUS_ROUTE_CAMERA_RESPONSE,
 } from './nerve/ConsensusRouteCamera';
 export {
   planPulses,

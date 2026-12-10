@@ -28,7 +28,10 @@ import type {
   ConsensusMemoryTraceReadout,
 } from './consensusMemoryTrace';
 
-const CAMERA_RESPONSE = 6.5;
+/** The route camera's exponential law: each frame covers `1 − e^(−6.5·dt)` of
+ *  the way left. The stage's own camera moves — the eased wheel and the fit
+ *  (`ui-app/src/camera-physics.ts`) — move on this same rate. */
+export const CONSENSUS_ROUTE_CAMERA_RESPONSE = 6.5;
 const POSITION_EPSILON_SQ = 0.0025;
 const TARGET_EPSILON_SQ = 0.001;
 export const CONSENSUS_ROUTE_CAMERA_RELEASE_HOLD_SECONDS = 0.32;
@@ -718,7 +721,7 @@ export default function ConsensusRouteCamera({
 
     const alpha = reducedMotion
       ? 1
-      : 1 - Math.exp(-safeDeltaSeconds * CAMERA_RESPONSE);
+      : 1 - Math.exp(-safeDeltaSeconds * CONSENSUS_ROUTE_CAMERA_RESPONSE);
     camera.position.lerp(transition.pose.position, alpha);
     controls.target.lerp(transition.pose.target, alpha);
     controls.update();

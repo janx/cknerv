@@ -9,6 +9,7 @@
  */
 
 import type { Vector3 } from 'three';
+import { CONSENSUS_ROUTE_CAMERA_RESPONSE, HUD_RAIL, SCROLL_GAUGE } from '@cknerv/ui';
 
 /** The orbit's damping per 60 Hz frame: the factor the stage has always run
  *  at (`docs/canvas-rendering.md` §5.2), read now as a rate rather than a
@@ -120,4 +121,113 @@ export function pressCatchesGlide(
   controlsEnabled: boolean,
 ): boolean {
   return onStage && !gestureActive && controlsEnabled;
+}
+
+// ——— An eased wheel (T41, P-1) ——————————————————————————————————————————————
+
+/** The stage camera's one exponential law, the route camera's own
+ *  (`CONSENSUS_ROUTE_CAMERA_RESPONSE`, 6.5 per second): each frame covers
+ *  `1 − e^(−6.5·dt)` of the way left — a tenth of it at 60 Hz, 95 % in about
+ *  0.46 s. The wheel and the fit move on it, so every way the camera moves
+ *  without a hand on it moves at one rate. */
+export const STAGE_CAMERA_RESPONSE = CONSENSUS_ROUTE_CAMERA_RESPONSE;
+
+/**
+ * How much of the way left one frame of `deltaSeconds` covers, on the route
+ * camera's law. Under reduced motion all of it: a camera move the reader asked
+ * for lands at once (`MOTION_POLICY` — a stage event shows its end state). A
+ * stall is charged `CAMERA_MAX_STEP_SECONDS`; a frame with no time in it, or a
+ * delta that is not a number, covers nothing.
+ */
+export function cameraEaseShare(deltaSeconds: number, reduced: boolean): number {
+  if (reduced) return 1;
+  if (!(deltaSeconds > 0)) return 0;
+  return 1 - Math.exp(-Math.min(deltaSeconds, CAMERA_MAX_STEP_SECONDS) * STAGE_CAMERA_RESPONSE);
+}
+
+/** One wheel notch: OrbitControls' own dolly (`0.95 ** zoomSpeed` at speed 1)
+ *  — a notch in takes 5 % off the distance and a notch out gives it back.
+ *  How far a notch goes is unchanged; only how it arrives. */
+export const WHEEL_NOTCH_SCALE = 0.95;
+
+/**
+ * Where a wheel event sends the camera's distance to its aim: one notch on
+ * from `from`, in for a negative `deltaY` and out for a positive one — by the
+ * sign alone, as the controls read it, so a trackpad's small deltas and a
+ * mouse's hundreds are each one notch — held to `[min, max]`. A wheel with no
+ * vertical travel leaves it where it is. The caller hands the target still
+ * pending, not the camera's distance, when a notch lands mid-travel: three
+ * quick notches go three notches.
+ */
+export function wheelDollyTarget(from: number, deltaY: number, min: number, max: number): number {
+  const scaled = deltaY < 0
+    ? from * WHEEL_NOTCH_SCALE
+    : deltaY > 0
+      ? from / WHEEL_NOTCH_SCALE
+      : from;
+  return Math.min(max, Math.max(min, scaled));
+}
+
+/** Where the dolly is home: within 1e-4 of the target's distance as a ratio —
+ *  0.02 world units at the fitted distance, a hundredth of a pixel at the
+ *  target's depth — and it lands there exactly. */
+export const DOLLY_ARRIVED_RATIO = 1e-4;
+
+/**
+ * AN EASED WHEEL (T41, P-1). The controls applied a notch in the frame it
+ * arrived — the one camera move on the stage that stepped while rotation
+ * glided. Now a notch moves a TARGET and the camera follows it on the route
+ * camera's law, in LOG distance: a notch is a ratio, so a notch at 40 units
+ * and one at 400 take the same time, and each frame is the same share of the
+ * zoom left. Monotone toward the target, never past it, one curve at every
+ * refresh rate; it lands exactly within `DOLLY_ARRIVED_RATIO`. Under reduced
+ * motion the wheel still zooms — it is the reader's own gesture — and lands
+ * at once, as the controls' notch always did.
+ */
+export function stepDollyDistance(
+  current: number,
+  target: number,
+  deltaSeconds: number,
+  reduced: boolean,
+): number {
+  if (!(current > 0) || !(target > 0)) return target;
+  const share = cameraEaseShare(deltaSeconds, reduced);
+  const next = target * (current / target) ** (1 - share);
+  return Math.abs(Math.log(next / target)) <= DOLLY_ARRIVED_RATIO ? target : next;
+}
+
+/**
+ * Stand `position` `distance` from `aim` on the ray it stands on now — the
+ * dolly's one move. The aim is a parameter (D-4): today the orbit target, so
+ * the wheel moves toward what the reader orbits; a zoom toward the pointer
+ * would hand it another point and change nothing here.
+ */
+export function dollyAlong(position: Vector3, aim: Vector3, distance: number): void {
+  const from = position.distanceTo(aim);
+  if (!(from > 0) || !(distance > 0)) return;
+  position.sub(aim).multiplyScalar(distance / from).add(aim);
+}
+
+/** A pane that scrolls answers its own wheel (and pointer): the selector the
+ *  sheet's own pane rule keys on (`HUD_RAIL_POINTER_RULES`). */
+const OVERFLOWING_PANE = `[${HUD_RAIL.pane}][${SCROLL_GAUGE.scrollable}="true"]:not([${HUD_RAIL.inert}])`;
+
+/**
+ * WHERE THE WHEEL IS HEARD (U-41). The stage listens above the canvas and the
+ * HUD both, so it says which wheels are its own: one on the canvas, and one
+ * inside a rail (`[data-hud-rail]`) that is not inside a pane that overflows.
+ * Since T34a a rail panel's ground is the stage's and a value, a segment or a
+ * control on it is a leaf on that ground, not a scroller — a wheel over it
+ * belongs to the stage, as one over the ground beside it does. A pane that
+ * overflows scrolls, and its wheel is its own. Everything else keeps its own
+ * wheel untouched: the Cell card and its capped register, the byte reader,
+ * the network cards, the PANELS menu, the Jukebox, a phone's sheet and pages.
+ */
+export function stageTakesWheel(target: EventTarget | null, canvas: Element | null): boolean {
+  if (target === null || canvas === null) return false;
+  if (target === canvas) return true;
+  const element = target as Partial<Element>;
+  if (typeof element.closest !== 'function') return false;
+  if (element.closest(`[${HUD_RAIL.rail}]`) === null) return false;
+  return element.closest(OVERFLOWING_PANE) === null;
 }

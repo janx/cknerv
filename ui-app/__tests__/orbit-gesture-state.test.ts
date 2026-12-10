@@ -1,4 +1,7 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { dollyAlong, stepDollyDistance, wheelDollyTarget } from '../src/camera-physics';
+import { createOrbitCameraDrift, orbitCameraDriftPx } from '../src/orbit-camera-drift';
 import {
   ORBIT_DRAG_MIN_TRAVEL_PX,
   ORBIT_POINTER_ACTION_SUPPRESS_MS,
@@ -15,6 +18,7 @@ import {
   orbitHoverResync,
   orbitInMotion,
   settleOrbitCameraFrame,
+  wheelDollyLandingResync,
 } from '../src/orbit-gesture-state';
 
 describe('orbit gesture state', () => {
@@ -325,5 +329,70 @@ describe('a hover that follows the camera', () => {
     frame(3, false, 0);
     frame(4, false, 0);
     expect(asks).toEqual([1, 2]);
+  });
+
+  it('asks exactly twice for an EASED notch too: once as the camera sets off, once as it settles (T41)', () => {
+    // The notch is now a target the camera eases toward over many frames, on
+    // a real camera through the real drift reading. The wheel dispatches
+    // start, change and end at the notch, as the controls did; every frame
+    // the dolly moves the camera the controls' update reports a change.
+    const aim = new THREE.Vector3(0, 38, 0);
+    const camera = new THREE.PerspectiveCamera(50, 1920 / 1080, 1, 3000);
+    camera.position.set(110, 108, 110);
+    camera.lookAt(aim);
+    camera.updateMatrixWorld(true);
+    camera.updateProjectionMatrix();
+    const drift = createOrbitCameraDrift();
+    orbitCameraDriftPx(drift, camera, aim, 1080);
+    const state = createOrbitGestureState();
+    beginOrbitGesture(state);
+    noteOrbitCameraChange(state);
+    changeOrbitGesture(state);
+    endOrbitGesture(state, 0);
+    const goal = wheelDollyTarget(camera.position.distanceTo(aim), -120, 4, 400);
+    let was = false;
+    let wasDollying = true;
+    let pending: number | null = goal;
+    let movedFrames = 0;
+    const asks: number[] = [];
+    const landings: number[] = [];
+    for (let n = 1; n <= 120; n += 1) {
+      if (pending !== null) {
+        const distance = camera.position.distanceTo(aim);
+        const next = stepDollyDistance(distance, pending, 1 / 60, false);
+        dollyAlong(camera.position, aim, next);
+        camera.updateMatrixWorld(true);
+        noteOrbitCameraChange(state);
+        movedFrames += 1;
+        if (next === pending) pending = null;
+      }
+      settleOrbitCameraFrame(state, orbitCameraDriftPx(drift, camera, aim, 1080));
+      const suspended = orbitCameraSuspendsPicking(state);
+      if (orbitHoverResync(was, suspended, undefined)) asks.push(n);
+      was = suspended;
+      if (wheelDollyLandingResync(wasDollying, pending !== null, suspended, undefined)) landings.push(n);
+      wasDollying = pending !== null;
+    }
+    expect(movedFrames).toBeGreaterThan(30);
+    expect(asks).toHaveLength(2);
+    expect(asks[0]).toBe(1);
+    // It settles while the last per cent of the dolly is still being spent:
+    // rest is the picture's, not the stepper's…
+    expect(asks[1]).toBeGreaterThan(10);
+    expect(asks[1]).toBeLessThan(movedFrames);
+    // …so the stage asks once more, on the frame the dolly lands, and only then.
+    expect(landings).toEqual([movedFrames]);
+  });
+
+  it('asks once more where the wheel\'s dolly lands — at rest, never for a finger (T41)', () => {
+    for (const pointer of ['mouse', 'pen', undefined]) {
+      expect(wheelDollyLandingResync(true, false, false, pointer)).toBe(true);
+      // Still travelling, or not travelling at all: nothing to ask.
+      expect(wheelDollyLandingResync(true, true, false, pointer)).toBe(false);
+      expect(wheelDollyLandingResync(false, false, false, pointer)).toBe(false);
+      // Picking still suspended: the lift's own ask will come.
+      expect(wheelDollyLandingResync(true, false, true, pointer)).toBe(false);
+    }
+    expect(wheelDollyLandingResync(true, false, false, 'touch')).toBe(false);
   });
 });

@@ -188,6 +188,7 @@ import {
   orbitHoverResync,
   orbitInMotion,
   settleOrbitCameraFrame,
+  wheelDollyLandingResync,
   type OrbitGestureState,
 } from './orbit-gesture-state';
 import {
@@ -224,8 +225,12 @@ import {
   ORBIT_DAMPING_PER_60HZ_FRAME,
   ORBIT_PHYSICS_FRAME_PRIORITY,
   catchOrbitGlide,
+  dollyAlong,
   orbitDampingForDelta,
   pressCatchesGlide,
+  stageTakesWheel,
+  stepDollyDistance,
+  wheelDollyTarget,
 } from './camera-physics';
 import { NO_STAGE_VIEW_OFFSET, phoneSheetBand, stageViewOffset } from './stage-view-offset';
 import { useInspectionExit } from './inspection-exit';
@@ -315,18 +320,37 @@ const STREAM_STALE_AFTER_MS = 15_000;
  * The camera's physics, written once a frame AHEAD of the controls' own update
  * (`ORBIT_PHYSICS_FRAME_PRIORITY`): the damping factor for THIS frame's length
  * (T39, `orbitDampingForDelta`), so a release glides on one clock at 30, 60 or
- * 120 Hz instead of one count of frames. Under reduced motion the controls
- * run with no damping at all (`enableDamping`), and the factor is unread.
+ * 120 Hz instead of one count of frames — under reduced motion the controls
+ * run with no damping at all (`enableDamping`) and the factor is unread; and
+ * one frame of the wheel's dolly (T41), along the camera's own ray to the
+ * orbit target (the aim, D-4), before the controls' update, which then reports
+ * the change the motion latch settles on, as it does a damping tail. While the
+ * Cell scan holds the pointer the controls are off and the dolly stops where
+ * it is. Under reduced motion a notch lands in the frame after it.
  */
 function OrbitPhysics({
   controlsRef,
+  wheelDollyRef,
+  reducedMotion,
 }: {
   controlsRef: { readonly current: ElementRef<typeof OrbitControls> | null };
+  wheelDollyRef: { current: number | null };
+  reducedMotion: boolean;
 }) {
   useFrame((_, delta) => {
     const controls = controlsRef.current;
     if (!controls) return;
     controls.dampingFactor = orbitDampingForDelta(ORBIT_DAMPING_PER_60HZ_FRAME, delta);
+    const goal = wheelDollyRef.current;
+    if (goal === null) return;
+    if (!controls.enabled) {
+      wheelDollyRef.current = null;
+      return;
+    }
+    const camera = controls.object;
+    const next = stepDollyDistance(camera.position.distanceTo(controls.target), goal, delta, reducedMotion);
+    dollyAlong(camera.position, controls.target, next);
+    if (next === goal) wheelDollyRef.current = null;
   }, ORBIT_PHYSICS_FRAME_PRIORITY);
   return null;
 }
@@ -355,16 +379,20 @@ function CameraMotionSentinel({
   automationActiveRef,
   pickingSuspendedRef,
   motionActiveRef,
+  wheelDollyRef,
 }: {
   gestureRef: { readonly current: OrbitGestureState };
   controlsRef: { readonly current: ElementRef<typeof OrbitControls> | null };
   automationActiveRef: { readonly current: boolean };
   pickingSuspendedRef: { current: boolean };
   motionActiveRef: { current: boolean };
+  wheelDollyRef: { readonly current: number | null };
 }) {
   const driftRef = useRef(createOrbitCameraDrift());
   // The suspension verdict the last frame settled, so its EDGES can be told.
   const wasSuspendedRef = useRef(false);
+  // Whether the wheel's dolly was still travelling last frame (T41).
+  const wasDollyingRef = useRef(false);
   useFrame(({ camera, size, events, internal }) => {
     const gesture = gestureRef.current;
     // The orbit target is where translation becomes pixels: it is the depth
@@ -391,6 +419,19 @@ function CameraMotionSentinel({
       events.update?.();
     }
     wasSuspendedRef.current = suspended;
+    // …and once more on the frame the wheel's dolly lands (T41): the settle
+    // above came while it was still spending its last per cent. See
+    // `wheelDollyLandingResync`.
+    const dollying = wheelDollyRef.current !== null;
+    if (wheelDollyLandingResync(
+      wasDollyingRef.current,
+      dollying,
+      suspended,
+      eventPointerType(internal.lastEvent.current),
+    )) {
+      events.update?.();
+    }
+    wasDollyingRef.current = dollying;
   });
   return null;
 }
@@ -610,6 +651,11 @@ export default function App({
   // still advances OrbitControls' own rotateStart, so the drag, when it comes,
   // resumes from where the pointer is with no jump.
   const orbitDeadZoneRef = useRef<{ rotate: number; pan: number } | null>(null);
+  // The wheel's dolly target (T41): the distance the camera is easing toward,
+  // or null at rest. The wheel writes it, `OrbitPhysics` spends it once a
+  // frame, a press on the stage lets it go. A ref: a frame of it renders
+  // nothing.
+  const wheelDollyRef = useRef<number | null>(null);
   const holdOrbitDeadZone = useCallback(() => {
     const controls = orbitControlsRef.current;
     if (!controls || orbitDeadZoneRef.current !== null) return;
@@ -643,7 +689,11 @@ export default function App({
         event.target === cellGalaxyCanvasRef.current,
         gesture.active,
         controls.enabled,
-      )) catchOrbitGlide(controls, gesture);
+      )) {
+        catchOrbitGlide(controls, gesture);
+        // …and the wheel's own glide stops where it is, too (T41).
+        wheelDollyRef.current = null;
+      }
       noteOrbitPointerDown(
         gesture,
         event.clientX,
@@ -667,17 +717,43 @@ export default function App({
       releaseOrbitDeadZone();
       if (cellGalaxyCanvasRef.current) applyStageHeld(cellGalaxyCanvasRef.current, false);
     };
+    // AN EASED WHEEL (T41, U-41). Heard here, on the window in capture —
+    // above the canvas AND the rails, whose ground has passed the pointer to
+    // the stage since T34a — and taken only where `stageTakesWheel` says the
+    // stage owns it; a wheel the stage takes never reaches the controls' own
+    // handler, which applied a notch in one frame. A notch moves the dolly's
+    // TARGET (`OrbitPhysics` eases the camera after it), and the gesture state
+    // hears what it heard for a notch: start, a change when there is somewhere
+    // to go, end — so picking, camera ownership, the quality sampler and the
+    // hover re-ask (T6) answer a notch as they did. Pinch stays the controls'.
+    const noteWheel = (event: WheelEvent) => {
+      const controls = orbitControlsRef.current;
+      if (!controls || !controls.enabled || !controls.enableZoom) return;
+      if (!stageTakesWheel(event.target, cellGalaxyCanvasRef.current)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const from = wheelDollyRef.current ?? controls.getDistance();
+      const to = wheelDollyTarget(from, event.deltaY, controls.minDistance, controls.maxDistance);
+      controls.dispatchEvent({ type: 'start', target: controls });
+      if (to !== from) {
+        wheelDollyRef.current = to;
+        controls.dispatchEvent({ type: 'change', target: controls });
+      }
+      controls.dispatchEvent({ type: 'end', target: controls });
+    };
     // A press that never reached the scene still has to give the camera back:
     // OrbitControls reports no gesture end for one, so the pointer does.
     window.addEventListener('pointerdown', notePress, true);
     window.addEventListener('pointermove', noteTravel, true);
     window.addEventListener('pointerup', noteRelease, true);
     window.addEventListener('pointercancel', noteRelease, true);
+    window.addEventListener('wheel', noteWheel, { capture: true, passive: false });
     return () => {
       window.removeEventListener('pointerdown', notePress, true);
       window.removeEventListener('pointermove', noteTravel, true);
       window.removeEventListener('pointerup', noteRelease, true);
       window.removeEventListener('pointercancel', noteRelease, true);
+      window.removeEventListener('wheel', noteWheel, { capture: true });
     };
   }, [holdOrbitDeadZone, releaseOrbitDeadZone]);
   const forceRenderStats = useMemo(() => (
@@ -2822,7 +2898,11 @@ export default function App({
             recordTraceReadout={memoryTraceReadout}
           />
 
-          <OrbitPhysics controlsRef={orbitControlsRef} />
+          <OrbitPhysics
+            controlsRef={orbitControlsRef}
+            wheelDollyRef={wheelDollyRef}
+            reducedMotion={reducedMotion}
+          />
           <OrbitControls
             ref={orbitControlsRef}
             enabled={!cellScanInteractionActive}
@@ -2863,6 +2943,7 @@ export default function App({
             automationActiveRef={cameraAutomationActiveRef}
             pickingSuspendedRef={orbitPickingSuspendedRef}
             motionActiveRef={cameraMotionActiveRef}
+            wheelDollyRef={wheelDollyRef}
           />
           {/* Marks the ~1.5 s after a block lands so the adaptive sampler drops
               the block's main-thread burst; keys its clock on `lastPulseAtMs`. */}
