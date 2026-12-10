@@ -788,6 +788,35 @@ function PhoneSourceWord({ source }: { source: EnrichmentSourceStatus }) {
 
 const QUALITY_MODES = ['auto', 'high', 'med', 'low'] as const satisfies readonly QualityMode[];
 
+/** The QUALITY rail's one diamond, in px: the mark under the chosen tier. */
+export const QUALITY_DIAMOND_PX = 4;
+
+/** Where the rail's diamond stands under a tier (C-7): centred on the tier's
+ *  box, its foot `lift` px above the tier's foot — the seat it had when it was
+ *  drawn inside the button. Measured off the tier the rail is pointing at, in
+ *  the rail's own box (the tiers' offset parent). */
+export function qualityDiamondSeat(
+  tier: { offsetLeft: number; offsetTop: number; offsetWidth: number; offsetHeight: number },
+  lift: number,
+  size: number = QUALITY_DIAMOND_PX,
+): { left: number; top: number } {
+  return {
+    left: tier.offsetLeft + tier.offsetWidth / 2,
+    top: tier.offsetTop + tier.offsetHeight - lift - size,
+  };
+}
+
+/** The diamond's transitions. A choice made under the hand SLIDES it to the
+ *  new tier on `flip` — the ladder's "a caret sliding to the row it belongs
+ *  to", the route ledger's caret's own rung — and its ink follows the tier's
+ *  on the same flip. A seat that moved because the rail did (a face landing, a
+ *  suffix changing width) is not a choice, and lands; so does every seat under
+ *  reduced motion, where a travel shows its end. */
+export function qualityDiamondTransition(travel: boolean, reducedMotion: boolean): string {
+  const ink = `border-color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}, box-shadow ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`;
+  return travel && !reducedMotion ? `left ${HUD_MOTION.flip}ms ${HUD_MOTION.enterEase}, ${ink}` : ink;
+}
+
 /** What a tier button says about the cap control it is the door to
  *  (`stageCellsDisclosure.ts`). The sentence is written from where the reader
  *  stands: a rail with nothing disclosed offers to bring the control up, and
@@ -1184,6 +1213,39 @@ function RenderQualityControl({ compact = false, reach = 'bar' }: {
   const [, setLevaQuality] = useControls('Time', () => QUALITY_MODE_CONTROL, []);
   const accent = quality.mode === 'auto' ? HUD_COLORS.cyanWire : HUD_COLORS.orange;
   const stands = stageCellsControlStands(asked, cap.mode);
+  const reduced = useReducedMotion();
+  const lift = hand ? 8 : 0;
+
+  // ——— ONE DIAMOND, ON THE RAIL (report A, 11 · C-7) ———
+  //
+  // The mark under the chosen tier used to be a child of that tier's button,
+  // so a choice unmounted it under one tier and mounted a new one under the
+  // next: a re-mount, read as a blink, where the ladder names a slide. It is
+  // the RAIL's mark now, one element for the rail's whole life, seated by
+  // `left` under whichever tier is chosen and measured off that tier's box —
+  // AUTO's width moves with its suffix, so no constant could say where H is.
+  const railRef = useRef<HTMLSpanElement>(null);
+  const seatedMode = useRef<QualityMode | null>(null);
+  const [diamond, setDiamond] = useState<{ left: number; top: number; travel: boolean } | null>(null);
+  useLayoutEffect(() => {
+    const rail = railRef.current;
+    if (!rail) return undefined;
+    const measure = () => {
+      const tier = rail.querySelector<HTMLElement>(`[data-quality-option="${quality.mode}"]`);
+      if (!tier) return;
+      const travel = seatedMode.current !== null && seatedMode.current !== quality.mode;
+      seatedMode.current = quality.mode;
+      const seat = qualityDiamondSeat(tier, lift);
+      setDiamond((previous) => (previous && previous.left === seat.left && previous.top === seat.top
+        ? previous
+        : { ...seat, travel }));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(rail);
+    return () => observer.disconnect();
+  }, [quality.mode, lift]);
 
   const selectMode = (mode: QualityMode) => {
     // ——— THIS RAIL IS THE DOOR TO THE CAP CONTROL ———
@@ -1239,6 +1301,7 @@ function RenderQualityControl({ compact = false, reach = 'bar' }: {
         QUALITY
       </span>
       <span
+        ref={railRef}
         className="cknerv-quality-rail"
         data-quality-rail
         style={{
@@ -1318,18 +1381,25 @@ function RenderQualityControl({ compact = false, reach = 'bar' }: {
                 />
               ) : null}
               {mode === 'auto' ? 'AUTO' : mode[0].toUpperCase()}{autoSuffix}
-              {active ? (
-                <DiamondMark
-                  color={accent}
-                  size={4}
-                  fill="ground"
-                  centered="x"
-                  style={{ position: 'absolute', left: '50%', bottom: hand ? 8 : 0 }}
-                />
-              ) : null}
             </button>
           );
         })}
+        {diamond ? (
+          <DiamondMark
+            color={accent}
+            size={QUALITY_DIAMOND_PX}
+            fill="ground"
+            centered="x"
+            attrs={{ 'data-quality-diamond': quality.mode }}
+            style={{
+              position: 'absolute',
+              left: diamond.left,
+              top: diamond.top,
+              pointerEvents: 'none',
+              transition: qualityDiamondTransition(diamond.travel, reduced),
+            }}
+          />
+        ) : null}
       </span>
     </div>
   );

@@ -22,7 +22,12 @@ vi.mock('leva', () => ({
   useControls: () => [{ quality: 'auto' }, levaMocks.setQuality],
 }));
 
-import StatusStrip, { PhoneMenuContent } from '../../../src/components/hud/StatusStrip';
+import StatusStrip, {
+  PhoneMenuContent,
+  QUALITY_DIAMOND_PX,
+  qualityDiamondSeat,
+  qualityDiamondTransition,
+} from '../../../src/components/hud/StatusStrip';
 import {
   getStageCellsDisclosed,
   setStageCellsDisclosed,
@@ -578,6 +583,81 @@ describe('StatusStrip', () => {
     expect(scoped.getByRole('button', { name: 'Med render quality' }).textContent).toBe('M');
     expect(scoped.getByRole('button', { name: 'Low render quality' }).textContent).toBe('L');
     expect(control.getAttribute('data-quality-effective')).toBe('high');
+  });
+
+  // C-7: the mark under the chosen tier was a child of that tier's button, so a
+  // choice unmounted it and mounted another under the next tier. One diamond
+  // on the rail now, seated by `left` off the chosen tier's box, sliding on flip.
+  describe('the QUALITY rail\'s one diamond', () => {
+    const TIERS: Record<string, [number, number]> = {
+      auto: [0, 40], high: [40, 23], med: [63, 23], low: [86, 23],
+    };
+    function laidOut() {
+      // jsdom lays nothing out: each tier is given the box the bar gives it.
+      const box = (el: HTMLElement, read: (tier: [number, number]) => number) => {
+        const tier = TIERS[el.dataset?.qualityOption ?? ''];
+        return tier ? read(tier) : 0;
+      };
+      vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (this: HTMLElement) { return box(this, ([left]) => left); });
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) { return box(this, ([, width]) => width); });
+      vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function () { return 0; });
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) { return box(this, () => 18); });
+    }
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    });
+
+    it('seats it centred under a tier, its foot where the tier\'s foot was', () => {
+      expect(qualityDiamondSeat({ offsetLeft: 40, offsetTop: 0, offsetWidth: 23, offsetHeight: 18 }, 0))
+        .toEqual({ left: 51.5, top: 18 - QUALITY_DIAMOND_PX });
+      // A phone's MENU lifts it 8 px inside a 44 px tier.
+      expect(qualityDiamondSeat({ offsetLeft: 64, offsetTop: 0, offsetWidth: 44, offsetHeight: 44 }, 8))
+        .toEqual({ left: 86, top: 44 - 8 - QUALITY_DIAMOND_PX });
+      expect(qualityDiamondTransition(true, false))
+        .toBe(`left ${HUD_MOTION.flip}ms ${HUD_MOTION.enterEase}, border-color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}, box-shadow ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`);
+      expect(qualityDiamondTransition(false, false)).not.toContain('left');
+      expect(qualityDiamondTransition(true, true)).not.toContain('left');
+    });
+
+    it('keeps one diamond on the rail across a choice, and slides that one by left on flip', () => {
+      laidOut();
+      render(<StatusStrip />);
+      const rail = document.querySelector<HTMLElement>('[data-quality-rail]')!;
+      const marks = () => Array.from(rail.querySelectorAll<HTMLElement>('[data-diamond-mark]'));
+      expect(marks()).toHaveLength(1);
+      const diamond = marks()[0];
+      expect(diamond.parentElement).toBe(rail);
+      expect(diamond.closest('button')).toBeNull();
+      // Its first seat lands: nothing was chosen.
+      expect(diamond.style.left).toBe('20px');
+      expect(diamond.style.top).toBe(`${18 - QUALITY_DIAMOND_PX}px`);
+      expect(diamond.style.transition).not.toContain('left');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Low render quality' }));
+      expect(marks()).toEqual([diamond]);
+      expect(diamond.style.left).toBe('97.5px');
+      expect(diamond.style.transition).toContain(`left ${HUD_MOTION.flip}ms ${HUD_MOTION.enterEase}`);
+      expect(diamond.dataset.qualityDiamond).toBe('low');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Auto render quality' }));
+      expect(marks()).toEqual([diamond]);
+      expect(diamond.style.left).toBe('20px');
+    });
+
+    it('lands it at the chosen tier when motion has been asked to stop', () => {
+      laidOut();
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query.includes('prefers-reduced-motion'),
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }));
+      render(<StatusStrip />);
+      fireEvent.click(screen.getByRole('button', { name: 'Med render quality' }));
+      const diamond = document.querySelector<HTMLElement>('[data-quality-rail] [data-diamond-mark]')!;
+      expect(diamond.style.left).toBe('74.5px');
+      expect(diamond.style.transition).not.toContain('left');
+    });
   });
 
   it('applies a manual quality mode and synchronizes the developer control', () => {
