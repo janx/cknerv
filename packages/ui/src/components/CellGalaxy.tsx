@@ -4,6 +4,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   type ReactNode,
 } from 'react';
 import { useThree } from '@react-three/fiber';
@@ -164,9 +165,12 @@ import { applyCellPickerHover } from './cellPickerHoverWord';
 import {
   clearPeerNodeHover,
   markPeerNodeHover,
+  peerNodeHoverId,
+  peerNodeHoverTier,
   peerNodeHovered,
 } from './peerHoverWord';
 import { stageHeld } from './stageHeldWord';
+import { stageAnswerEase } from '../derives/stageAnswer.derive';
 
 // ---------------------------------------------------------------------------
 // Portable block trigger shape retained for overlay consumers. CellGalaxy uses
@@ -556,9 +560,9 @@ function ckbNodeLabel(id: string): string {
 }
 
 /** Duration in seconds of the GlowNode-style halo intensity pulse on
- *  block arrival. Mirrors the temporal feel of GlowNode's flash hint:
- *  intensityRef snaps toward `ANCHOR_FLASH_PEAK_INTENSITY` and lerps
- *  back to the quieter resting presentation over the same envelope. */
+ *  block arrival. Mirrors the temporal feel of GlowNode's flash hint: the
+ *  halo's flash lift eases toward `ANCHOR_FLASH_PEAK_INTENSITY` and back
+ *  to the quieter resting presentation over the same envelope. */
 const ANCHOR_FLASH_DURATION_S = 0.6;
 /** The local anchor is half the radius it wore through the 2026-09-04 round
  *  (1.75 → 0.875, "local node 体积缩小一倍"), which puts it UNDER a measured
@@ -635,13 +639,52 @@ export function ckbNodeAnchorPresentation(
     : ANCHOR_REST_PRESENTATION;
 }
 
+/**
+ * ⟨H-7⟩ How far up its rest → selected ladder a HOVERED anchor stands: the
+ * Cell's own hover strength (`CELL_HOVER_FOCUS`), which is also what a measured
+ * peer answers a pointer with — so the one named entity on the stage stops
+ * being the one mark that answers a hand with the cursor alone, and answers it
+ * in the language the organism already speaks. Light and the word only: no
+ * ring, no new shape (the 2026-09-06 ruling below stands).
+ */
+export const ANCHOR_HOVER_LEVEL = CELL_HOVER_FOCUS;
+
+/** Where the anchor stands on its ladder: 0 at rest, `ANCHOR_HOVER_LEVEL`
+ *  under a pointer, 1 selected (a selected anchor under a pointer is still
+ *  selected — the hover never outranks the choice). */
+export function ckbNodeAnchorLevel(selected: boolean, hovered: boolean): number {
+  if (selected) return 1;
+  return hovered ? ANCHOR_HOVER_LEVEL : 0;
+}
+
+/** One surface of the anchor at a level of its ladder. Written as the two
+ *  ends' weighted sum so level 0 and level 1 return the presentation's own
+ *  numbers exactly, not a float's walk toward them. */
+export function ckbNodeAnchorAt(
+  level: number,
+  surface: 'haloIntensity' | 'edgeOpacity' | 'fillOpacity',
+): number {
+  return ANCHOR_REST_PRESENTATION[surface] * (1 - level)
+    + ANCHOR_SELECTED_PRESENTATION[surface] * level;
+}
+
 export function ckbNodeAnchorHaloTarget(
   selected: boolean,
   flashActive: boolean,
+  hovered = false,
 ): number {
   return flashActive
     ? ANCHOR_FLASH_PEAK_INTENSITY
-    : ckbNodeAnchorPresentation(selected).haloIntensity;
+    : ckbNodeAnchorAt(ckbNodeAnchorLevel(selected, hovered), 'haloIntensity');
+}
+
+/** The word under the anchor: its selected rung while a pointer is on the
+ *  mark, so the thing a reader aims at says its name at full strength. The
+ *  word is DOM and already fades on `flip`, so this is a target, not a ramp. */
+export function ckbNodeAnchorLabelOpacity(selected: boolean, hovered: boolean): number {
+  return selected || hovered
+    ? ANCHOR_SELECTED_PRESENTATION.labelOpacity
+    : ANCHOR_REST_PRESENTATION.labelOpacity;
 }
 
 export function CkbNodeAnchor({
@@ -718,7 +761,22 @@ export function CkbNodeAnchor({
     source.dispose();
     return edges;
   }, []);
-  const intensityRef = useRef(presentation.haloIntensity);
+  // ⭐ ONE CLOCK FOR THE WHOLE MARK (H-7). Hover and selection move ONE level
+  // up the anchor's ladder, eased here at the stage's answer rate, and the
+  // halo, the wireframe and the fill are all read off it in the frame loop;
+  // the word fades on the HUD's `flip`, which is the same rung. They used to
+  // arrive on three clocks — the halo eased, the word faded, and the wireframe
+  // and the fill were React props that changed in one frame — and the reticle
+  // on a fourth, mounted whole.
+  // Born at the level it mounts at (a remount while selected stays selected).
+  const [bornLevel] = useState(() => ckbNodeAnchorLevel(selected, false));
+  const levelRef = useRef(bornLevel);
+  // The block's flash rides ON TOP of the level, in the halo alone — "the
+  // event carrier lives in the halo" — and keeps the ease it always had.
+  const flashLiftRef = useRef(0);
+  const edgeMaterialRef = useRef<THREE.LineBasicMaterial>(null);
+  const fillMaterialRef = useRef<THREE.MeshBasicMaterial>(null);
+  const labelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => () => {
     haloMat.dispose();
@@ -729,6 +787,30 @@ export function CkbNodeAnchor({
     if (bodyRef.current) {
       bodyRef.current.rotation.x += dt * 0.15;
       bodyRef.current.rotation.y += dt * 0.1;
+    }
+    // Is the pointer on THIS mark? The hit target below publishes the word;
+    // this reads it, so a hover costs no React render.
+    const canvas = gl.domElement;
+    const hovered = peerNodeHoverTier(canvas) === 'local'
+      && peerNodeHoverId(canvas) === id;
+    const level = stageAnswerEase(
+      levelRef.current,
+      ckbNodeAnchorLevel(selected, hovered),
+      dt,
+      LIVE.time.reduced,
+    );
+    levelRef.current = level;
+    const edgeMaterial = edgeMaterialRef.current;
+    if (edgeMaterial) edgeMaterial.opacity = ckbNodeAnchorAt(level, 'edgeOpacity');
+    const fillMaterial = fillMaterialRef.current;
+    if (fillMaterial) fillMaterial.opacity = ckbNodeAnchorAt(level, 'fillOpacity');
+    // The word's own `flip` fade does the easing; this only names the rung,
+    // and re-names it when React has written the selection's (an Escape with
+    // the pointer still on the mark).
+    const label = labelRef.current;
+    if (label) {
+      const word = String(ckbNodeAnchorLabelOpacity(selected, hovered));
+      if (label.style.opacity !== word) label.style.opacity = word;
     }
     // `flashRef` is set on each new block and temporarily promotes the halo
     // above both rest and selection before it eases back.
@@ -749,8 +831,12 @@ export function CkbNodeAnchor({
     } else {
       haloMat.uniforms.uColor.value.copy(CHAIN_ANCHOR_HALO_COLOR);
     }
-    const target = ckbNodeAnchorHaloTarget(selected, flashActive);
-    intensityRef.current += (target - intensityRef.current) * Math.min(1, dt * 12);
+    // The flash's lift is what the peak stands above the settled halo; it
+    // eases up and back at the rate the halo always had, and is zero between
+    // blocks, so the halo then IS the level's — on the wireframe's clock.
+    const liftTarget = ckbNodeAnchorHaloTarget(selected, flashActive, hovered)
+      - ckbNodeAnchorHaloTarget(selected, false, hovered);
+    flashLiftRef.current = stageAnswerEase(flashLiftRef.current, liftTarget, dt);
 
     // The anchor halo's own envelope is ambience — it breathes because the
     // scene is on screen — so it reads the ambient clock (D-11).
@@ -758,7 +844,8 @@ export function CkbNodeAnchor({
     haloMat.uniforms.uTime.value = t;
     // makeHaloMaterial already carries one subtle breathing envelope. Avoid
     // multiplying a second one here: the anchor should not pulse at rest.
-    haloMat.uniforms.uIntensity.value = intensityRef.current;
+    haloMat.uniforms.uIntensity.value = ckbNodeAnchorAt(level, 'haloIntensity')
+      + flashLiftRef.current;
     // The held breath. Over the charge window before its hop leaves at
     // `firedAt` — the block's local receive instant, the delivery layer's own
     // hero launch — the halo draws in, and it lets go after: the envelope
@@ -781,24 +868,29 @@ export function CkbNodeAnchor({
           />
         </mesh>
       </Billboard>
+      {/* The two body surfaces' OPACITY is the frame loop's, off the one
+          level: a prop here would change in the frame React commits, which is
+          the step H-7 found. They are born at the level they mount at. */}
       <group ref={bodyRef}>
         <lineSegments>
           <primitive object={wireGeometry} attach="geometry" />
           <lineBasicMaterial
+            ref={edgeMaterialRef}
             color={palette.edge}
             toneMapped={false}
             blending={THREE.AdditiveBlending}
             transparent
-            opacity={presentation.edgeOpacity}
+            opacity={ckbNodeAnchorAt(bornLevel, 'edgeOpacity')}
             depthWrite={false}
           />
         </lineSegments>
         <mesh>
           <icosahedronGeometry args={[ANCHOR_BODY_RADIUS, 0]} />
           <meshBasicMaterial
+            ref={fillMaterialRef}
             color={palette.fill}
             transparent
-            opacity={presentation.fillOpacity}
+            opacity={ckbNodeAnchorAt(bornLevel, 'fillOpacity')}
             side={THREE.DoubleSide}
             forceSinglePass
             depthWrite={false}
@@ -840,6 +932,7 @@ export function CkbNodeAnchor({
         style={{ pointerEvents: 'none', userSelect: 'none' }}
       >
         <div
+          ref={labelRef}
           data-ckb-node-label={id}
           title={label ?? ckbNodeLabel(id)}
           style={{
@@ -881,11 +974,44 @@ export function CkbNodeAnchor({
  * node kinds feel consistent when picked.
  */
 const RETICLE_COLOR = new THREE.Color().setRGB(...SCENE_ACCENT_PALETTE.pale);
+/** The reticle's opacity once it has arrived. */
+export const RETICLE_OPACITY = 0.9;
+
+/**
+ * The reticle's opacity on a frame of its arrival: `presence` (0 → 1) eased by
+ * `stageAnswerEase`, so the ticks come in on the stage's one clock — the
+ * ladder's `flip` — beside the halo and the wireframe of the mark they bracket,
+ * instead of standing whole on the first frame while the card they announce
+ * takes a quarter second to appear (H-7). Exported for the test; the
+ * component's frame loop is what runs it.
+ */
+export function reticleOpacityAt(presence: number): number {
+  return RETICLE_OPACITY * presence;
+}
 
 export function CkbSelectionReticle({ size }: { size: number }) {
   const ref = useRef<THREE.Group>(null);
+  // ONE material for the eight ticks, so the arrival is one write a frame. It
+  // is born invisible; under reduced motion the first frame writes it whole.
+  const material = useMemo(() => new THREE.MeshBasicMaterial({
+    color: RETICLE_COLOR,
+    transparent: true,
+    opacity: 0,
+    toneMapped: false,
+  }), []);
+  useEffect(() => () => material.dispose(), [material]);
+  // -1 until the first frame it is drawn on. ⚠️ THAT FRAME TAKES NO STEP: its
+  // delta was spent before the reticle existed — mostly on the commit of the
+  // very selection that mounts it — and charging it to the arrival put the
+  // first visible frame at half strength (measured live: 0.47 of 0.9).
+  const presenceRef = useRef(-1);
   useSimFrame((_, dt) => {
     if (ref.current) ref.current.rotation.z += dt * 0.6;
+    if (presenceRef.current === 1) return;
+    presenceRef.current = presenceRef.current < 0
+      ? stageAnswerEase(0, 1, 0, LIVE.time.reduced)
+      : stageAnswerEase(presenceRef.current, 1, dt, LIVE.time.reduced);
+    material.opacity = reticleOpacityAt(presenceRef.current);
   });
   const half = size / 2;
   const ticks: [Vec3, Vec3][] = [
@@ -901,17 +1027,17 @@ export function CkbSelectionReticle({ size }: { size: number }) {
   return (
     <group ref={ref}>
       {ticks.map(([a, b], i) => (
+        // The scene's one cold pale (`RETICLE_COLOR`). A fifth pale white was
+        // typed here alone, in hex, a shade off the braid's; a reticle is an
+        // instrument mark and instruments are cold, so it wears `pale` rather
+        // than the braid's warm twin.
         <mesh
           key={i}
+          material={material}
           position={[(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0]}
           rotation={[0, 0, Math.atan2(b[1] - a[1], b[0] - a[0])]}
         >
           <planeGeometry args={[Math.hypot(b[0] - a[0], b[1] - a[1]), 0.18]} />
-          {/* The scene's one cold pale. A fifth pale white was typed here
-              alone, in hex, a shade off the braid's; a reticle is an
-              instrument mark and instruments are cold, so it wears `pale`
-              rather than the braid's warm twin. */}
-          <meshBasicMaterial color={RETICLE_COLOR} transparent opacity={0.9} toneMapped={false} />
         </mesh>
       ))}
     </group>

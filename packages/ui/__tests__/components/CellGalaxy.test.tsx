@@ -7,8 +7,14 @@ import * as THREE from 'three';
 import CellGalaxy from '../../src/components/CellGalaxy';
 import { createLandingFlashQueue } from '../../src/components/landingFlashQueue';
 import {
+  ANCHOR_HOVER_LEVEL,
+  ckbNodeAnchorAt,
   ckbNodeAnchorHaloTarget,
+  ckbNodeAnchorLabelOpacity,
+  ckbNodeAnchorLevel,
   ckbNodeAnchorPresentation,
+  RETICLE_OPACITY,
+  reticleOpacityAt,
   cellPointerGestureIsClick,
   cellPickCameraDriftPx,
   cellPickDiscRadiusPx,
@@ -33,6 +39,7 @@ import {
   slotUploadPolicy,
 } from '../../src/nerve/fabricSlots';
 import { getHeapSpaceStatistics } from 'node:v8';
+import { stageAnswerEase } from '../../src/derives/stageAnswer.derive';
 import {
   CELL_HOVER_FOCUS,
   CELL_PICK_DETAIL_PATCH_LIMIT,
@@ -618,6 +625,105 @@ describe('CKB node anchor emphasis', () => {
     expect(galaxySource).toContain('if (!clearPeerNodeHover(canvas, id)) return;');
     // Selection itself is untouched: the click still names the anchor.
     expect(galaxySource).toContain('onSelect(id);');
+  });
+});
+
+/** The source with its comments taken out: this repository quotes its own
+ *  rules in prose, so a source pin must not be satisfied by a sentence. */
+function codeOf(path: string): string {
+  return readFileSync(path, 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
+}
+
+// H-7: the LOCAL anchor answered a hover with the cursor alone, and a
+// selection on three clocks — the halo eased, the word faded on `flip`, and
+// the wireframe and fill were React props that changed in the frame React
+// committed — while its reticle mounted whole on a fourth.
+describe('the LOCAL anchor answers on one clock', () => {
+  it('has a hover rung of its own, at the Cell\'s hover strength', () => {
+    expect(ANCHOR_HOVER_LEVEL).toBe(CELL_HOVER_FOCUS);
+    expect(ckbNodeAnchorLevel(false, false)).toBe(0);
+    expect(ckbNodeAnchorLevel(false, true)).toBe(ANCHOR_HOVER_LEVEL);
+    // A selected anchor under the pointer is still selected.
+    expect(ckbNodeAnchorLevel(true, false)).toBe(1);
+    expect(ckbNodeAnchorLevel(true, true)).toBe(1);
+
+    const resting = ckbNodeAnchorPresentation(false);
+    const selected = ckbNodeAnchorPresentation(true);
+    const hovered = ckbNodeAnchorHaloTarget(false, false, true);
+    expect(hovered).toBeGreaterThan(resting.haloIntensity);
+    expect(hovered).toBeLessThan(selected.haloIntensity);
+    // The block's flash still outranks every rung.
+    expect(ckbNodeAnchorHaloTarget(false, true, true)).toBeGreaterThan(selected.haloIntensity);
+    // The word says its name at its selected strength under the pointer.
+    expect(ckbNodeAnchorLabelOpacity(false, true)).toBe(selected.labelOpacity);
+    expect(ckbNodeAnchorLabelOpacity(false, false)).toBe(resting.labelOpacity);
+    expect(ckbNodeAnchorLabelOpacity(true, false)).toBe(selected.labelOpacity);
+  });
+
+  it('reads every body surface off one level, exactly at its ends', () => {
+    const resting = ckbNodeAnchorPresentation(false);
+    const selected = ckbNodeAnchorPresentation(true);
+    for (const surface of ['haloIntensity', 'edgeOpacity', 'fillOpacity'] as const) {
+      expect(ckbNodeAnchorAt(0, surface)).toBe(resting[surface]);
+      expect(ckbNodeAnchorAt(1, surface)).toBe(selected[surface]);
+      const mid = ckbNodeAnchorAt(ANCHOR_HOVER_LEVEL, surface);
+      expect(mid).toBeGreaterThan(resting[surface]);
+      expect(mid).toBeLessThan(selected[surface]);
+    }
+    // One level, one clock: every surface has covered the same share of its
+    // way on every frame of an ease.
+    let level = 0;
+    for (let frame = 0; frame < 6; frame += 1) {
+      level = stageAnswerEase(level, 1, 1 / 60);
+      const shares = (['haloIntensity', 'edgeOpacity', 'fillOpacity'] as const).map((s) => (
+        (ckbNodeAnchorAt(level, s) - resting[s]) / (selected[s] - resting[s])
+      ));
+      for (const share of shares) expect(share).toBeCloseTo(level, 9);
+    }
+  });
+
+  it('writes the halo, the wireframe and the fill from the one eased level, never from a prop', () => {
+    const source = codeOf(CELL_GALAXY_SOURCE);
+    const anchor = source.slice(
+      source.indexOf('export function CkbNodeAnchor('),
+      source.indexOf('export function CkbSelectionReticle('),
+    );
+    expect(anchor).toContain("peerNodeHoverTier(canvas) === 'local'");
+    expect(anchor).toMatch(/stageAnswerEase\(\s*levelRef\.current,\s*ckbNodeAnchorLevel\(selected, hovered\),\s*dt,\s*LIVE\.time\.reduced,?\s*\)/);
+    expect(anchor).toContain("edgeMaterial.opacity = ckbNodeAnchorAt(level, 'edgeOpacity')");
+    expect(anchor).toContain("fillMaterial.opacity = ckbNodeAnchorAt(level, 'fillOpacity')");
+    expect(anchor).toMatch(/uIntensity\.value = ckbNodeAnchorAt\(level, 'haloIntensity'\)/);
+    expect(anchor).toContain('ckbNodeAnchorLabelOpacity(selected, hovered)');
+    // The step H-7 found: opacities that were the selection's React props.
+    expect(anchor).not.toContain('opacity={presentation.edgeOpacity}');
+    expect(anchor).not.toContain('opacity={presentation.fillOpacity}');
+    // …and still no ring around the observer.
+    expect(anchor).not.toMatch(/<ringGeometry/);
+  });
+
+  it('brings the reticle in on the same clock instead of mounting it whole', () => {
+    expect(reticleOpacityAt(0)).toBe(0);
+    expect(reticleOpacityAt(1)).toBe(RETICLE_OPACITY);
+    expect(RETICLE_OPACITY).toBe(0.9);
+    expect(reticleOpacityAt(stageAnswerEase(0, 1, 1 / 60))).toBeLessThan(0.2 * RETICLE_OPACITY);
+    expect(reticleOpacityAt(stageAnswerEase(0, 1, 1 / 60, true))).toBe(RETICLE_OPACITY);
+
+    const source = codeOf(CELL_GALAXY_SOURCE);
+    const reticle = source.slice(source.indexOf('export function CkbSelectionReticle('));
+    expect(reticle).toContain('stageAnswerEase(presenceRef.current, 1, dt, LIVE.time.reduced)');
+    // The frame it is first drawn on takes no step (its delta was the commit
+    // that mounted it), and draws it whole under reduced motion.
+    expect(reticle).toContain('const presenceRef = useRef(-1);');
+    expect(reticle).toContain('stageAnswerEase(0, 1, 0, LIVE.time.reduced)');
+    expect(stageAnswerEase(0, 1, 0)).toBe(0);
+    expect(stageAnswerEase(0, 1, 0, true)).toBe(1);
+    expect(reticle).toContain('material.opacity = reticleOpacityAt(presenceRef.current)');
+    // One material, born invisible, shared by the eight ticks.
+    expect(reticle).toContain('opacity: 0,');
+    expect(reticle).toContain('material={material}');
+    expect(reticle.slice(0, reticle.indexOf('\n}\n'))).not.toContain('<meshBasicMaterial');
   });
 });
 
