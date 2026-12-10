@@ -87,10 +87,22 @@ export default function CameraFraming({
   // to that one no longer own the camera. 0 until the first HOME, which is
   // the old rule — any gesture, ever, owns it.
   const releasedRevision = useRef(0);
+  // HOME WINS OVER THE ROUTE FLIGHT IT ENDS (I-a2). HOME ends the route
+  // camera's session too (its manual revision), but that camera hears it in a
+  // passive effect and lowers its flag only in its next frame — and `H` is a
+  // keydown, rendered at default priority, so a frame can fall between the
+  // commit and that effect and still read the flag up. A route flight already
+  // in the air when HOME was asked is no claim on the camera HOME just gave
+  // back, whatever the order its effects run in: its flag becomes a claim
+  // again only once it has been seen down. A route flight that starts after
+  // HOME raises it from down, and takes the camera as any route flight does.
+  const routeFlightAnswered = useRef(false);
   const takeOwnership = () => {
+    const routeFlying = automationActiveRef.current;
+    if (!routeFlying) routeFlightAnswered.current = false;
     if (
       gestureRef.current.active
-      || automationActiveRef.current
+      || (routeFlying && !routeFlightAnswered.current)
       || manualRevision > releasedRevision.current
     ) {
       owned.current = true;
@@ -105,7 +117,8 @@ export default function CameraFraming({
   // stepped once a frame in the loop below; HOME flies to the same fitted
   // pose and hands the camera back to the frame. A flight is the frame's,
   // never the reader's: anything that takes ownership — a hand, a route
-  // flight — ends it where it stands. Under reduced motion it lands at once.
+  // flight that starts after it (not one HOME ended, above) — ends it where
+  // it stands. Under reduced motion it lands at once.
   const flight = useRef<CameraPose | null>(null);
   const placeAt = (pose: CameraPose) => {
     camera.position.set(...pose.position);
@@ -230,13 +243,15 @@ export default function CameraFraming({
   // is answered, so the next panel or window change re-fits it — until a hand
   // or a route flight takes it once more. The app ends the route camera's
   // session with the same request (its manual revision), and catches the
-  // glides before asking.
+  // glides before asking; a route flight still flagged as HOME arrives is the
+  // one HOME ends, and is no claim (`routeFlightAnswered`).
   const homeSeen = useRef(homeRevision);
   useLayoutEffect(() => {
     if (homeRevision === homeSeen.current) return;
     homeSeen.current = homeRevision;
     owned.current = false;
     releasedRevision.current = manualRevision;
+    routeFlightAnswered.current = automationActiveRef.current;
     fitted.current = true;
     flyTo(cameraPose(frame));
     // HOME is the event; the frame and revision are read as they stand.

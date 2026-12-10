@@ -212,3 +212,95 @@ describe('a fit that flies, and a way home (T42)', () => {
     expectPose(runtime.camera!, target, wide);
   });
 });
+
+describe('HOME wins over the route flight it ends (I-a2)', () => {
+  const gapTo = (frame: HudCameraFrame, target: Vector3) => {
+    const pose = cameraPose(frame);
+    return runtime.camera!.position.distanceTo(new Vector3(...pose.position))
+      + target.distanceTo(new Vector3(...pose.target));
+  };
+  /** A route flight has the camera: its flag is up, and it has carried the
+   *  camera away from the fitted pose. */
+  const routeFlightHasTheCamera = (extra: Partial<ComponentProps<typeof CameraFraming>> = {}) => {
+    const harness = setup(extra);
+    harness.props.automationActiveRef.current = true;
+    frames(1);
+    runtime.camera!.position.set(40, 90, -120);
+    harness.target.set(12, 30, 5);
+    return harness;
+  };
+
+  it('flies home though the route camera\'s flag is still up for a frame or two after HOME, and gives the camera back to the frame', () => {
+    // The route camera hears HOME in a passive effect and lowers its flag in
+    // its next frame: a frame can fall between, and it still reads the flag up.
+    const { props, view, target } = routeFlightHasTheCamera();
+    view.rerender(<CameraFraming {...props} homeRevision={1} />);
+    const whole = gapTo(wide, target);
+    frames(2);
+    expect(props.flightActiveRef.current).toBe(true);
+    expect(gapTo(wide, target)).toBeLessThan(whole);
+    props.automationActiveRef.current = false;
+    frames(300);
+    expectPose(runtime.camera!, target, wide);
+    expect(props.flightActiveRef.current).toBe(false);
+    // The frame's again: the next change of frame re-fits it.
+    view.rerender(<CameraFraming {...props} frame={narrow} homeRevision={1} />);
+    frames(300);
+    expectPose(runtime.camera!, target, narrow);
+  });
+
+  it('gives the camera to a route flight that starts after HOME, and ends the HOME flight where it stands', () => {
+    const { props, view, target } = routeFlightHasTheCamera();
+    view.rerender(<CameraFraming {...props} homeRevision={1} />);
+    frames(1);
+    // The flight HOME ended is over: its flag is seen down, and HOME flies on.
+    props.automationActiveRef.current = false;
+    const before = gapTo(wide, target);
+    frames(5);
+    expect(props.flightActiveRef.current).toBe(true);
+    expect(gapTo(wide, target)).toBeLessThan(before);
+    // A NEW route flight: the flag rises again, and takes the camera.
+    props.automationActiveRef.current = true;
+    frames(1);
+    expect(props.flightActiveRef.current).toBe(false);
+    const held = runtime.camera!.position.clone();
+    frames(60);
+    expect(runtime.camera!.position).toEqual(held);
+    expect(gapTo(wide, target)).toBeGreaterThan(0.1);
+    // …and keeps it once it is over, as any route flight does.
+    props.automationActiveRef.current = false;
+    view.rerender(<CameraFraming {...props} frame={narrow} homeRevision={1} />);
+    frames(60);
+    expect(runtime.camera!.position).toEqual(held);
+  });
+
+  it('gives the camera to a hand at once, the route camera\'s flag still up or not', () => {
+    const { props, view, target } = routeFlightHasTheCamera();
+    view.rerender(<CameraFraming {...props} homeRevision={1} />);
+    frames(1);
+    props.gestureRef.current.active = true;
+    frames(1);
+    expect(props.flightActiveRef.current).toBe(false);
+    const held = runtime.camera!.position.clone();
+    props.automationActiveRef.current = false;
+    frames(60);
+    expect(runtime.camera!.position).toEqual(held);
+    expect(gapTo(wide, target)).toBeGreaterThan(0.1);
+  });
+
+  it('lands HOME at once under reduced motion, and keeps it the frame\'s through the route camera\'s last flagged frames', () => {
+    const { props, view, target } = routeFlightHasTheCamera({ reducedMotion: true });
+    view.rerender(<CameraFraming {...props} homeRevision={1} />);
+    expectPose(runtime.camera!, target, wide);
+    frames(2);
+    expectPose(runtime.camera!, target, wide);
+    expect(props.flightActiveRef.current).toBe(false);
+    props.automationActiveRef.current = false;
+    frames(1);
+    // A change of frame re-fits it, at once: nothing travels.
+    view.rerender(<CameraFraming {...props} frame={narrow} homeRevision={1} />);
+    expectPose(runtime.camera!, target, narrow);
+    frames(1);
+    expect(props.flightActiveRef.current).toBe(false);
+  });
+});
