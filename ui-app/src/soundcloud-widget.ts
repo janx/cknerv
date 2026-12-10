@@ -24,6 +24,7 @@ export const SOUNDCLOUD_WIDGET_ORIGIN = 'https://w.soundcloud.com';
  *  string, which is what the vendor's `Events` object was being loaded for. */
 export const SOUNDCLOUD_EVENTS = {
   FINISH: 'finish',
+  PAUSE: 'pause',
   PLAY: 'play',
   PLAY_PROGRESS: 'playProgress',
   READY: 'ready',

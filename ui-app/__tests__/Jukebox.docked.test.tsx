@@ -2,8 +2,8 @@
 // renders into the slot the HUD's sheet keeps for it, and closing that surface
 // never stops the music.
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
-import { HUD_TYPE } from '@cknerv/ui';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { HUD_MOTION, HUD_TYPE } from '@cknerv/ui';
 import Jukebox, { JUKEBOX_DOCKED_CHIP_HEIGHT_PX } from '../src/Jukebox';
 
 afterEach(cleanup);
@@ -68,6 +68,7 @@ describe('Jukebox, docked in a phone\'s sheet', () => {
   });
 
   it('is the floating module it always was off a phone', () => {
+    vi.useFakeTimers();
     const { container } = render(<Jukebox />);
     const root = container.querySelector('[data-jukebox]') as HTMLElement;
     expect(root.style.position).toBe('fixed');
@@ -77,7 +78,10 @@ describe('Jukebox, docked in a phone\'s sheet', () => {
     const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
     act(() => { window.dispatchEvent(escape); });
     expect(escape.defaultPrevented).toBe(true);
+    // Off a phone the panel leaves on the exit's rung (T24c), then it is gone.
+    act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
     expect(container.querySelector('[data-jukebox-panel]')).toBeNull();
+    vi.useRealTimers();
   });
 });
 

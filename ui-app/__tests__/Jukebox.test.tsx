@@ -6,7 +6,7 @@ import {
   screen,
 } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { HUD_FONTS, HUD_TYPE } from '@cknerv/ui';
+import { HUD_FONTS, HUD_MOTION, HUD_TYPE } from '@cknerv/ui';
 import Jukebox, {
   DEFAULT_JUKEBOX_PLAYBACK_MODE,
   DEFAULT_JUKEBOX_TRACK_ID,
@@ -16,6 +16,8 @@ import Jukebox, {
   JUKEBOX_PLAYER_HEIGHT_PX,
   JUKEBOX_PLAYBACK_MODES,
   JUKEBOX_TRACKS,
+  JUKEBOX_UNREACHABLE_AFTER_MS,
+  jukeboxLoadState,
   KOMM_VOCAL_FADE_START_MS,
   KOMM_VOCAL_LOOP_AT_MS,
   SOUNDCLOUD_NATIVE_PLAYER_HEIGHT_PX,
@@ -228,6 +230,8 @@ describe('Jukebox', () => {
       'seek',
       'play',
       'finish',
+      // …and `pause`, which takes PLAYING back (T24c, D-6).
+      'pause',
     ]);
 
     player.emit('play', { currentPosition: 0 });
@@ -273,6 +277,7 @@ describe('Jukebox', () => {
       'seek',
       'play',
       'finish',
+      'pause',
     ]);
 
     const arianneFrame = screen.getByTitle(
@@ -375,8 +380,9 @@ describe('Jukebox', () => {
     }));
 
     const panel = screen.getByRole('dialog', { name: 'SoundCloud Jukebox' });
-    const michelleFrame = screen.getByTitle(MICHELLE_TRACK.frameTitle);
-    fireEvent.load(michelleFrame);
+    const michelleFrame = screen.getByTitle(MICHELLE_TRACK.frameTitle) as HTMLIFrameElement;
+    // READY is the widget's own word (T24c): the frame's `load` is not it.
+    act(() => connectPlayer(michelleFrame).ready());
     expect(panel.getAttribute('data-jukebox-frame-ready')).toBe('true');
 
     fireEvent.click(screen.getByRole('button', {
@@ -405,6 +411,8 @@ describe('Jukebox', () => {
     }).getAttribute('aria-pressed')).toBe('true');
 
     fireEvent.load(pianoFrame);
+    expect(panel.getAttribute('data-jukebox-frame-ready')).toBe('false');
+    act(() => connectPlayer(pianoFrame).ready());
     expect(panel.getAttribute('data-jukebox-frame-ready')).toBe('true');
     expect(panel.textContent).toContain('SOUNDCLOUD READY');
   });
@@ -436,7 +444,7 @@ describe('Jukebox', () => {
     }));
 
     const panel = screen.getByRole('dialog', { name: 'SoundCloud Jukebox' });
-    expect(iframeConnectionStates).toEqual([true, true, true, true]);
+    expect(iframeConnectionStates).toEqual([true, true, true, true, true]);
     expect(panel.getAttribute('data-jukebox-selected-track')).toBe(
       ARIANNE_TRACK.id,
     );
@@ -456,11 +464,105 @@ describe('Jukebox', () => {
     expect(panel.textContent).toContain('SOUNDCLOUD CONNECTING');
     expect(panel.textContent).not.toContain('PLAYING');
 
+    // The frame loading is not the widget being there (an error page loads).
+    const player = connectPlayer(frame as HTMLIFrameElement);
     fireEvent.load(frame);
+    expect(panel.getAttribute('data-jukebox-frame-ready')).toBe('false');
+    expect(panel.textContent).toContain('SOUNDCLOUD CONNECTING');
+
+    act(() => player.ready());
 
     expect(panel.getAttribute('data-jukebox-frame-ready')).toBe('true');
     expect(panel.textContent).toContain('SOUNDCLOUD READY');
     expect(panel.textContent).not.toContain('PLAYING');
+  });
+
+  // T24c (D-6): the head says what the WIDGET says — READY on its `ready`,
+  // PLAYING on its `play` and back on its `pause` — and a widget silent past
+  // two holds is a designed notice, not the browser's error page inverted.
+  describe('honest status, from the widget', () => {
+    it('orders its four words: nothing heard, heard, playing, and silent too long', () => {
+      expect(jukeboxLoadState(false, false, false)).toBe('connecting');
+      expect(jukeboxLoadState(false, false, true)).toBe('unreachable');
+      expect(jukeboxLoadState(true, false, true)).toBe('ready');
+      expect(jukeboxLoadState(true, true, false)).toBe('playing');
+      // A play the panel heard before `ready` is not a reading of anything.
+      expect(jukeboxLoadState(false, true, false)).toBe('connecting');
+      expect(JUKEBOX_UNREACHABLE_AFTER_MS).toBe(2 * HUD_MOTION.hold);
+    });
+
+    it('says PLAYING on the widget\'s play, takes it back on its pause, and holds it through its own loop', () => {
+      render(<Jukebox />);
+      fireEvent.click(screen.getByRole('button', { name: OPEN_LABEL }));
+      const panel = screen.getByRole('dialog', { name: 'SoundCloud Jukebox' });
+      const state = () => panel.querySelector('[data-jukebox-load-state]')?.getAttribute('data-jukebox-load-state');
+      const player = connectPlayer(screen.getByTitle(MICHELLE_TRACK.frameTitle) as HTMLIFrameElement);
+      act(() => player.ready());
+      expect(state()).toBe('ready');
+      act(() => player.emit('play', { currentPosition: 0 }));
+      expect(state()).toBe('playing');
+      expect(panel.textContent).toContain('SOUNDCLOUD PLAYING');
+      act(() => player.emit('pause'));
+      expect(state()).toBe('ready');
+      act(() => player.emit('play', { currentPosition: 0 }));
+      // The single-track loop pauses on its way back to 0:00; that is not a stop.
+      act(() => player.emit('finish'));
+      act(() => player.emit('pause'));
+      expect(state()).toBe('playing');
+    });
+
+    it('names SoundCloud unreachable when its widget stays silent two holds, and lets a late answer take it back', () => {
+      vi.useFakeTimers();
+      const { container } = render(<Jukebox />);
+      fireEvent.click(screen.getByRole('button', { name: OPEN_LABEL }));
+      const panel = screen.getByRole('dialog', { name: 'SoundCloud Jukebox' });
+      const frame = container.querySelector('iframe') as HTMLIFrameElement;
+      const player = connectPlayer(frame);
+      // The frame loading is not the widget answering: an error page loads too.
+      fireEvent.load(frame);
+      act(() => { vi.advanceTimersByTime(JUKEBOX_UNREACHABLE_AFTER_MS - 1); });
+      expect(panel.textContent).toContain('SOUNDCLOUD CONNECTING');
+      expect(frame.style.opacity).toBe('0');
+      act(() => { vi.advanceTimersByTime(1); });
+      expect(panel.textContent).toContain('SOUNDCLOUD UNREACHABLE');
+      const notice = container.querySelector('[data-jukebox-unreachable]');
+      expect(notice?.textContent).toContain('SOUNDCLOUD UNREACHABLE');
+      // The player box shows the notice, never what the frame loaded instead.
+      expect(frame.style.opacity).toBe('0');
+
+      act(() => player.ready());
+      expect(panel.textContent).toContain('SOUNDCLOUD READY');
+      expect(container.querySelector('[data-jukebox-unreachable]')).toBeNull();
+      expect(frame.style.opacity).toBe('1');
+      expect(frame.style.transition).toBe(`opacity ${HUD_MOTION.reveal}ms ${HUD_MOTION.fadeEase}`);
+    });
+  });
+
+  it('opens its panel in place on reveal and lets it go on flip, the chip coming back after it, on reveal', () => {
+    vi.useFakeTimers();
+    const { container } = render(<Jukebox />);
+    const chip = () => container.querySelector<HTMLElement>('[data-jukebox-trigger]');
+    const panel = () => container.querySelector<HTMLElement>('[data-jukebox-panel]');
+    // At the first frame the chip arrives with the page.
+    expect(chip()?.style.animation).toBe('');
+
+    fireEvent.click(chip()!);
+    expect(chip()).toBeNull();
+    expect(panel()?.style.animation).toBe(`cknerv-hud-arrive ${HUD_MOTION.reveal}ms ${HUD_MOTION.enterEase}`);
+    // No backdrop pass under a ground nothing shows through.
+    expect(panel()?.style.backdropFilter ?? '').toBe('');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close Jukebox player' }));
+    expect(panel()?.dataset.presence).toBe('leaving');
+    expect(panel()?.style.opacity).toBe('0');
+    expect(panel()?.style.transition).toBe(`opacity ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`);
+    expect(panel()?.getAttribute('aria-hidden')).toBe('true');
+    // Never beside it: the two would share the corner's row.
+    expect(chip()).toBeNull();
+    act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
+    expect(panel()).toBeNull();
+    expect(chip()?.style.animation).toBe(`cknerv-hud-arrive ${HUD_MOTION.reveal}ms ${HUD_MOTION.enterEase}`);
+    expect(document.activeElement).toBe(chip());
   });
 
   it('docks a compact trigger and player in the bottom-right corner', () => {
@@ -511,13 +613,21 @@ describe('Jukebox', () => {
   });
 
   it('unmounts the player on close or Escape so audio cannot remain hidden', () => {
+    vi.useFakeTimers();
     const { container } = render(<Jukebox />);
     fireEvent.click(screen.getByRole('button', {
       name: 'Open Jukebox and play default SoundCloud track',
     }));
+    const player = connectPlayer(container.querySelector('iframe') as HTMLIFrameElement);
+    act(() => player.ready());
     fireEvent.click(screen.getByRole('button', {
       name: 'Close Jukebox player',
     }));
+    // × stops the music at the press; the panel then leaves on the exit's
+    // rung (T24c), and the frame goes with it.
+    expect(player.calls('pause')).toHaveLength(1);
+    expect(container.querySelector('[data-jukebox-panel]')?.getAttribute('data-presence')).toBe('leaving');
+    act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
     expect(container.querySelector('iframe')).toBeNull();
     const restoredOpener = screen.getByRole('button', {
       name: 'Open Jukebox and play default SoundCloud track',
@@ -527,6 +637,7 @@ describe('Jukebox', () => {
     fireEvent.click(restoredOpener);
     expect(container.querySelector('iframe')).not.toBeNull();
     fireEvent.keyDown(window, { key: 'Escape' });
+    act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
     expect(container.querySelector('iframe')).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('button', {
       name: 'Open Jukebox and play default SoundCloud track',
@@ -534,6 +645,7 @@ describe('Jukebox', () => {
   });
 
   it('keeps a manual track choice for the current page session', () => {
+    vi.useFakeTimers();
     const { container } = render(<Jukebox />);
     fireEvent.click(screen.getByRole('button', {
       name: 'Open Jukebox and play default SoundCloud track',
@@ -544,6 +656,7 @@ describe('Jukebox', () => {
     fireEvent.click(screen.getByRole('button', {
       name: 'Close Jukebox player',
     }));
+    act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
     fireEvent.click(screen.getByRole('button', {
       name: 'Open Jukebox and play default SoundCloud track',
     }));
@@ -614,6 +727,7 @@ describe('Jukebox', () => {
     fireEvent.click(screen.getByRole('button', {
       name: 'Close Jukebox player',
     }));
+    act(() => { vi.advanceTimersByTime(HUD_MOTION.flip); });
 
     const opener = screen.getByRole('button', { name: OPEN_LABEL });
     expect(opener.getAttribute('data-jukebox-attract')).toBe('settled');

@@ -6,10 +6,20 @@ import {
   type CSSProperties,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { HUD_COLORS, HUD_FONTS, HUD_MOTION, HUD_TYPE, rgba } from '@cknerv/ui';
+import {
+  HUD_COLORS,
+  HUD_FONTS,
+  HUD_MOTION,
+  HUD_TYPE,
+  presenceMounted,
+  presenceStyle,
+  rgba,
+  usePresence,
+} from '@cknerv/ui';
 import {
   createSoundCloudWidget,
   SOUNDCLOUD_EVENTS,
+  type SoundCloudWidget,
   type SoundCloudWidgetEvent,
 } from './soundcloud-widget';
 
@@ -114,6 +124,27 @@ export const JUKEBOX_PLAYER_HEIGHT_PX = Math.ceil(
 );
 
 const PANEL_ID = 'cknerv-jukebox-player';
+
+/**
+ * How long the player may stay silent before the panel says SoundCloud cannot
+ * be reached: two `hold`s (report E, E-7; D-6).
+ *
+ * The rest of cknerv is local and keeps working offline; SND·06 is the one
+ * thing on the page that is not. Before this, an unreachable player was drawn
+ * as `SOUNDCLOUD READY` — the frame's `load` fires on the browser's own error
+ * page too — over that error page seen through the player's invert filter.
+ * The word READY now comes only from the widget's own `ready`, and a widget
+ * that has not said it inside this window gets a notice of its own instead.
+ */
+export const JUKEBOX_UNREACHABLE_AFTER_MS = HUD_MOTION.hold * 2;
+
+/** What the panel's head says about the player: the widget's own word, or the
+ *  absence of one. Pure, so the order of the four is tested where it is set. */
+export type JukeboxLoadState = 'connecting' | 'ready' | 'playing' | 'unreachable';
+export function jukeboxLoadState(ready: boolean, playing: boolean, unreachable: boolean): JukeboxLoadState {
+  if (!ready) return unreachable ? 'unreachable' : 'connecting';
+  return playing ? 'playing' : 'ready';
+}
 // The four inks, as CSS custom properties with the PALETTE as the fallback
 // rather than a hand-typed copy of it. The `var()` form is deliberate and
 // stays: a page may re-tint the chip without this module knowing, which is
@@ -124,6 +155,7 @@ const CYAN = `var(--hud-cyanWire, ${HUD_COLORS.cyanWire})`;
 const ORANGE = `var(--hud-orange, ${HUD_COLORS.orange})`;
 const INK = `var(--hud-ink, ${HUD_COLORS.ink})`;
 const DIM = `var(--hud-dim, ${HUD_COLORS.dim})`;
+const CAUTION = `var(--hud-caution, ${HUD_COLORS.caution})`;
 // The voice is `HUD_FONTS.mono` and every size a `HUD_TYPE` rung, read at each
 // site. The module used to re-type the stack as `'Share Tech Mono',
 // ui-monospace, monospace` — the same face minus the symbol face the HUD
@@ -230,7 +262,9 @@ const panelStyle: CSSProperties = {
     `linear-gradient(180deg,${rgba(HUD_COLORS.stageGround, 0.97)},${rgba(HUD_COLORS.ground, 0.94)})`,
   boxShadow:
     `0 14px 36px ${rgba(HUD_COLORS.ground, 0.68)}, inset 0 0 24px ${rgba(HUD_COLORS.cyanWire, 0.04)}`,
-  backdropFilter: 'blur(8px)',
+  // No `backdrop-filter`. It asked for a blur under a 0.94–0.97 ground, which
+  // has nothing left to show through, and bought a per-frame backdrop pass
+  // over the canvas for it (report E).
   pointerEvents: 'auto',
 };
 
@@ -515,19 +549,45 @@ export default function Jukebox({ blockPulseAtMs, docked = false, slot = null }:
   const [playbackMode, setPlaybackMode] = useState<JukeboxPlaybackMode>(
     DEFAULT_JUKEBOX_PLAYBACK_MODE,
   );
+  /** The track whose widget has said `ready` — the widget's own word, never
+   *  the frame's `load` (which an error page fires too). */
   const [readyTrackId, setReadyTrackId] = useState<JukeboxTrackId | null>(null);
+  /** The track the widget last said is playing (`play`), until it says
+   *  `pause`, or the track goes. */
+  const [playingTrackId, setPlayingTrackId] = useState<JukeboxTrackId | null>(null);
+  /** The track whose widget stayed silent past `JUKEBOX_UNREACHABLE_AFTER_MS`. */
+  const [unreachableTrackId, setUnreachableTrackId] = useState<JukeboxTrackId | null>(null);
   const [openedOnce, setOpenedOnce] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const widgetTeardownRef = useRef<(() => void) | null>(null);
+  const widgetRef = useRef<SoundCloudWidget | null>(null);
   const playbackModeRef = useRef<JukeboxPlaybackMode>(
     DEFAULT_JUKEBOX_PLAYBACK_MODE,
   );
   const restoreFocusRef = useRef(false);
   const selectedTrack = getTrack(selectedTrackId);
   const frameReady = readyTrackId === selectedTrackId;
+  const loadState = jukeboxLoadState(
+    frameReady,
+    playingTrackId === selectedTrackId,
+    unreachableTrackId === selectedTrackId,
+  );
   const attract = openedOnce ? 'settled' : 'attract';
+  // ——— THE CORNER COMES AND GOES ON THE LADDER (C-6) ———
+  //
+  // The chip and the panel are one corner's two forms, and each used to be
+  // swapped for the other in a frame. The panel now opens in place on
+  // `reveal` and leaves on `flip`; the chip it replaces goes at the press (it
+  // is the control that was pressed, and the panel is its answer), and comes
+  // back on `reveal` once the panel has gone — never beside it, where the two
+  // would share the corner's row and shove each other. Docked in a phone's
+  // sheet nothing here changes: the sheet is that surface's motion (D-12).
+  const panelPresence = usePresence(open, docked ? 0 : HUD_MOTION.flip);
+  const panelShown = presenceMounted(panelPresence);
+  const chipPresence = usePresence(!panelShown, 0);
+  const chipShown = presenceMounted(chipPresence);
   const fadeStartMs = 'fadeStartMs' in selectedTrack
     ? selectedTrack.fadeStartMs
     : null;
@@ -544,18 +604,27 @@ export default function Jukebox({ blockPulseAtMs, docked = false, slot = null }:
   const selectTrack = useCallback((trackId: JukeboxTrackId) => {
     teardownWidget();
     setReadyTrackId(null);
+    setPlayingTrackId(null);
+    setUnreachableTrackId(null);
     setSelectedTrackId(trackId);
   }, [teardownWidget]);
 
   const close = useCallback(() => {
+    // × stops the music at the press: the panel now fades out over a flip
+    // before the frame goes, and a song playing under a closing panel would be
+    // the music outliving the control that stopped it.
+    widgetRef.current?.pause();
     teardownWidget();
     restoreFocusRef.current = true;
     setOpen(false);
     setReadyTrackId(null);
+    setPlayingTrackId(null);
   }, [teardownWidget]);
 
   const openPlayer = useCallback(() => {
     setReadyTrackId(null);
+    setPlayingTrackId(null);
+    setUnreachableTrackId(null);
     setOpenedOnce(true);
     setOpen(true);
   }, []);
@@ -569,10 +638,20 @@ export default function Jukebox({ blockPulseAtMs, docked = false, slot = null }:
       closeRef.current?.focus();
       return;
     }
-    if (!restoreFocusRef.current) return;
+    // The chip comes back once the panel has gone, so focus goes home then.
+    if (!restoreFocusRef.current || !toggleRef.current) return;
     restoreFocusRef.current = false;
-    toggleRef.current?.focus();
-  }, [open]);
+    toggleRef.current.focus();
+  }, [open, chipShown]);
+
+  // A widget that has said nothing inside two holds is not coming: the panel
+  // says SoundCloud cannot be reached, and takes it back if it answers late.
+  useEffect(() => {
+    if (!open || frameReady) return undefined;
+    const trackId = selectedTrackId;
+    const id = setTimeout(() => setUnreachableTrackId(trackId), JUKEBOX_UNREACHABLE_AFTER_MS);
+    return () => clearTimeout(id);
+  }, [frameReady, open, selectedTrackId]);
 
   useEffect(() => {
     // Docked in a phone's sheet the player is not modal: Escape belongs to the
@@ -594,23 +673,34 @@ export default function Jukebox({ blockPulseAtMs, docked = false, slot = null }:
   }, [close, docked, open]);
 
   useEffect(() => {
-    if (!open || !frameReady || !frameRef.current) return;
+    if (!open || !frameRef.current) return;
 
     const iframe = frameRef.current;
+    const trackId = selectedTrackId;
     let disposed = false;
-    // The four events bound below, in the order they are asked for, which is
+    // The five events bound below, in the order they are asked for, which is
     // the list teardown has to undo.
     const boundEvents = [
       SOUNDCLOUD_EVENTS.PLAY_PROGRESS,
       SOUNDCLOUD_EVENTS.SEEK,
       SOUNDCLOUD_EVENTS.PLAY,
       SOUNDCLOUD_EVENTS.FINISH,
+      SOUNDCLOUD_EVENTS.PAUSE,
     ];
     // The controller is this module's own `postMessage` client, not a vendor
     // script fetched into the page origin — see `soundcloud-widget.ts`. There
     // is nothing to wait for: it exists the moment the frame does, and holds
     // what it is told to say until the player announces itself.
+    //
+    // ⚠️ AND IT EXISTS BEFORE THE FRAME HAS LOADED, because `ready` is the
+    // word the panel prints now: the widget's own announcement, heard by a
+    // listener that was standing when it came. (It used to be created on the
+    // frame's `load`, which also fires for the browser's error page — the
+    // panel then said READY over a player that was not there.) Not keyed on
+    // readiness, either: a widget re-made after `ready` would wait for a
+    // second one that never comes.
     const widget = createSoundCloudWidget(iframe);
+    widgetRef.current = widget;
 
     const teardown = () => {
       if (disposed) return;
@@ -740,6 +830,7 @@ export default function Jukebox({ blockPulseAtMs, docked = false, slot = null }:
       applyPosition(event.currentPosition);
     };
     const onPlay = () => {
+      if (!disposed) setPlayingTrackId(trackId);
       widget.getPosition(applyPosition);
       if (fadeBaseVolume !== null) return;
       widget.getVolume((volume) => {
@@ -749,20 +840,31 @@ export default function Jukebox({ blockPulseAtMs, docked = false, slot = null }:
       });
     };
 
+    // PLAYING is the widget's word as well, and it takes it back: a pause
+    // inside the player is the reader's, except the one the loop makes on its
+    // way back to 0:00, which is not a stop.
+    const onPause = () => {
+      if (!disposed && !restarting) setPlayingTrackId(null);
+    };
+
+    widget.bind(SOUNDCLOUD_EVENTS.READY, () => {
+      if (!disposed) setReadyTrackId(trackId);
+    });
     widget.bind(SOUNDCLOUD_EVENTS.PLAY_PROGRESS, onProgress);
     widget.bind(SOUNDCLOUD_EVENTS.SEEK, onProgress);
     widget.bind(SOUNDCLOUD_EVENTS.PLAY, onPlay);
     widget.bind(SOUNDCLOUD_EVENTS.FINISH, finishTrack);
+    widget.bind(SOUNDCLOUD_EVENTS.PAUSE, onPause);
 
     return () => {
       teardown();
       if (widgetTeardownRef.current === teardown) {
         widgetTeardownRef.current = null;
       }
+      if (widgetRef.current === widget) widgetRef.current = null;
     };
   }, [
     fadeStartMs,
-    frameReady,
     loopAtMs,
     open,
     selectTrack,
@@ -786,7 +888,7 @@ export default function Jukebox({ blockPulseAtMs, docked = false, slot = null }:
       onPointerDown={(event) => event.stopPropagation()}
       style={docked ? dockedStyle : floatingStyle}
     >
-      {!open ? (
+      {chipShown ? (
         <button
           ref={toggleRef}
           type="button"
@@ -825,6 +927,7 @@ export default function Jukebox({ blockPulseAtMs, docked = false, slot = null }:
             font: `400 ${dockedType(docked, HUD_TYPE.tech)}px/1 ${HUD_FONTS.mono}`,
             letterSpacing: 1.05,
             cursor: 'pointer',
+            ...(docked ? null : presenceStyle(chipPresence)),
           }}
         >
           <span aria-hidden="true" style={chipBracket('tl')} />
@@ -856,12 +959,14 @@ export default function Jukebox({ blockPulseAtMs, docked = false, slot = null }:
         </button>
       ) : null}
 
-      {open ? (
+      {panelShown ? (
         <section
           id={PANEL_ID}
           role="dialog"
           aria-label="SoundCloud Jukebox"
+          aria-hidden={open ? undefined : true}
           data-jukebox-panel
+          data-presence={panelPresence}
           data-jukebox-provider="soundcloud"
           data-jukebox-autoplay="requested"
           data-jukebox-loop="infinite"
@@ -870,7 +975,7 @@ export default function Jukebox({ blockPulseAtMs, docked = false, slot = null }:
           data-jukebox-frame-ready={frameReady ? 'true' : 'false'}
           data-jukebox-fade-start-ms={fadeStartMs ?? undefined}
           data-jukebox-loop-at-ms={loopAtMs ?? undefined}
-          style={docked ? dockedPanelStyle : panelStyle}
+          style={docked ? dockedPanelStyle : { ...panelStyle, ...presenceStyle(panelPresence) }}
         >
           <div
             style={{
@@ -893,10 +998,10 @@ export default function Jukebox({ blockPulseAtMs, docked = false, slot = null }:
             </span>
             <span
               aria-live="polite"
-              data-jukebox-load-state={frameReady ? 'ready' : 'connecting'}
-              style={{ color: frameReady ? CYAN : DIM }}
+              data-jukebox-load-state={loadState}
+              style={{ color: loadState === 'connecting' ? DIM : loadState === 'unreachable' ? CAUTION : CYAN }}
             >
-              SOUNDCLOUD {frameReady ? 'READY' : 'CONNECTING'}
+              SOUNDCLOUD {loadState.toUpperCase()}
             </span>
             <span style={{ flex: 1 }} />
             <a
@@ -1079,7 +1184,6 @@ export default function Jukebox({ blockPulseAtMs, docked = false, slot = null }:
               loading="eager"
               scrolling="no"
               referrerPolicy="strict-origin-when-cross-origin"
-              onLoad={() => setReadyTrackId(selectedTrack.id)}
               style={{
                 position: 'absolute',
                 inset: 0,
@@ -1092,8 +1196,37 @@ export default function Jukebox({ blockPulseAtMs, docked = false, slot = null }:
                   'invert(0.9) hue-rotate(180deg) saturate(0.85) brightness(0.82) contrast(1.08)',
                 transform: `scale(${SOUNDCLOUD_PLAYER_SCALE})`,
                 transformOrigin: 'top left',
+                // Dark until the widget says it is there: what loads before
+                // `ready` is the vendor's blank page or, offline, the
+                // browser's error page, either of them inverted to a grey slab.
+                opacity: frameReady ? 1 : 0,
+                transition: `opacity ${HUD_MOTION.reveal}ms ${HUD_MOTION.fadeEase}`,
               }}
             />
+            {loadState === 'unreachable' ? (
+              <div
+                role="status"
+                data-jukebox-unreachable
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 5,
+                  fontFamily: HUD_FONTS.mono,
+                  textAlign: 'center',
+                }}
+              >
+                <span style={{ color: CAUTION, fontSize: docked ? HUD_TYPE.section : HUD_TYPE.tech, letterSpacing: 1.4 }}>
+                  ◇ SOUNDCLOUD UNREACHABLE
+                </span>
+                <span style={{ color: DIM, fontSize: docked ? HUD_TYPE.section : HUD_TYPE.micro, letterSpacing: 0.9 }}>
+                  THE PLAYER HAS NOT ANSWERED · THE INSTRUMENT IS UNAFFECTED
+                </span>
+              </div>
+            ) : null}
           </div>
         </section>
       ) : null}
