@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { createRef } from 'react';
 import {
@@ -39,6 +39,7 @@ import {
   resolvePhoneInspectorPlacement,
   type InspectionStageBox,
   type PhoneCardSeat,
+  snapToDevicePixel,
 } from '../../src/components/sceneInspection';
 import { CONSTELLATION_UNAVAILABLE_RESOLVE_PX } from '../../src/derives/cellConstellation.derive';
 import { HUD_MOTION } from '../../src/components/hud/hudTheme';
@@ -404,6 +405,52 @@ function makeWiredHandles(): SceneInspectionHandles {
   handles.accent = '#71ECFF';
   return handles;
 }
+
+// M-6 (T38): measured live, a card's masthead at x.5 CSS px at DPR 1 lost a
+// sixth of its sharpest edge (every stem two pixels wide); at DPR 1.5 Chromium
+// landed every offset on the grid itself. The writer lands the card, and the
+// tether inside it, on the device's own pixels.
+describe('a card on device pixels (T38)', () => {
+  const ratio = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio');
+  afterEach(() => {
+    if (ratio) Object.defineProperty(window, 'devicePixelRatio', ratio);
+  });
+
+  it('rounds a position to the nearest device pixel, at any ratio', () => {
+    expect(snapToDevicePixel(929.5, 1)).toBe(930);
+    expect(snapToDevicePixel(929.4, 1)).toBe(929);
+    expect(snapToDevicePixel(-12.6, 1)).toBe(-13);
+    // 1.5: the grid is every 2/3 of a CSS pixel.
+    expect(snapToDevicePixel(929.1, 1.5)).toBeCloseTo(929 + 1 / 3, 10);
+    expect(snapToDevicePixel(929.5, 1.5) * 1.5 % 1).toBeCloseTo(0, 10);
+    // 2: a half CSS pixel IS a device pixel, and stays.
+    expect(snapToDevicePixel(929.5, 2)).toBe(929.5);
+    expect(snapToDevicePixel(929.3, 2)).toBe(929.5);
+    // A ratio that is not a positive number is 1.
+    for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) expect(snapToDevicePixel(929.6, bad)).toBe(930);
+  });
+
+  it('writes the card and its tether on the grid the window reports', () => {
+    const handles = createSceneInspectionHandles({
+      defaultSize: { width: 300, height: 400 },
+      accent: '#71ECFF',
+      placementDataKey: 'probePlacement',
+      connectorDataKey: 'probeConnectorDirection',
+    });
+    handles.card = document.createElement('div');
+    handles.leader = document.createElement('span');
+    handles.leaderDot = document.createElement('span');
+    Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 1 });
+    commitInspectionFrame(handles, { family: 'beside', side: 'right', x: 42, y: -150.4 }, 342.5, 250.4);
+    expect(handles.card.style.transform).toBe('translate3d(343px, 250px, 0)');
+    expect(handles.leader.style.translate).toBe('0px 150px');
+    expect(handles.leaderDot.style.translate).toBe('0px 146px');
+    Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 2 });
+    commitInspectionFrame(handles, { family: 'beside', side: 'right', x: 42, y: -150.4 }, 352.75, 260.4);
+    expect(handles.card.style.transform).toBe('translate3d(353px, 260.5px, 0)');
+    expect(handles.leader.style.translate).toBe('0px 150.5px');
+  });
+});
 
 describe('commitInspectionFrame', () => {
   const RIGHT = { family: 'beside', side: 'right', x: 42, y: -150 } as const;

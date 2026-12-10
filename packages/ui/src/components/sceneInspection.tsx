@@ -88,10 +88,28 @@ const INSPECTOR_SIDE_HYSTERESIS = 0.25;
  * Sub-pixel the frame writer refuses to chase. The galaxy autorotates, so a
  * tethered card drifts a fraction of a pixel every frame forever; a gate finer
  * than the eye can read turns that drift into a DOM write per frame for as
- * long as the card is open. Half a pixel is under the rounding the compositor
- * applies anyway.
+ * long as the card is open. What it writes lands on the device's own pixels
+ * (`snapToDevicePixel`) — the compositor does NOT round a `will-change`
+ * layer's offset at every ratio.
  */
 const INSPECTOR_FRAME_QUANTUM_PX = 0.5;
+
+/**
+ * A screen position on the device's pixel grid (M-6, T38): `round(v · dpr) /
+ * dpr`. A card is its own composited layer (`will-change: transform`) and its
+ * text is rastered once; placed at a fraction of a DEVICE pixel the compositor
+ * resamples it bilinearly — measured at DPR 1, the masthead's sharpest step fell
+ * from 58 to 49 L* at x.5 and every stem smeared across two pixels, while at
+ * DPR 1.5 Chromium landed every offset tried on the grid itself (and at DPR 2 a
+ * half CSS pixel IS a device pixel). So the writer lands the card, and the
+ * tether's offsets inside it, on the grid: at most half a device pixel from
+ * the solved position, the same number of writes. Pure: a value and the ratio
+ * in (a ratio that is not a positive number counts as 1).
+ */
+export function snapToDevicePixel(value: number, dpr: number): number {
+  const ratio = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+  return Math.round(value * ratio) / ratio;
+}
 
 /** Half-pixel bucket a screen coordinate falls in — an integer, so the frame
  * signature can be built without a `toFixed` allocation per axis per frame. */
@@ -1329,14 +1347,15 @@ function positionLeader(
   placement: SceneInspectorPlacement,
   panelWidth: number,
   panelHeight: number,
+  dpr: number,
 ): void {
   if (placement.side === 'left' || placement.side === 'right') {
-    const top = Math.max(15, Math.min(panelHeight - 15, -placement.y));
+    const top = snapToDevicePixel(Math.max(15, Math.min(panelHeight - 15, -placement.y)), dpr);
     line.style.translate = `0px ${top}px`;
     anchor.style.translate = `0px ${top - 4}px`;
     return;
   }
-  const left = Math.max(15, Math.min(panelWidth - 15, -placement.x));
+  const left = snapToDevicePixel(Math.max(15, Math.min(panelWidth - 15, -placement.x)), dpr);
   line.style.translate = `${left}px 0px`;
   anchor.style.translate = `${left - 4}px 0px`;
 }
@@ -1396,8 +1415,11 @@ export function commitInspectionFrame(
       handles.connectorDataKey,
     );
   }
-  card.style.transform = `translate3d(${cardX}px, ${cardY}px, 0)`;
-  positionLeader(leader, leaderDot, placement, width, height);
+  // On the device's own pixels: a card's text is rastered once and a fraction
+  // of a device pixel resamples all of it (M-6). A property read, not layout.
+  const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio;
+  card.style.transform = `translate3d(${snapToDevicePixel(cardX, dpr)}px, ${snapToDevicePixel(cardY, dpr)}px, 0)`;
+  positionLeader(leader, leaderDot, placement, width, height, dpr);
 }
 
 /**
