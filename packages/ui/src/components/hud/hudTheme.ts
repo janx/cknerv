@@ -924,6 +924,10 @@ export const COMPANION_OPACITY = 0.88;
  *  keyframe below comes up from exactly it. */
 export const REVEAL_GHOST_OPACITY = 0.18;
 
+/** The keyframe that lights a thing KNOWN before it was lit up from the ghost
+ *  (registered below): a Cell card's row, a dossier, a rail panel. */
+export const HUD_LIGHT_KEYFRAME = 'cknerv-hud-light';
+
 // ——— Reduced motion, which is a policy and was a courtesy ————————————————
 //
 // `prefers-reduced-motion` was honoured by whatever file happened to think of
@@ -1223,7 +1227,7 @@ export function injectHudTheme(doc: Document = document): void {
     // had passed its step (`stagedInk`), which used to cut in at full ink.
     `\n@keyframes cknerv-hud-flash{50%{opacity:.45}}`
     + `\n@keyframes cknerv-hud-arrive{from{opacity:0}}`
-    + `\n@keyframes cknerv-hud-light{from{opacity:${REVEAL_GHOST_OPACITY}}}`
+    + `\n@keyframes ${HUD_LIGHT_KEYFRAME}{from{opacity:${REVEAL_GHOST_OPACITY}}}`
     + `\n@keyframes cknerv-hud-breathe{0%,100%{opacity:.82}50%{opacity:1}}`
     + `\n@keyframes cknerv-cell-specimen-sweep{0%{transform:translate3d(0,0,0);opacity:0}12%{opacity:.82}88%{opacity:.72}100%{transform:translate3d(0,100%,0);opacity:0}}`
     + `\n@keyframes cknerv-route-hop-lock-pulse{0%{filter:brightness(1) drop-shadow(0 0 0 transparent)}18%{filter:brightness(1.58) drop-shadow(0 0 7px var(--route-hop-pulse-color,${rgba(HUD_COLORS.goldInk, 0.76)}))}52%{filter:brightness(1.16) drop-shadow(0 0 3px var(--route-hop-pulse-color,${rgba(HUD_COLORS.goldInk, 0.42)}))}100%{filter:brightness(1) drop-shadow(0 0 0 transparent)}}`

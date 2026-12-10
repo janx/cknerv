@@ -46,6 +46,7 @@ import {
   COMPANION_OPACITY,
   HUD_COLORS,
   HUD_FONTS,
+  HUD_LIGHT_KEYFRAME,
   HUD_MOTION,
   HUD_TYPE,
   rgba,
@@ -371,7 +372,7 @@ function clampUnit(value: number): number {
 
 /** The keyframe a staged row that is mounted ALREADY LIT comes up through
  *  (`hudTheme.ts`): from the ghost to its own ink. */
-export const STAGED_LIGHT_KEYFRAME = 'cknerv-hud-light';
+export const STAGED_LIGHT_KEYFRAME = HUD_LIGHT_KEYFRAME;
 
 /**
  * What one staged step of the walk does to a row: ink, and only ink. The row

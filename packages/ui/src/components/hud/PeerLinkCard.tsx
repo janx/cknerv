@@ -997,6 +997,12 @@ export default function PeerLinkCard({
           linkAgeMs={instrument.uptimeMs}
           linkAgeSinceMs={uptimeSinceMs}
           liveRttMs={instrument.latencyMs}
+          // A link WE dialed is a node reachable from outside, and the
+          // crawler is outside: every outbound link measured came back
+          // sighted (12 of 12, C-4), so its dossier's rows stand in ghost ink
+          // while the lookup is out. An inbound link may be a node nobody can
+          // dial; the plate holds nothing for it.
+          expected={peer.direction === 'outbound' ? 'sighting' : undefined}
         />
       ) : null}
     </div>

@@ -20,6 +20,7 @@ import PeerSightingPlate, {
   formatNetworkSpan,
   type PeerSightingPlateProps,
 } from '../../../src/components/hud/PeerSightingPlate';
+import { HUD_LIGHT_KEYFRAME, HUD_MOTION, REVEAL_GHOST_OPACITY } from '../../../src/components/hud/hudTheme';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const samples = JSON.parse(
@@ -644,5 +645,55 @@ describe('PeerSightingPlate integrity', () => {
     const { container } = renderPlate({ record: null });
     expect(container.querySelector('[data-sighting-absence]')?.textContent)
       .toContain('CRAWLER SIGHTING UNAVAILABLE');
+  });
+});
+
+// C-4 (T26c), measured live with the lookup held 800 ms: a measured peer's
+// DOSSIER stood one line tall while it asked, then grew 59 → 224 px in one
+// frame, and the card under it 643 → 808 px.
+describe('PeerSightingPlate — the answer the card expects stands in ghost ink while it is asked for', () => {
+  // The structure that decides the plate's height: each row, and how many
+  // caption lines it carries. jsdom has no layout; this is the proxy.
+  const shape = (container: HTMLElement) => Array.from(container.querySelectorAll('[data-sighting-row]'))
+    .map((element) => `${element.getAttribute('data-sighting-row')}:${element.querySelectorAll(':scope > div').length}`);
+
+  it('stands the sighting\'s rows and their caption lines at the ghost, and says it is asking in its head', () => {
+    const { container } = renderPlate({ phase: 'loading', record: null, expected: 'sighting', linkAgeMs: 60_000, liveVersion: '0.209.0' });
+    const ghosts = Array.from(container.querySelectorAll('[data-sighting-ghost]')) as HTMLElement[];
+    expect(ghosts.map((element) => element.getAttribute('data-sighting-row'))).toEqual(
+      ['whereabouts', 'exposure', 'network-age', 'identify', 'crowd-inbound', 'crowd-outbound'],
+    );
+    for (const ghost of ghosts) {
+      expect(ghost.style.opacity).toBe(String(REVEAL_GHOST_OPACITY));
+      expect(ghost.getAttribute('aria-hidden')).toBe('true');
+    }
+    // Labels in ghost ink; no value printed before the crawler has answered.
+    expect(ghosts[0].textContent).toContain('WHEREABOUTS');
+    expect(ghosts.every((ghost) => !/\d/.test(ghost.textContent ?? ''))).toBe(true);
+    // The wait is said where the SIGHTED stamp will stand, not as a body line.
+    expect(container.querySelector('[data-sighting-absence]')).toBeNull();
+    expect(container.querySelector('[data-sighting-stamp="asking"]')?.textContent).toBe('ASKING THE CRAWLER…');
+  });
+
+  it('lights the same rows in place when the sighting lands: same rows, same caption lines', () => {
+    const asked = renderPlate({ phase: 'loading', record: null, expected: 'sighting', linkAgeMs: 60_000, liveVersion: RECORD.client_version });
+    const before = shape(asked.container);
+    cleanup();
+    const { container } = renderPlate({ expected: 'sighting', linkAgeMs: 60_000, liveVersion: RECORD.client_version });
+    expect(shape(container)).toEqual(before);
+    expect(container.querySelector('[data-sighting-ghost]')).toBeNull();
+    // …and it lights from the ghost, on reveal.
+    expect((container.querySelector('[data-sighting-body]') as HTMLElement).style.animation)
+      .toBe(`${HUD_LIGHT_KEYFRAME} ${HUD_MOTION.reveal}ms ${HUD_MOTION.fadeEase}`);
+  });
+
+  it('holds nothing where the card cannot predict the answer, and replaces the ghosts once when it was wrong', () => {
+    const plain = renderPlate({ phase: 'loading', record: null });
+    expect(plain.container.querySelector('[data-sighting-ghost]')).toBeNull();
+    expect(plain.container.querySelector('[data-sighting-absence]')?.textContent).toContain('ASKING THE CRAWLER');
+    cleanup();
+    const { container } = renderPlate({ phase: 'unsighted', record: null, reason: 'never_seen' as never, expected: 'sighting' });
+    expect(container.querySelector('[data-sighting-ghost]')).toBeNull();
+    expect(container.querySelector('[data-sighting-absence]')?.textContent).toContain('NO CRAWLER SIGHTING');
   });
 });

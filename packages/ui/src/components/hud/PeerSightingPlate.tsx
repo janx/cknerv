@@ -21,7 +21,7 @@ import type {
 } from '@cknerv/types';
 import { formatAge, midTruncate } from './cellFormat';
 import { HudAge, useHudClockSelector } from './hudClock';
-import { HUD_COLORS, HUD_FONTS, HUD_TYPE } from './hudTheme';
+import { HUD_COLORS, HUD_FONTS, HUD_LIGHT_KEYFRAME, HUD_MOTION, HUD_TYPE, REVEAL_GHOST_OPACITY } from './hudTheme';
 import {
   moduleTag,
   PlateReadoutCaption,
@@ -85,6 +85,12 @@ export interface PeerSightingPlateProps extends PeerSightingState {
   linkAgeSinceMs?: number | null;
   /** Our own last measured round trip, beside the crawler's dial time. */
   liveRttMs?: number | null;
+  /** The answer the HOST card's own reading predicts, when it predicts one.
+   *  While the lookup is out the plate stands that answer's rows in ghost ink
+   *  and says it is asking in its head, so the answer lights in place instead
+   *  of growing the card (C-4). Absent: the plate cannot know, and holds no
+   *  room for rows that may never come. */
+  expected?: 'sighting';
 }
 
 /** The plate is drawn in the colony's own wire colour: the crawler is another
@@ -157,6 +163,54 @@ function SightingRow({
 function SightingCaption({ tone, children }: { tone?: string; children: ReactNode }) {
   return <PlateReadoutCaption tone={tone}>{children}</PlateReadoutCaption>;
 }
+
+/** A dossier row the card expects, before it is read: its label in ghost ink
+ *  and its value dark, as a Cell card's fact waits for the walk — and the
+ *  caption line its answer always prints held, so the answer lights in place.
+ *  The caption holds a line, not words: a no-break space at the caption's own
+ *  size. */
+function GhostSightingRow({ row, label, captioned }: {
+  row: string;
+  label: string;
+  captioned: boolean;
+}) {
+  return (
+    <PlateReadoutRow
+      accent={SIGHTING_ACCENT}
+      railAlpha={0.3}
+      label={label}
+      value={<span style={{ opacity: 0 }}>—</span>}
+      valueSize={HUD_TYPE.label}
+      title=""
+      rowAttributes={{ 'data-sighting-row': row, 'data-sighting-ghost': 'true', 'aria-hidden': 'true' }}
+      style={{ opacity: REVEAL_GHOST_OPACITY }}
+    >
+      {captioned ? <SightingCaption>{'\u00a0'}</SightingCaption> : null}
+    </PlateReadoutRow>
+  );
+}
+
+/** The rows a sighting prints, per dialect, in the dialect's order, and
+ *  whether the answer always prints a caption line under each. EXPOSURE's
+ *  dial line and the two crowd captions come with every sighting a linked peer
+ *  was measured to return; NETWORK AGE's comes when the card holds a link age
+ *  (decided where it is drawn). */
+type GhostRowSpec = readonly [row: string, label: string, captioned: boolean];
+const GHOST_WHEREABOUTS: GhostRowSpec = ['whereabouts', 'WHEREABOUTS', false];
+const GHOST_EXPOSURE: GhostRowSpec = ['exposure', 'EXPOSURE', true];
+const GHOST_NETWORK_AGE: GhostRowSpec = ['network-age', 'NETWORK AGE', false];
+const GHOST_IDENTIFY: GhostRowSpec = ['identify', 'IDENTIFY', true];
+const GHOST_CROWD_IN: GhostRowSpec = ['crowd-inbound', 'ADVERTISED BY', true];
+const GHOST_CROWD_OUT: GhostRowSpec = ['crowd-outbound', 'ADVERTISES', true];
+export const GHOST_SIGHTING_ROWS_PEER: readonly GhostRowSpec[] = [
+  GHOST_WHEREABOUTS, GHOST_EXPOSURE, GHOST_NETWORK_AGE, GHOST_IDENTIFY, GHOST_CROWD_IN, GHOST_CROWD_OUT,
+];
+const GHOST_SIGHTING_ROWS_SELF: readonly GhostRowSpec[] = [
+  GHOST_EXPOSURE, GHOST_WHEREABOUTS, GHOST_NETWORK_AGE, GHOST_IDENTIFY, GHOST_CROWD_IN, GHOST_CROWD_OUT,
+];
+const GHOST_SIGHTING_ROWS_SIGHTED: readonly GhostRowSpec[] = [
+  GHOST_WHEREABOUTS, ['exposure', 'EXPOSURE', false], GHOST_NETWORK_AGE, GHOST_CROWD_IN, GHOST_CROWD_OUT,
+];
 
 /** The unverified peer's clock line as a leaf — see `advertisedStamp`. */
 function AdvertisedStampCaption({ advertised, nowMs }: {
@@ -366,6 +420,7 @@ export default function PeerSightingPlate({
   linkAgeSinceMs,
   liveRttMs,
   hostedNodeLabel,
+  expected,
 }: PeerSightingPlateProps) {
   // Nothing was asked, so nothing is claimed. The card must read as complete
   // without this plate — enrichment is additive on every surface it touches.
@@ -568,7 +623,36 @@ export default function PeerSightingPlate({
   // does hold, in the order they hold each other: what the outside got, and
   // how much of the network is still repeating the address it got there at.
   const unverifiedRows = evidence ? [unverifiedExposure, crowdInbound] : [];
-  const body = evidence ? unverifiedRows : rows;
+  // ⚠️ THE ANSWER THE CARD ALREADY EXPECTS STANDS IN GHOST INK WHILE IT IS
+  // ASKED FOR. The pending plate was one line, and the sighting that answered
+  // it six rows with their captions: measured live with the lookup held
+  // 800 ms, a measured peer's DOSSIER grew 59 → 224 px in one frame and the
+  // card 643 → 808 px (C-4). A host that can predict the answer says so
+  // (`expected`): the rows that answer prints, and the caption lines it always
+  // prints under them, stand at the ghost from the first frame, the wait is
+  // said in the plate's head where the SIGHTED stamp will stand, and the
+  // sighting lights them in place on `reveal`. A host that cannot predict it
+  // holds nothing — rows that may never come are not reserved.
+  const awaiting = expected === 'sighting' && (phase === 'waiting' || phase === 'loading');
+  const ghostOrder = variant === 'self'
+    ? GHOST_SIGHTING_ROWS_SELF
+    : variant === 'sighted' ? GHOST_SIGHTING_ROWS_SIGHTED : GHOST_SIGHTING_ROWS_PEER;
+  const ghostRows = awaiting
+    ? ghostOrder.map(([row, label, captioned]) => (
+      <GhostSightingRow
+        key={row}
+        row={row}
+        label={label}
+        captioned={row === 'network-age' ? linkAgeMs != null : captioned}
+      />
+    ))
+    : [];
+  const body = awaiting ? ghostRows : evidence ? unverifiedRows : rows;
+  // The sighting that answers an expectation lights from the ghost its rows
+  // stood at; the body is keyed so the light plays on the frame it lands.
+  const bodyLight = expected === 'sighting' && sighting
+    ? { animation: `${HUD_LIGHT_KEYFRAME} ${HUD_MOTION.reveal}ms ${HUD_MOTION.fadeEase}` }
+    : undefined;
 
   // What the plate says about itself, for a reader that is not a person. The
   // reason and the rung ride the SAME element on purpose: they answer one
@@ -607,6 +691,13 @@ export default function PeerSightingPlate({
               >
                 SIGHTED <HudAge atMs={sighting.last_seen_ms} nowMs={nowMs} /> AGO
               </span>
+            ) : awaiting && absence ? (
+              <span
+                data-sighting-stamp="asking"
+                style={{ color: HUD_COLORS.dim, fontSize: HUD_TYPE.micro, letterSpacing: 0.6 }}
+              >
+                {absence.text}
+              </span>
             ) : null}
             {moduleTag(module)}
           </span>
@@ -627,7 +718,7 @@ export default function PeerSightingPlate({
           HOW THE NETWORK SEES YOU
         </div>
       ) : null}
-      {absence ? (
+      {absence && !awaiting ? (
         <div data-sighting-absence style={{ minWidth: 0 }}>
           <div
             title={absence.text}
@@ -650,7 +741,13 @@ export default function PeerSightingPlate({
           crawler holds under it. Every other absence has nothing to hold and
           renders the headline alone. */}
       {body.some(Boolean) ? (
-        <div style={{ display: 'grid', rowGap: 3, marginTop: absence ? 5 : 0 }}>{body}</div>
+        <div
+          key={awaiting ? 'awaiting' : 'answer'}
+          data-sighting-body={awaiting ? 'awaiting' : 'answer'}
+          style={{ display: 'grid', rowGap: 3, marginTop: absence && !awaiting ? 5 : 0, ...bodyLight }}
+        >
+          {body}
+        </div>
       ) : null}
     </section>
   );

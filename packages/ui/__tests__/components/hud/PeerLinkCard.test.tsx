@@ -731,3 +731,20 @@ describe('PeerLinkCard mining stamp', () => {
       .toBe('IN A MINING COHORT? · 1 OF 3 ON THIS BUILD');
   });
 });
+
+// C-4 (T26c): the card says which answer its dossier expects. A link we dialed
+// is a node the crawler can dial too (12 of 12 measured, all sighted), so its
+// rows stand in ghost ink while the lookup is out; an inbound link may be a
+// node nobody can dial, and the plate holds nothing for it.
+describe('PeerLinkCard — the dossier it expects', () => {
+  it('stands an outbound link\'s sighting rows in ghost ink while the crawler is asked, and nothing for an inbound one', () => {
+    const asking: PeerSightingState = { phase: 'loading', record: null };
+    const outbound = renderCard({ sighting: asking });
+    expect(outbound.container.querySelectorAll('[data-sighting-ghost]')).toHaveLength(6);
+    expect(outbound.container.querySelector('[data-sighting-absence]')).toBeNull();
+    cleanup();
+    const inbound = renderCard({ peer: peer({ direction: 'inbound' }), sighting: asking });
+    expect(inbound.container.querySelector('[data-sighting-ghost]')).toBeNull();
+    expect(inbound.container.querySelector('[data-sighting-absence]')?.textContent).toContain('ASKING THE CRAWLER');
+  });
+});
