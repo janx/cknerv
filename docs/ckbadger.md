@@ -7,6 +7,14 @@ display plane through a separate server-side path (see below). The direct CKB
 JSON-RPC adapter remains the only source of structural chain truth: ckbadger
 data cannot create, spend, or replace a canonical Cell.
 
+cknerv reads ckbadger v1.0.0 or newer. v1.0 changed three of the reads cknerv
+makes — the DAO statistics' live-Cell count, the question and answer of
+`scripts/lookup`, and the transaction statistics' day label — and cknerv reads
+only the v1.0 shape. Against an older index the DAO state, the transaction
+horizon, the script registry, and the script family census are not published,
+the galaxy composition samples none of the identity families (`.bit`,
+`did:ckb`, `.cell`), and a selected Cell carries no script names.
+
 ## Configuration
 
 `cknerv init` includes this block in `cknerv.toml`, commented out by default:
@@ -331,6 +339,13 @@ and a bounded set of source heuristics. A deterministic `udt_amount` decode can
 trigger one parallel token-identity lookup for that outpoint. Ordinary, DAO,
 dep-group, and code Cells do not trigger that token lookup.
 
+A Cell's lock and type are named by one `scripts/lookup` that asks each by its
+`(code_hash, hash_type)` pair, with the Cell's own transaction as `txHash`, so
+the index resolves each pair through that transaction's cell deps. A lookup
+that fails never fails the Cell, which is shown without script names. An HTTP
+4xx other than 404 is the index refusing the question's shape, which no retry
+fixes, so it is logged at `warn`; any other failure is logged at `debug`.
+
 `commonKnowledgeSize` — occupied shannons on the Cell detail, occupied bytes on
 each output of the transaction detail — is read in either spelling ckbadger has
 served it in: a JSON number through v0.8.3, a decimal string since ckbadger
@@ -517,7 +532,10 @@ fixed cold-start delay or the full steady-state minute cadence.
 
 The normalized record keeps locked, pending-withdrawal,
 unclaimed-compensation, and optional signed 24-hour change values as exact
-integer shannons, with estimated APC in basis points. A validated record renders
+integer shannons, with estimated APC in basis points. Its count of live DAO
+Cells (`active_deposits` on cknerv's wire) is ckbadger's `liveCellsCount`,
+deposit Cells plus withdrawal-request Cells, and never `depositCellsCount`,
+which counts deposits alone. A validated record renders
 as the independent `DAO·05` **NERVOS DAO** panel immediately to the right of
 `CKB·01`, with both the statistics block and compatibility anchor. It does not
 reinterpret the values as retained Galaxy counts or invent a gauge denominator.
@@ -619,7 +637,9 @@ With `transaction_horizon`, cknerv refreshes the cached
 `statistics/tx-stats` summary at most once every 60 seconds. At most 24 hourly
 and 14 daily buckets cross the shared wire boundary, ordered oldest to newest,
 and all counts must be non-negative and JSON-safe. Localized bucket labels and
-timezone text do not cross the boundary. Current-hour and current-day values
+timezone text do not cross the boundary. The labels are still read, to refuse a
+malformed or repeated bucket: `HH:00` for an hour, and `MM-DD` for a day, as
+ckbadger v1.0 spells it. Current-hour and current-day values
 remain explicitly source-defined indexed buckets rather than being converted
 to browser-local time.
 
@@ -931,16 +951,20 @@ With `script_registry`, cknerv asks the index what the script identities its own
 galaxy is holding are called, at most once every five minutes. The question is
 "what is on my galaxy", not "what exists on CKB": the cells projection publishes
 the `(code_hash, hash_type)` pairs it currently holds through a shared sink, an
-empty observed set asks nothing at all, and the deduplicated hashes — at most
-256 — go out as one batched `scripts/lookup`. An index with a thousand families
-still produces a record sized by what cknerv observed.
+empty observed set asks nothing at all, and the deduplicated pairs — at most
+256 — are put to `scripts/lookup` by pair. One code hash under two hash types
+is two scripts, two questions, and two answers, and each answer is read under
+its own pair. ckbadger refuses more than 100 pairs in one request, so the pairs
+go out 100 at a time, up to three requests sent one after another. The answer
+is all or nothing: if any request fails, the record is withheld rather than
+reporting the lost requests' scripts as unresolved. A 404 on the first request
+is an index without the route, which names nothing. An index with a thousand
+families still produces a record sized by what cknerv observed.
 
-`scripts/lookup` uses a transaction hash to disambiguate a code hash that
-several deployed scripts share, which happens only for data-hash scripts. A
-census is a set of identities with no transaction attached, so cknerv asks
-without that context and reads each entry's `resolutionState` to learn when it
-mattered. An entry that is not `resolved` is dropped rather than guessed at, and
-so is one named "Unknown": `resolved` means "I found the deployment", not "I
+A census is a set of identities with no transaction attached, so cknerv asks
+without a `txHash` and reads each entry's `resolutionState`. An entry that is
+not `resolved` is dropped rather than guessed at, and so is one named
+"Unknown": `resolved` means "I found the deployment", not "I
 know what it is", and measured on a live mainnet galaxy 8 of 29 identities come
 back that way. Passing those through would print "Unknown" as a script family
 while reporting nothing unresolved, which is the exact failure this capability
@@ -948,9 +972,10 @@ exists to end.
 
 The lookup route carries no descriptions, so descriptions and family websites
 come from the bounded `scripts` catalogue joined by name — measured unique
-across its 66 families. A catalogue failure costs those two fields and nothing
-else. The canonical anchor is proved before the lookup and re-proved before the
-record is admitted, like every other capability.
+across its 72 families on 2026-12-10, and read in the same refresh as the
+lookup that gave the name. A catalogue failure costs those two fields and
+nothing else. The canonical anchor is proved before the lookup and re-proved
+before the record is admitted, like every other capability.
 
 The record carries the resolved entries plus `unresolved`, a count of observed
 identities the index had no name for. They are counted rather than listed: the
@@ -983,15 +1008,25 @@ family and Cells under a lock outside every listed lock family.
 The inventory is ckbadger's own, re-derived for Cells because the index
 counts Cells per family and capacity per asset. It is the classification the
 asset ecosystem splits capacity by: the token registry (`tokens`, paged at
-100, read at most once an hour and held) names the contract code hash of every
-UDT the index knows, and the script lookup turns the distinct hashes into the
-catalogue's family names — on mainnet `xUDT`, `Simple UDT`, `wCKB Asset`,
-`Stable++ Asset`, `ccBTC Asset`; objects and identities are the index's two
-closed standard sets (`spore`/`m-nft`,
-`dotbit`/`bit_cell`/`did_ckb`/`dotcell`), matched by the catalogue's own
-spellings of their families, `Spore`, `M-NFT`, `.bit Account`, `.bit Cell`,
-`did:ckb`, `Cells Account`. The `.cell` price cell and its two locks are not
+100, read at most once an hour and held) names the contract pair
+(`typeCodeHash`, `typeHashType`) of every UDT the index knows, and the script
+lookup places the distinct pairs in the registry's families — on mainnet
+`xudt`, `simple-udt`, `wckb-asset`, `stable-asset`, `ccbtc-asset`, which the
+catalogue names `xUDT`, `sUDT`, `wCKB Asset`, `Stable++ Asset`, `ccBTC Asset`;
+objects and identities are the index's two closed standard sets
+(`spore`/`m-nft`, `dotbit`/`bit_cell`/`did_ckb`/`dotcell`), pinned by the
+registry ids of their families, `spore`, `m-nft`, `bit-account`, `bit-cell`,
+`did-ckb`, `dotcell-account`. The `.cell` price cell and its two locks are not
 inventory and stay scripts. Nothing is added to ckbadger for it.
+
+Every catalogue family is filed under its inventory by its `familyId`, never by
+its name: ckbadger restyles names and keeps ids (v1.0 renamed the M-NFT family
+`m-NFT`; its id stayed `m-nft`). The galaxy composition finds the scripts of
+the identity families it samples the same way, by the `familyId` the lookup
+gives each pair the stage has observed. A pinned id that a non-empty catalogue
+no longer lists would file that family's Cells as scripts with no error
+anywhere, so the first census whose catalogue lacks one logs it at `warn`,
+naming the ids, once per run.
 
 A family the index places on neither slot is skipped; a catalogue that names
 families without counting them withholds the record rather than counting

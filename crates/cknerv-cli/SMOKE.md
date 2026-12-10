@@ -164,7 +164,9 @@ records without changing the chain snapshot revision.
 Once the source is ready, the semantics snapshot should also gain an
 `asset_ecosystem` and a `dao_state`. The DAO record's `statistics_block` must
 not exceed its `as_of.block`; capacities and optional signed 24-hour change are
-exact shannon strings, while estimated APC is in basis points. It refreshes
+exact shannon strings, while estimated APC is in basis points. Its
+`active_deposits` is ckbadger's `liveCellsCount` (deposit plus
+withdrawal-request Cells), never `depositCellsCount`. It refreshes
 independently from every other aggregate.
 The snapshot should also gain `fork_watch`. A clear source window has neither
 `recent_reorg` nor `deep_fork`; otherwise every fork point and tip must be at or
@@ -370,13 +372,16 @@ four geometries are in `ui-app/VISUAL_REVIEW.md` under "Phone Layout"):
 - [ ] Tapping a peer stands its card beside, above, or below the peer and
       inside the stage, never over the peer it points at
 
-With a local ckbadger service configured:
+With a local ckbadger service configured (v1.0.0 or newer, the oldest cknerv
+reads):
 
 - [ ] The top strip shows `CKBADGER` with ready/syncing/stale state and lag
 - [ ] Once ready, the semantics snapshot gains `asset_ecosystem` with exact
       shannon capacities, byte knowledge size, and basis-point shares
 - [ ] The semantics snapshot gains `dao_state` with a statistics block no
-      newer than its validated anchor, exact shannon values, and basis-point APC
+      newer than its validated anchor, exact shannon values, and basis-point APC;
+      its `active_deposits` equals `dao/statistics`' `liveCellsCount` at that
+      block, not its `depositCellsCount`
 - [ ] The semantics snapshot gains `fork_watch`; any recent/deep event is
       canonical-tip anchored, and a clear recent window replaces an older event
 - [ ] The semantics snapshot gains an `activity_feed` of exactly seven kind
@@ -400,9 +405,15 @@ With a local ckbadger service configured:
 - [ ] The colony stages only the two verified states; an
       `advertised_unverified` peer rides the record without standing a mark
 - [ ] The semantics snapshot gains an anchored `script_registry` naming only the
-      identities the cells projection's census reports, with `unresolved`
-      counting the rest; `STAGE SAMPLE` then spells its lock/asset bars with
-      those names instead of the four pinned families
+      identities the cells projection's census reports, each entry by the
+      lookup's answer for its own `(code_hash, hash_type)` pair, with
+      `unresolved` counting the rest; `STAGE SAMPLE` then spells its lock/asset
+      bars with those names instead of the four pinned families
+- [ ] The semantics snapshot gains an anchored `script_family_census` in which
+      `m-NFT` and `Spore` are `object`, `.bit Account`, `.bit Cell`, `did:ckb`
+      and `Cells Account` are `identity`, and the token registry's families
+      (`xUDT`, `sUDT`, …) are `token`; the service log carries no warning that
+      the catalogue lists no family with a pinned id
 - [ ] With the crawler disabled, `network_atlas` and `network_roster` both
       remain absent while source health, Cell detail, ecosystem, DAO, and
       activity enrichment still work
