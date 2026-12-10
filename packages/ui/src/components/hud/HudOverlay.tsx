@@ -21,7 +21,7 @@ import { fleetConsensus } from '../../derives/fleetTelemetry';
 import { ecgCondition, expectedBlockMs, windowMeanMs, ECG_WINDOW, type EcgCondition } from '../../derives/ecgCondition';
 import { alertLevel, reorgAlertStanding } from '../../derives/alertLevel';
 import { useHeldAlert } from '../../hooks/useHeldAlert';
-import { hudDocumentTitle } from '../../derives/documentTitle.derive';
+import { hudDocumentTitle, titleTipFrozen } from '../../derives/documentTitle.derive';
 import { presenceMounted, usePresenceSlot, type PresencePhase } from '../../hooks/usePresence';
 import type { CellsStats } from '../../derives/cellsStats.derive';
 import type { CellPopulationFieldModel } from '../../derives/cellPopulationField.derive';
@@ -1260,14 +1260,16 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
   // with. Same case, same separator, same `#` the whole HUD spells a height
   // with.
   //
-  // …and it can say NO (C-9): while the data plane is frozen the title leads
-  // with `FROZEN · `, so a background tab stops vouching for a tip that has
-  // not moved because nothing is arriving (`hudDocumentTitle`).
-  const dataFrozen = streamPhase === 'stale';
+  // …and it can say NO (C-9): while the TIP is frozen the title leads with
+  // `FROZEN · `, so a background tab stops vouching for a number that has not
+  // moved because nothing is arriving (`hudDocumentTitle`). Only while the
+  // tip itself is frozen (U-30, `titleTipFrozen`): a stale semantics stream
+  // leaves the tip advancing, and the band already names that channel.
+  const tipFrozen = titleTipFrozen(streamHealth);
   useEffect(() => {
     if (typeof document === 'undefined') return;
-    document.title = hudDocumentTitle(hostedName, chain.tip, dataFrozen);
-  }, [chain.tip, hostedName, dataFrozen]);
+    document.title = hudDocumentTitle(hostedName, chain.tip, tipFrozen);
+  }, [chain.tip, hostedName, tipFrozen]);
 
   // persist the across-render baselines after each commit
   useEffect(() => { prevReorgs.current = chain.reorgs; }, [chain.reorgs]);

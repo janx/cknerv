@@ -3116,10 +3116,53 @@ describe('HudOverlay — an outage that ends (C-9)', () => {
     }
   });
 
-  it('leads the tab with FROZEN while the data plane is frozen, and drops it when it thaws', () => {
-    const { rerender } = render(<HudOverlay {...props()} streamHealth={channels('stale')} />);
-    expect(document.title).toBe(`FROZEN · CKNERV · #${chain.tip.toLocaleString('en-US')}`);
-    rerender(<HudOverlay {...props()} streamHealth={channels('retrying')} />);
-    expect(document.title).toBe(`CKNERV · #${chain.tip.toLocaleString('en-US')}`);
+  // U-30: the prefix is a statement about the tip beside it. It follows the
+  // chain stream (and a node that cannot be reached, which freezes the tip
+  // behind a live socket) — never a channel whose outage leaves the tip moving.
+  it('leads the tab with FROZEN while the chain stream is frozen, and drops it when it thaws', () => {
+    const now = Date.now();
+    const tip = `CKNERV · #${chain.tip.toLocaleString('en-US')}`;
+    const chainStale: StreamHealthChannels = {
+      ...channels('live', now),
+      chain: { phase: 'stale', attempt: 2, lastMessageAtMs: now - 18_000, reason: 'closed' },
+    };
+    const { container, rerender } = render(<HudOverlay {...props()} streamHealth={chainStale} />);
+    expect(document.title).toBe(`FROZEN · ${tip}`);
+    expect(band(container)?.textContent).toContain('DATA FROZEN');
+    rerender(<HudOverlay {...props()} streamHealth={{ ...chainStale, chain: { ...chainStale.chain, phase: 'retrying' } }} />);
+    expect(document.title).toBe(tip);
+  });
+
+  it('keeps FROZEN off the tab while only a channel the tip does not ride is frozen — the band names it', () => {
+    const now = Date.now();
+    const tip = `CKNERV · #${chain.tip.toLocaleString('en-US')}`;
+    const semanticsStale: StreamHealthChannels = {
+      ...channels('live', now),
+      semantics: { phase: 'stale', attempt: 3, lastMessageAtMs: now - 33_000, reason: 'closed' },
+    };
+    const { container, rerender } = render(<HudOverlay {...props()} streamHealth={semanticsStale} />);
+    // The band still says the plane is frozen, and which channel froze…
+    expect(band(container)?.textContent).toContain('DATA FROZEN');
+    expect(band(container)?.textContent).toContain('SEMANTICS');
+    // …while the tab, which carries the tip, does not call a moving tip frozen.
+    expect(document.title).toBe(tip);
+    rerender(<HudOverlay {...props()} streamHealth={channels('stale', now)} />);
+    expect(document.title).toBe(tip);
+  });
+
+  it('leads the tab with FROZEN for a node that cannot be reached behind a live chain socket', () => {
+    const now = Date.now();
+    const tip = `CKNERV · #${chain.tip.toLocaleString('en-US')}`;
+    const node = (fault: NonNullable<StreamHealthChannels['node']>['fault']): StreamHealthChannels => ({
+      ...channels('live', now),
+      node: { phase: fault === null ? 'live' : 'stale', attempt: 0, lastMessageAtMs: now - 40_000, reason: fault === null ? null : 'closed', fault },
+    });
+    const { rerender } = render(<HudOverlay {...props()} streamHealth={node({ kind: 'unreachable' })} />);
+    expect(document.title).toBe(`FROZEN · ${tip}`);
+    // A quarantined view leaves the node producing blocks: the tip still moves.
+    rerender(<HudOverlay {...props()} streamHealth={node({ kind: 'quarantined', projections: ['cells'] })} />);
+    expect(document.title).toBe(tip);
+    rerender(<HudOverlay {...props()} streamHealth={node(null)} />);
+    expect(document.title).toBe(tip);
   });
 });

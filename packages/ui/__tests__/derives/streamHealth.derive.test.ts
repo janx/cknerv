@@ -14,7 +14,7 @@ import {
   streamOutageEarnsRecovery,
   type NodeStreamHealth,
 } from '../../src/derives/streamHealth.derive';
-import { hudDocumentTitle } from '../../src/derives/documentTitle.derive';
+import { hudDocumentTitle, titleTipFrozen } from '../../src/derives/documentTitle.derive';
 import { HUD_MOTION } from '../../src/components/hud/hudTheme';
 
 function health(
@@ -357,5 +357,22 @@ describe('an outage that ends', () => {
     expect(hudDocumentTitle(undefined, 20_361_090, false)).toBe('CKNERV · #20,361,090');
     expect(hudDocumentTitle(undefined, 20_361_090, true)).toBe('FROZEN · CKNERV · #20,361,090');
     expect(hudDocumentTitle('Red Panda', 7, true)).toBe('FROZEN · CKNERV · Red Panda · #7');
+  });
+
+  it('calls the tab\'s tip frozen only when the tip itself is (U-30)', () => {
+    const live = { phase: 'live' as const, attempt: 0, lastMessageAtMs: 1, reason: null };
+    const stale = { phase: 'stale' as const, attempt: 2, lastMessageAtMs: 1, reason: 'closed' as const };
+    expect(titleTipFrozen(undefined)).toBe(false);
+    expect(titleTipFrozen({ chain: live, cells: live })).toBe(false);
+    expect(titleTipFrozen({ chain: stale, cells: live })).toBe(true);
+    // The tip still advances under these: the band names them, the tab does not.
+    expect(titleTipFrozen({ chain: live, cells: stale })).toBe(false);
+    expect(titleTipFrozen({ chain: live, cells: live, semantics: stale })).toBe(false);
+    expect(titleTipFrozen({ chain: { ...stale, phase: 'retrying' }, cells: live })).toBe(false);
+    expect(titleTipFrozen({
+      chain: live, cells: live, node: { ...stale, fault: { kind: 'quarantined', projections: ['cells'] } },
+    })).toBe(false);
+    // A dead adapter freezes the tip behind a live chain socket.
+    expect(titleTipFrozen({ chain: live, cells: live, node: { ...stale, fault: { kind: 'unreachable' } } })).toBe(true);
   });
 });
