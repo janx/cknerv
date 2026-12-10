@@ -1260,6 +1260,14 @@ export const HUD_RAIL_POINTER_RULES = [
  *  neighbour and is in no selection and no `textContent`. */
 export const HUD_COPY_WORD_CLASS = 'cknerv-hud-copy-word';
 
+/** The byte reader's hover mark (B-5): the attribute a hovered byte and its
+ *  ASCII twin carry, and the custom property holding the owning segment's ink
+ *  — both written by ref, read by one sheet rule. */
+export const HUD_READER_HOVER = {
+  attribute: 'data-cell-data-reader-hover',
+  ink: '--cell-data-reader-hover-ink',
+} as const;
+
 export function injectHudTheme(doc: Document = document): void {
   if (doc.getElementById(HUD_THEME_STYLE_ID)) return;
   const style = doc.createElement('style');
@@ -1377,8 +1385,10 @@ export function injectHudTheme(doc: Document = document): void {
     // to opt in. The class rule stays for the SAME ring at higher specificity
     // on the controls that also brighten — one declaration, one appearance.
     // …and on the two composite controls that are not buttons by their tag:
-    // a copy control (B-2) and a segmented bar the arrow keys walk (B-1).
-    + `\nbutton:focus-visible,.cknerv-hud-control-button:focus-visible,.${HUD_COPY_CONTROL_CLASS}:focus-visible,[data-hud-gloss-bar]:focus-visible{outline:1px solid ${rgba(HUD_COLORS.cyanWire, 0.55)};outline-offset:1px}`
+    // a copy control (B-2) and a segmented bar the arrow keys walk (B-1); and
+    // on the byte reader's dump, the arrow keys' way into the bytes (B-5),
+    // which drew the browser's own ring.
+    + `\nbutton:focus-visible,.cknerv-hud-control-button:focus-visible,.${HUD_COPY_CONTROL_CLASS}:focus-visible,[data-hud-gloss-bar]:focus-visible,[data-cell-data-reader-dump]:focus-visible{outline:1px solid ${rgba(HUD_COLORS.cyanWire, 0.55)};outline-offset:1px}`
     // A selected hex string is a reading being COPIED, which is the one thing
     // the reader can do with the card that leaves the page. The browser's
     // default highlight is the OS accent — the last unbranded surface in the
@@ -1424,6 +1434,11 @@ export function injectHudTheme(doc: Document = document): void {
     // from an inline style, which is why this is a class at all.
     + `\n.cknerv-cell-bytes-dump{scrollbar-width:none}`
     + `\n.cknerv-cell-bytes-dump::-webkit-scrollbar{display:none}`
+    // The byte under a mouse and its ASCII twin (B-5): an outline in the
+    // owning segment's ink, written by ref (`CellDataReader` sets the attribute
+    // and the ink on the two spans) — never a render per byte crossed. The
+    // caret's outline is inline and wins on the byte that is both.
+    + `\n[${HUD_READER_HOVER.attribute}]{outline:1px solid var(${HUD_READER_HOVER.ink});outline-offset:-1px}`
     // The portrait's drei `Html` labels are moved every frame the braid turns
     // by a `transform` on the wrapper drei owns — and it rewrites that
     // wrapper's whole inline style per move, which is why the hint is a class

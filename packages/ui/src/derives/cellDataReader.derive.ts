@@ -548,6 +548,46 @@ export function readerKeyStep(
   }
 }
 
+/**
+ * What COPY takes, and whether it is all of what it names (B-5).
+ *
+ * COPY names the selection when there is one and the whole payload when there
+ * is not — and it can only put on the clipboard bytes the browser HOLDS. While
+ * the node is still answering, or after it could not, the held prefix is short
+ * of that, and the copy is partial: the command says so (`COPY HELD`, and the
+ * count it took — `readerCopyWord`) rather than `COPIED` for bytes it never
+ * had. Pure: the selection's half-open range (or none), the bytes held and the
+ * payload's length in; the half-open range copied and whether it is whole out.
+ */
+export function readerCopyRange(
+  selection: { start: number; end: number } | null,
+  heldBytes: number,
+  totalBytes: number,
+): { from: number; to: number; whole: boolean } {
+  const start = selection === null ? 0 : selection.start;
+  const end = selection === null ? totalBytes : selection.end;
+  const from = Math.max(0, start);
+  const to = Math.max(from, Math.min(end, heldBytes));
+  return { from, to, whole: to - from === end - start };
+}
+
+/**
+ * COPY's word. At rest `COPY` — or `COPY HELD` while what it names is only
+ * partly held. After a press, for one hold, what the press did: `BLOCKED`,
+ * `COPIED` for the whole of what it named, or `COPIED 4,096 B` — the count it
+ * actually took — for a partial one. `pressed` is the range as it stood AT the
+ * press, since the held prefix can grow under the acknowledgement.
+ */
+export function readerCopyWord(
+  said: 'COPIED' | 'BLOCKED' | null,
+  pressed: { whole: boolean; bytes: number } | null,
+  wholeNow: boolean,
+): string {
+  if (said === null) return wholeNow ? 'COPY' : 'COPY HELD';
+  if (said === 'BLOCKED' || pressed === null || pressed.whole) return said;
+  return `COPIED ${formatReaderInteger(pressed.bytes)} B`;
+}
+
 /** An integer the inspector prints, grouped — `340,282,366,920,938,463,463`.
  *
  *  Locale pinned to `en-US` for the reason the rest of the card's formatters

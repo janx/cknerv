@@ -9,7 +9,7 @@
 
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ReactNode } from 'react';
+import { Profiler, type ReactNode } from 'react';
 import type { SemanticContentSegment } from '@cknerv/types';
 
 import CellDataReader, {
@@ -22,9 +22,17 @@ import {
   READER_OVERSCAN_ROWS,
   READER_VISIBLE_ROWS,
   readerRowsUnderScan,
+  segmentColorSlots,
 } from '../../../src/derives/cellDataReader.derive';
-import { REVEAL_GHOST_OPACITY } from '../../../src/components/hud/primitives';
-import { HUD_CONTROL_FILTER_TRANSITION } from '../../../src/components/hud/hudTheme';
+import { PLATE_ROW_RAIL_ALPHA, REVEAL_GHOST_OPACITY } from '../../../src/components/hud/primitives';
+import {
+  HUD_CONTROL_FILTER_TRANSITION,
+  HUD_READER_HOVER,
+  HUD_THEME_STYLE_ID,
+  injectHudTheme,
+  QUALITATIVE_BUCKET_COLORS,
+  rgba,
+} from '../../../src/components/hud/hudTheme';
 
 afterEach(() => { cleanup(); });
 
@@ -710,6 +718,158 @@ describe('CellDataReader', () => {
   });
 });
 
+
+// ——— T36 (B-5): the reader's own selection ————————————————————————————————
+//
+// The dump made two selections — the reader's, which COPY copies, and the
+// browser's under a drag, which it ignored — showed no mark on the byte the
+// foot line named, and said COPIED for a prefix. Now: one selection, a drag's
+// as well as a click's; the hovered byte and its ASCII twin marked by ref; and
+// COPY says COPY HELD, then the count, while what it names is partly held.
+describe('CellDataReader — its own selection (T36)', () => {
+  const pointer = (type: string, init: MouseEventInit & { pointerType: string }) => {
+    const { pointerType, ...mouse } = init;
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, ...mouse });
+    Object.defineProperty(event, 'pointerType', { value: pointerType });
+    return event;
+  };
+  const selectionOf = (container: HTMLElement) => root(container).getAttribute('data-cell-data-reader-selection');
+
+  it('marks the hovered byte and its ASCII twin by ref, in its segment\'s ink, and renders nothing for it', () => {
+    let renders = 0;
+    const bytes = bytesOf(SPORE_BYTES);
+    const { container } = render(
+      <Profiler id="reader" onRender={() => { renders += 1; }}>
+        <CellDataReader
+          segments={SPORE_SEGMENTS}
+          bytes={bytes}
+          heldBytes={bytes.length}
+          totalBytes={bytes.length}
+          phase="held"
+          message={null}
+          dataHash={null}
+          live={null}
+          visibleRows={READER_VISIBLE_ROWS}
+          focus={null}
+        />
+      </Profiler>,
+    );
+    const settled = renders;
+    const marked = () => Array.from(container.querySelectorAll<HTMLElement>(`[${HUD_READER_HOVER.attribute}]`));
+    const ink = (slot: number) => rgba(QUALITATIVE_BUCKET_COLORS[slot % QUALITATIVE_BUCKET_COLORS.length], PLATE_ROW_RAIL_ALPHA);
+    const slots = segmentColorSlots(SPORE_SEGMENTS);
+
+    fireEvent(byteCell(container, 20), pointer('pointerover', { pointerType: 'mouse' }));
+    const char20 = container.querySelector<HTMLElement>('[data-cell-data-reader-char="20"]')!;
+    expect(marked()).toEqual([byteCell(container, 20), char20]);
+    // Byte 20 is CONTENT TYPE's (segment 4): its ink, at the rail's rung.
+    expect(char20.style.getPropertyValue(HUD_READER_HOVER.ink)).toBe(ink(slots[4]));
+    // Over its ASCII twin, the same pair.
+    fireEvent(char20, pointer('pointerover', { pointerType: 'mouse' }));
+    expect(marked()).toEqual([byteCell(container, 20), char20]);
+    // The next byte takes the mark, and the last pair gives it up whole.
+    fireEvent(byteCell(container, 100), pointer('pointerover', { pointerType: 'mouse' }));
+    expect(marked().map((element) => element.getAttribute('data-cell-data-reader-byte') ?? `c${element.getAttribute('data-cell-data-reader-char')}`)).toEqual(['100', 'c100']);
+    expect(byteCell(container, 20).style.getPropertyValue(HUD_READER_HOVER.ink)).toBe('');
+    // A finger has no hover to keep.
+    fireEvent(byteCell(container, 40), pointer('pointerover', { pointerType: 'touch' }));
+    expect(byteCell(container, 40).hasAttribute(HUD_READER_HOVER.attribute)).toBe(false);
+    // Leaving the dump leaves nothing marked.
+    fireEvent.mouseLeave(dumpOf(container));
+    expect(marked()).toEqual([]);
+    // …and none of it rendered anything.
+    expect(renders).toBe(settled);
+  });
+
+  it('makes the reader\'s own range under a mouse\'s drag, past the rows in view, and takes no native one', () => {
+    const { container, onFocusChange } = reader({ bytes: bytesOf(256), totalBytes: 256 });
+    const dump = dumpOf(container);
+    expect(dump.style.userSelect).toBe('none');
+    fireEvent(byteCell(container, 2), pointer('pointerdown', { pointerType: 'mouse', button: 0 }));
+    expect(selectionOf(container)).toBe('2:3');
+    expect(onFocusChange).toHaveBeenCalledWith(null);
+    // Dragged over byte 7: the range is the reader's, anchor to caret.
+    fireEvent(byteCell(container, 7), pointer('pointermove', { pointerType: 'mouse', buttons: 1 }));
+    expect(selectionOf(container)).toBe('2:8');
+    // Past the dump's foot each move extends it a row (jsdom's box is 0 tall).
+    fireEvent(document.body, pointer('pointermove', { pointerType: 'mouse', buttons: 1, clientY: 10 }));
+    expect(selectionOf(container)).toBe('2:24');
+    fireEvent(document.body, pointer('pointermove', { pointerType: 'mouse', buttons: 1, clientY: 10 }));
+    expect(selectionOf(container)).toBe('2:40');
+    // …and past its head, a row back.
+    fireEvent(document.body, pointer('pointermove', { pointerType: 'mouse', buttons: 1, clientY: -10 }));
+    expect(selectionOf(container)).toBe('2:24');
+    fireEvent(document.body, pointer('pointerup', { pointerType: 'mouse' }));
+    // The drag is over: a move without the button extends nothing, and the
+    // click the press ends with does not land a second caret.
+    fireEvent(byteCell(container, 60), pointer('pointermove', { pointerType: 'mouse', buttons: 1 }));
+    expect(selectionOf(container)).toBe('2:24');
+    fireEvent.click(byteCell(container, 2));
+    expect(selectionOf(container)).toBe('2:24');
+    // A shifted press extends from the anchor, as a shift-click always did.
+    fireEvent(byteCell(container, 30), pointer('pointerdown', { pointerType: 'mouse', button: 0, shiftKey: true }));
+    expect(selectionOf(container)).toBe('2:31');
+    fireEvent(document.body, pointer('pointerup', { pointerType: 'mouse' }));
+  });
+
+  it('leaves a finger\'s drag to the page, and lands its tap as it always has', () => {
+    const { container } = reader({ bytes: bytesOf(256), totalBytes: 256 });
+    fireEvent(byteCell(container, 5), pointer('pointerdown', { pointerType: 'touch', button: 0 }));
+    fireEvent(byteCell(container, 9), pointer('pointermove', { pointerType: 'touch', buttons: 1 }));
+    expect(selectionOf(container)).toBeNull();
+    // The tap's click is the caret, as before.
+    fireEvent.click(byteCell(container, 5));
+    expect(selectionOf(container)).toBe('5:6');
+  });
+
+  it('copies the selection on the platform\'s copy chord, through the one acknowledgement', async () => {
+    const writeText = vi.fn(async (_text: string) => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const { container } = reader({ bytes: bytesOf(48), totalBytes: 48 });
+    const copy = container.querySelector('[data-cell-data-reader-copy]') as HTMLButtonElement;
+    fireEvent.click(byteCell(container, 0));
+    fireEvent.click(byteCell(container, 3), { shiftKey: true });
+    fireEvent.keyDown(dumpOf(container), { key: 'c', ctrlKey: true });
+    await vi.waitFor(() => expect(copy.textContent).toBe('COPIED'));
+    expect(writeText).toHaveBeenLastCalledWith('0x030a1118');
+    fireEvent.keyDown(dumpOf(container), { key: 'C', metaKey: true });
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
+    // A plain C is not a copy.
+    fireEvent.keyDown(dumpOf(container), { key: 'c' });
+    expect(writeText).toHaveBeenCalledTimes(2);
+  });
+
+  it('says COPY HELD over a partly held payload, and acknowledges with the count it took', async () => {
+    const writeText = vi.fn(async (_text: string) => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const { container } = reader({ bytes: bytesOf(32), heldBytes: 32, totalBytes: 48, phase: 'loading' });
+    const copy = container.querySelector('[data-cell-data-reader-copy]') as HTMLButtonElement;
+    expect(copy.textContent).toBe('COPY HELD');
+    fireEvent.click(copy);
+    await vi.waitFor(() => expect(copy.textContent).toBe('COPIED 32 B'));
+    expect(writeText.mock.calls[0][0]).toHaveLength(2 + 32 * 2);
+    cleanup();
+    // A selection inside what is held is whole: COPY, then COPIED.
+    const whole = reader({ bytes: bytesOf(32), heldBytes: 32, totalBytes: 48, phase: 'loading' });
+    const copyWhole = whole.container.querySelector('[data-cell-data-reader-copy]') as HTMLButtonElement;
+    fireEvent.click(byteCell(whole.container, 0));
+    fireEvent.click(byteCell(whole.container, 3), { shiftKey: true });
+    expect(copyWhole.textContent).toBe('COPY');
+    fireEvent.click(copyWhole);
+    await vi.waitFor(() => expect(copyWhole.textContent).toBe('COPIED'));
+  });
+
+  it('wears the HUD\'s ring on the dump, and its hover mark is one sheet rule', () => {
+    const doc = document.implementation.createHTMLDocument('reader');
+    injectHudTheme(doc);
+    const css = doc.getElementById(HUD_THEME_STYLE_ID)?.textContent ?? '';
+    expect(css).toMatch(/(^|,)\[data-cell-data-reader-dump\]:focus-visible[,{][^}]*outline:1px solid/m);
+    expect(css).toContain(`[${HUD_READER_HOVER.attribute}]{outline:1px solid var(${HUD_READER_HOVER.ink});outline-offset:-1px}`);
+    // The dump draws no ring of its own over the HUD's.
+    const { container } = reader({ bytes: bytesOf(48), totalBytes: 48 });
+    expect(dumpOf(container).style.outline).toBe('');
+  });
+});
 
 // ——— The reading over the bytes, and the one stage the bytes light on ————————
 //

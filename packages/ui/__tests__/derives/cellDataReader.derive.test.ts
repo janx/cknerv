@@ -17,6 +17,8 @@ import {
   readerBoxRows,
   readerByte,
   readerByteMapBands,
+  readerCopyRange,
+  readerCopyWord,
   readerKeyStep,
   readerMapIsFlat,
   readerRowWindow,
@@ -727,3 +729,30 @@ function rowsUnderScan(plateHeightPx: number): number {
     READER_ROW_HEIGHT_PX,
   );
 }
+
+// T36 (B-5): COPY can only take what the browser holds, and says so when that
+// is short of what it names.
+describe('readerCopyRange / readerCopyWord', () => {
+  it('takes the selection or the payload, cut at the held prefix, and says whether it is whole', () => {
+    // The whole payload, held.
+    expect(readerCopyRange(null, 48, 48)).toEqual({ from: 0, to: 48, whole: true });
+    // The whole payload, a kilobyte of 37,314 held.
+    expect(readerCopyRange(null, 1024, 37_314)).toEqual({ from: 0, to: 1024, whole: false });
+    // A selection inside the held prefix is whole even while the rest is not.
+    expect(readerCopyRange({ start: 2, end: 8 }, 1024, 37_314)).toEqual({ from: 2, to: 8, whole: true });
+    // A selection that runs past it is not.
+    expect(readerCopyRange({ start: 1000, end: 1100 }, 1024, 37_314)).toEqual({ from: 1000, to: 1024, whole: false });
+    // A selection wholly in the ghosts takes nothing, and says so.
+    expect(readerCopyRange({ start: 2000, end: 2004 }, 1024, 37_314)).toEqual({ from: 2000, to: 2000, whole: false });
+  });
+
+  it('says COPY HELD while partial, and acknowledges with the count it took', () => {
+    expect(readerCopyWord(null, null, true)).toBe('COPY');
+    expect(readerCopyWord(null, null, false)).toBe('COPY HELD');
+    expect(readerCopyWord('COPIED', { whole: true, bytes: 48 }, true)).toBe('COPIED');
+    expect(readerCopyWord('COPIED', { whole: false, bytes: 4096 }, false)).toBe('COPIED 4,096 B');
+    // The count is the press's, whatever the held prefix has become since.
+    expect(readerCopyWord('COPIED', { whole: false, bytes: 1024 }, true)).toBe('COPIED 1,024 B');
+    expect(readerCopyWord('BLOCKED', { whole: false, bytes: 1024 }, false)).toBe('BLOCKED');
+  });
+});

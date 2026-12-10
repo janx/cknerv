@@ -23,6 +23,8 @@ import {
   readerBoxRows,
   readerByte,
   readerByteMapBands,
+  readerCopyRange,
+  readerCopyWord,
   readerKeyStep,
   readerRowWindow,
   readerMapIsFlat,
@@ -36,12 +38,14 @@ import {
   HUD_CONTROL_FILTER_TRANSITION,
   HUD_FONTS,
   HUD_MOTION,
+  HUD_READER_HOVER,
   HUD_TYPE,
   QUALITATIVE_BUCKET_COLORS,
   rgba,
   TOUCH_TARGET_MIN_PX,
 } from './hudTheme';
 import {
+  PLATE_ROW_RAIL_ALPHA,
   REVEAL_GHOST_OPACITY,
   SpatialPlateHeader,
   moduleTag,
@@ -101,7 +105,8 @@ import {
 //   is what neither of them can say, which is what is under the pointer RIGHT
 //   NOW.
 //
-//   ONE COPY. The selection if there is one, else the whole payload, as `0x…`.
+//   ONE COPY. The selection if there is one, else the whole payload, as `0x…`
+//   — of what the browser holds, and saying `COPY HELD` while that is short.
 //
 // Everything else went back where it was read. There is no CLOSE — Escape
 // closes the card, and a zone of a card has nothing of its own to dismiss.
@@ -287,6 +292,10 @@ const MAP_FLAT_DOT_PX = 4;
 
 /** The selection's wash, in the window's own alpha. */
 const SELECTION_WASH_ALPHA = 0.16;
+
+/** The hovered byte's outline, in its segment's ink at the readout rail's
+ *  rung — a mark beside the caret's full cyan, never as loud. */
+const READER_HOVER_MARK_ALPHA = PLATE_ROW_RAIL_ALPHA;
 
 /** The class the injected theme stylesheet hides the native scrollbar with.
  *
@@ -484,6 +493,16 @@ export default function CellDataReader({
    *  per byte the pointer crosses would spend a frame each, and the only thing
    *  a hover changes is one line of text. */
   const hoverRef = useRef<number | null>(null);
+  /** The two spans the hovered byte's mark stands on (its hex, its ASCII). */
+  const hoverMarks = useRef<HTMLElement[]>([]);
+  /** The caret mover as of the latest render, for a drag that outlives the
+   *  render it began in. */
+  const moveCaretRef = useRef<(byte: number, extend: boolean) => void>(() => {});
+  /** A mouse's press already moved the caret: its `click` is not a second. */
+  const mousePressed = useRef(false);
+  /** Ends the drag in progress (its window listeners), if one is. */
+  const endDrag = useRef<(() => void) | null>(null);
+  useEffect(() => () => endDrag.current?.(), []);
   const draggingMap = useRef(false);
   const appliedFocus = useRef<number | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
@@ -577,6 +596,8 @@ export default function CellDataReader({
     // in the band above is no longer what is being pointed at down here.
     onFocusChange?.(null);
   }, [keepByteInView, onFocusChange, totalBytes]);
+  // A drag outlives the render it started in; it asks the current one.
+  moveCaretRef.current = moveCaret;
 
   // The reading's hand-off, applied on the NONCE rather than on the range
   // (§4's trap): re-clicking the same row after the reader scrolled away has
@@ -609,9 +630,100 @@ export default function CellDataReader({
     return Number.isInteger(index) ? index : null;
   };
 
+  // ——— The hovered byte's mark (B-5) ————————————————————————————————————
+  //
+  // The foot line named `0x00012 · byte 18` 300 px below a dump in which
+  // nothing said WHICH byte that was. Now the byte under a mouse and its ASCII
+  // twin wear an outline in the owning segment's ink — the paired highlight a
+  // hex reader is read by. Painted by ref, for the foot line's reason: the two
+  // spans gain an attribute and an ink (`HUD_READER_HOVER`, one sheet rule)
+  // and the last two lose them, and nothing renders per byte crossed. A
+  // finger's tap marks nothing: it has no hover to keep (the foot line still
+  // follows it, as it always has).
+  const markHovered = useCallback((index: number | null) => {
+    for (const element of hoverMarks.current) {
+      element.removeAttribute(HUD_READER_HOVER.attribute);
+      element.style.removeProperty(HUD_READER_HOVER.ink);
+    }
+    hoverMarks.current = [];
+    const dump = dumpRef.current;
+    if (index === null || !dump) return;
+    const owner = segmentIndex[index] ?? -1;
+    const ink = rgba(owner === -1 ? HUD_COLORS.ink : segmentColor(owner), READER_HOVER_MARK_ALPHA);
+    const twins = dump.querySelectorAll<HTMLElement>(
+      `[data-cell-data-reader-byte="${index}"],[data-cell-data-reader-char="${index}"]`,
+    );
+    twins.forEach((element) => {
+      element.setAttribute(HUD_READER_HOVER.attribute, 'true');
+      element.style.setProperty(HUD_READER_HOVER.ink, ink);
+      hoverMarks.current.push(element);
+    });
+  }, [segmentColor, segmentIndex]);
+
+  // ——— The reader's own selection, by a mouse's drag (B-5) ———————————————
+  //
+  // The dump made TWO selections: the reader's (a click, a shift-click, the
+  // keys), which COPY copies, and the browser's native one under a drag,
+  // which COPY ignored — one visible, the other copied. The dump takes no
+  // native selection now (`user-select: none`, off a phone), and a mouse's
+  // drag makes the reader's own: the press sets the caret (Shift extends from
+  // the anchor, as a shift-click always did), the drag extends it byte by
+  // byte, and past the dump's top or bottom edge each move extends it a row,
+  // so a range can run beyond the rows in view. A finger's drag is the page's
+  // and scrolls the dump; its tap still lands the caret through `click`.
+
+  const onDumpPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    mousePressed.current = false;
+    if (event.pointerType !== 'mouse' || event.button !== 0) return;
+    const index = byteFromEvent(event.target);
+    if (index === null) return;
+    mousePressed.current = true;
+    moveCaretRef.current(index, event.shiftKey);
+    dumpRef.current?.focus({ preventScroll: true });
+    endDrag.current?.();
+    const dump = event.currentTarget;
+    const edges = dump.getBoundingClientRect();
+    let last = index;
+    const extendTo = (byte: number) => {
+      const next = Math.max(0, Math.min(totalBytes - 1, byte));
+      if (next === last) return;
+      last = next;
+      moveCaretRef.current(next, true);
+    };
+    const move = (moved: PointerEvent) => {
+      if (moved.pointerType !== 'mouse') return;
+      if ((moved.buttons & 1) === 0) { end(); return; }
+      const over = moved.target instanceof Node && dump.contains(moved.target)
+        ? byteFromEvent(moved.target)
+        : null;
+      if (over !== null) extendTo(over);
+      else if (moved.clientY < edges.top) extendTo(last - bytesPerRow);
+      else if (moved.clientY > edges.bottom) extendTo(last + bytesPerRow);
+    };
+    const end = () => {
+      window.removeEventListener('pointermove', move, true);
+      window.removeEventListener('pointerup', end, true);
+      window.removeEventListener('pointercancel', end, true);
+      if (endDrag.current === end) endDrag.current = null;
+    };
+    window.addEventListener('pointermove', move, true);
+    window.addEventListener('pointerup', end, true);
+    window.addEventListener('pointercancel', end, true);
+    endDrag.current = end;
+  };
+
   // ——— Keys ————————————————————————————————————————————————————————————
 
   const onDumpKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    // The platform's copy chord copies the reader's selection: with no native
+    // selection in the dump any more, it is what Ctrl/⌘-C over a selection has
+    // always meant — through COPY, the one acknowledgement.
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'c') {
+      if (!bytesLit) return;
+      event.preventDefault();
+      void onCopy();
+      return;
+    }
     const step = readerKeyStep(event.key, boxRows, bytesPerRow);
     if (step === null) return;
     event.preventDefault();
@@ -888,10 +1000,19 @@ export default function CellDataReader({
 
   // ——— COPY ————————————————————————————————————————————————————————————
 
+  // COPY takes only what the browser holds. While that is short of what COPY
+  // names — the payload, or a selection running into the ghosts — it reads
+  // `COPY HELD` and acknowledges with the count it took (`COPIED 4,096 B`),
+  // not the `COPIED` a whole payload earns (B-5). The count is the press's,
+  // kept for the acknowledgement's hold: the prefix may grow under it.
+  const held = Math.min(heldBytes, bytes.length);
+  const copyNames = readerCopyRange(selection, held, totalBytes);
+  const pressedCopy = useRef<{ whole: boolean; bytes: number } | null>(null);
+  const copyWord = readerCopyWord(copied, pressedCopy.current, copyNames.whole);
+
   const onCopy = async () => {
-    const [from, to] = selection === null
-      ? [0, bytes.length]
-      : [selection.start, Math.min(selection.end, bytes.length)];
+    const { from, to, whole } = readerCopyRange(selection, held, totalBytes);
+    pressedCopy.current = { whole, bytes: to - from };
     // Headless browsers, insecure origins and a permission the reader never
     // granted all say BLOCKED: a command that cannot be carried out says so on
     // its own face; it never throws under a card, and it never grows a toast.
@@ -1104,7 +1225,7 @@ export default function CellDataReader({
             }}
           >
             <span style={{ ...commandButtonStyle(), fontSize: HUD_TYPE.section }}>
-              {copied ?? 'COPY'}
+              {copyWord}
             </span>
           </button>
         </div>
@@ -1122,7 +1243,7 @@ export default function CellDataReader({
               transition: `${revealStageStyle(bytesLit).transition}, ${HUD_CONTROL_FILTER_TRANSITION}`,
             }}
           >
-            {copied ?? 'COPY'}
+            {copyWord}
           </button>
         </div>
       )}
@@ -1192,11 +1313,19 @@ export default function CellDataReader({
             tabIndex={0}
             onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
             onKeyDown={onDumpKeyDown}
+            onPointerDown={onDumpPointerDown}
             onClick={(event) => {
+              // A mouse's press already put the caret (and began its drag).
+              if (mousePressed.current) { mousePressed.current = false; return; }
               const index = byteFromEvent(event.target);
               if (index === null) return;
               moveCaret(index, event.shiftKey);
               dumpRef.current?.focus({ preventScroll: true });
+            }}
+            onPointerOver={(event) => {
+              if (event.pointerType !== 'mouse') return;
+              const index = byteFromEvent(event.target);
+              if (index !== null) markHovered(index);
             }}
             onMouseOver={(event) => {
               const index = byteFromEvent(event.target);
@@ -1205,12 +1334,17 @@ export default function CellDataReader({
               paintFoot();
             }}
             onMouseLeave={() => {
+              markHovered(null);
               if (hoverRef.current === null) return;
               hoverRef.current = null;
               paintFoot();
             }}
             style={{
               position: 'relative',
+              // The reader's own selection is the only one in the dump (B-5):
+              // no native one for COPY to ignore. A phone's page is left as it
+              // was (D-12).
+              userSelect: phone ? undefined : 'none',
               // The row's own measure, derived from the bytes it holds.
               width: readerDumpWidth(bytesPerRow),
               height: viewHeight,
