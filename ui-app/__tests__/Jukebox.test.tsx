@@ -479,7 +479,7 @@ describe('Jukebox', () => {
 
   // T24c (D-6): the head says what the WIDGET says — READY on its `ready`,
   // PLAYING on its `play` and back on its `pause` — and a widget silent past
-  // two holds is a designed notice, not the browser's error page inverted.
+  // four holds is a designed notice, not the browser's error page inverted.
   describe('honest status, from the widget', () => {
     it('orders its four words: nothing heard, heard, playing, and silent too long', () => {
       expect(jukeboxLoadState(false, false, false)).toBe('connecting');
@@ -488,7 +488,40 @@ describe('Jukebox', () => {
       expect(jukeboxLoadState(true, true, false)).toBe('playing');
       // A play the panel heard before `ready` is not a reading of anything.
       expect(jukeboxLoadState(false, true, false)).toBe('connecting');
-      expect(JUKEBOX_UNREACHABLE_AFTER_MS).toBe(2 * HUD_MOTION.hold);
+      expect(JUKEBOX_UNREACHABLE_AFTER_MS).toBe(4 * HUD_MOTION.hold);
+    });
+
+    // U-28: against the real player `ready` came 4,282 ms and 4,862 ms after
+    // the panel opened. A window inside that called a healthy player
+    // UNREACHABLE and then took it back.
+    it('never calls a healthy player unreachable: the slowest answer seen stands well inside the window', () => {
+      vi.useFakeTimers();
+      const slowestAnswerMs = 4_862;
+      const { container } = render(<Jukebox />);
+      fireEvent.click(screen.getByRole('button', { name: OPEN_LABEL }));
+      const panel = screen.getByRole('dialog', { name: 'SoundCloud Jukebox' });
+      const frame = container.querySelector('iframe') as HTMLIFrameElement;
+      const player = connectPlayer(frame);
+      fireEvent.load(frame);
+      const read = () => panel.querySelector('[data-jukebox-load-state]')?.getAttribute('data-jukebox-load-state');
+      const states: Array<string | null | undefined> = [];
+      // Read every 100 ms, as the live gate does, until the widget answers…
+      for (let ms = 100; ms <= slowestAnswerMs; ms += 100) {
+        act(() => { vi.advanceTimersByTime(100); });
+        states.push(read());
+      }
+      act(() => { vi.advanceTimersByTime(slowestAnswerMs % 100); });
+      act(() => player.ready());
+      // …and on past the window: an answer that came is never taken back.
+      for (let ms = slowestAnswerMs; ms <= JUKEBOX_UNREACHABLE_AFTER_MS + 1_000; ms += 100) {
+        act(() => { vi.advanceTimersByTime(100); });
+        states.push(read());
+      }
+      expect(states).not.toContain('unreachable');
+      expect(states.at(-1)).toBe('ready');
+      expect(container.querySelector('[data-jukebox-unreachable]')).toBeNull();
+      // The window leaves the slowest answer seen nearly as much room again.
+      expect(JUKEBOX_UNREACHABLE_AFTER_MS - slowestAnswerMs).toBeGreaterThan(slowestAnswerMs * 0.9);
     });
 
     it('says PLAYING on the widget\'s play, takes it back on its pause, and holds it through its own loop', () => {
@@ -511,7 +544,7 @@ describe('Jukebox', () => {
       expect(state()).toBe('playing');
     });
 
-    it('names SoundCloud unreachable when its widget stays silent two holds, and lets a late answer take it back', () => {
+    it('names SoundCloud unreachable when its widget stays silent four holds, and lets a late answer take it back', () => {
       vi.useFakeTimers();
       const { container } = render(<Jukebox />);
       fireEvent.click(screen.getByRole('button', { name: OPEN_LABEL }));

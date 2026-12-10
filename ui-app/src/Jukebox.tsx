@@ -127,7 +127,7 @@ const PANEL_ID = 'cknerv-jukebox-player';
 
 /**
  * How long the player may stay silent before the panel says SoundCloud cannot
- * be reached: two `hold`s (report E, E-7; D-6).
+ * be reached: four `hold`s, 9.6 s (report E, E-7; D-6).
  *
  * The rest of cknerv is local and keeps working offline; SND·06 is the one
  * thing on the page that is not. Before this, an unreachable player was drawn
@@ -135,8 +135,15 @@ const PANEL_ID = 'cknerv-jukebox-player';
  * page too — over that error page seen through the player's invert filter.
  * The word READY now comes only from the widget's own `ready`, and a widget
  * that has not said it inside this window gets a notice of its own instead.
+ *
+ * The window is set by what a HEALTHY player takes, not by a guess: against
+ * the real player the widget's `ready` came 4.3 s and 4.9 s after the panel
+ * opened, so two holds (4.8 s) called a working player UNREACHABLE and then
+ * took it back. A notice that is wrong about a healthy player is worse than
+ * one that comes late for a dead one, so the window gives the slowest answer
+ * seen nearly as much room again.
  */
-export const JUKEBOX_UNREACHABLE_AFTER_MS = HUD_MOTION.hold * 2;
+export const JUKEBOX_UNREACHABLE_AFTER_MS = HUD_MOTION.hold * 4;
 
 /** What the panel's head says about the player: the widget's own word, or the
  *  absence of one. Pure, so the order of the four is tested where it is set. */
@@ -644,7 +651,7 @@ export default function Jukebox({ blockPulseAtMs, docked = false, slot = null }:
     toggleRef.current.focus();
   }, [open, chipShown]);
 
-  // A widget that has said nothing inside two holds is not coming: the panel
+  // A widget that has said nothing inside four holds is not coming: the panel
   // says SoundCloud cannot be reached, and takes it back if it answers late.
   useEffect(() => {
     if (!open || frameReady) return undefined;
