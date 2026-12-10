@@ -24,6 +24,7 @@ import {
   AdaptiveQualityController,
   applyStageHeld,
   eventPointerType,
+  primeHudTheme,
   beginBootPhase,
   BootFrameSentinel,
   BootViewSentinel,
@@ -222,6 +223,14 @@ import CameraFraming, { useInitialStageCamera } from './CameraFraming';
 import { NO_STAGE_VIEW_OFFSET, phoneSheetBand, stageViewOffset } from './stage-view-offset';
 import { useInspectionExit } from './inspection-exit';
 import { useTweaksPanel } from './tweaks-panel';
+
+// The HUD's theme and its label face, from this chunk's own evaluation — the
+// bootstrap loads it while the snapshots are still on the wire, so the face's
+// request rides the one idle stretch of network the page has, and the shell's
+// leave (which waits for it, capped) rarely has to. HudOverlay's own effect
+// still injects the theme for any host that is not this one; the call is
+// idempotent. (`primeHudTheme`, report E, E-8.)
+if (typeof document !== 'undefined') primeHudTheme(document);
 
 interface AppProps {
   /** Initial Chain entity from `/api/entities/chain/snapshot`. */

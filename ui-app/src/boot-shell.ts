@@ -17,6 +17,50 @@ const BOOT_SHELL_DIAGNOSTICS_ID = 'cknerv-startup-diagnostics';
 const BOOT_SHELL_DIAGNOSTICS_WRAP_ID = 'cknerv-startup-diagnostics-wrap';
 const BOOT_FADE_MS = 400;
 
+/** The HUD's label face, and how long the shell's leave may wait for it: one
+ *  `HUD_MOTION.reveal`. Both are spelled here rather than imported, because
+ *  this is the entry chunk and the theme belongs to the view's (`startup.tsx`
+ *  keeps the entry from loading it); `boot-shell.test.ts` holds them to
+ *  `HUD_LABEL_FACE` and `HUD_MOTION.reveal`. */
+export const SHELL_LEAVE_FACE = "500 9px 'Chakra Petch'";
+export const SHELL_FACE_WAIT_MS = 260;
+
+/**
+ * When the shell may begin to leave: at once (`null`), or when the returned
+ * promise settles.
+ *
+ * The shell fades off a HUD whose every label is set in the label face, and a
+ * face that lands after the fade begins re-sets every label inside the one
+ * transition meant to present them (report E, E-8). So the leave waits for the
+ * face — but the face is a nicety and the handoff is not: a slow load, a load
+ * that rejects and a set that throws all release the leave by the cap, and
+ * nothing here ever rejects. A face already in (`check`), or a browser with no
+ * `FontFaceSet` to ask, leaves at once, exactly as before. The `optional` boot
+ * faces and their preload are untouched (`vite-boot-faces.ts`): this waits on
+ * a face the view chunk has already asked for, it does not fetch one earlier.
+ */
+export function shellFaceWait(
+  fonts: Pick<FontFaceSet, 'check' | 'load'> | null | undefined,
+  query: string = SHELL_LEAVE_FACE,
+  capMs: number = SHELL_FACE_WAIT_MS,
+): Promise<void> | null {
+  if (!fonts) return null;
+  try {
+    if (fonts.check(query)) return null;
+  } catch {
+    return null;
+  }
+  return new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, capMs);
+    const settle = () => { clearTimeout(timer); resolve(); };
+    try {
+      fonts.load(query).then(settle, settle);
+    } catch {
+      settle();
+    }
+  });
+}
+
 declare global {
   interface Window {
     __cknervBootTakeover?: () => void;
@@ -37,8 +81,16 @@ export function installBootShellReadout(now: () => number = () => performance.no
   let fadeTimer: ReturnType<typeof setTimeout> | null = null;
   let unsubscribe: (() => void) | null = null;
   let destroyed = false;
+  let leaveAsked = false;
   const onTransitionEnd = (event: Event): void => {
     if (event.target === shell) destroy();
+  };
+  const leave = (): void => {
+    if (destroyed || shell.dataset.state === 'leaving') return;
+    shell.dataset.state = 'leaving';
+    shell.setAttribute('aria-hidden', 'true');
+    shell.addEventListener('transitionend', onTransitionEnd);
+    fadeTimer = setTimeout(destroy, BOOT_FADE_MS + 150);
   };
   const setText = (node: HTMLElement | null, value: string): void => {
     if (node && node.textContent !== value) node.textContent = value;
@@ -119,11 +171,16 @@ export function installBootShellReadout(now: () => number = () => performance.no
       // it may still fade (`MOTION_POLICY`: a DOM surface may fade, it may not
       // loop). The halo and the dash are the loops, and `index.html` stops
       // them under the same query; the opacity fade is not one.
-      if (shell.dataset.state !== 'leaving') {
-        shell.dataset.state = 'leaving';
-        shell.setAttribute('aria-hidden', 'true');
-        shell.addEventListener('transitionend', onTransitionEnd);
-        fadeTimer = setTimeout(destroy, BOOT_FADE_MS + 150);
+      if (!leaveAsked) {
+        leaveAsked = true;
+        // A presented view owns its faults from here on (`StartupErrorBoundary`
+        // asks this hook, and a shell on its way out must decline): the hook
+        // goes now rather than at `leaving`, which the face may hold back a
+        // `reveal`.
+        delete window.__cknervBootFault;
+        const wait = shellFaceWait(document.fonts);
+        if (wait) void wait.then(leave);
+        else leave();
       }
       return;
     }

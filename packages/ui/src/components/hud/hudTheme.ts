@@ -1371,3 +1371,61 @@ export function injectHudTheme(doc: Document = document): void {
     + `\n@media (max-width:1100px){.cknerv-memory-route-ledger{position:static;width:auto;max-height:100px;margin:4px 4px 2px 0;overflow:hidden}.cknerv-memory-route-ledger-scroll{overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:${rgba(HUD_COLORS.cyanWire, 0.28)} transparent;padding-right:8px}${MEMORY_ROUTE_SCROLL_GAUGE_RULES.states}.cknerv-memory-route-connector,.cknerv-memory-route-connector-tail{display:none}}`;
   doc.head.appendChild(style);
 }
+
+// ——— THE LABEL FACE, ON TIME ————————————————————————————————————————————
+//
+// Every stat-row label on the rails is `HUD_FONTS.tech` at 500 (`primitives.tsx`,
+// `StatRow`), so it is the face the instrument is read in — and it is not one
+// of the shell's boot faces (`ui-app/vite-boot-faces.ts` preloads only what the
+// shell itself sets, and argues why). Its `@font-face` used to come into being
+// in HudOverlay's first passive effect, so the browser could not even ask for
+// it until React had committed, and on any link slower than localhost the
+// shell faded off a HUD set in the stack's second family, which then re-set
+// every label inside the one transition meant to present it (report E, E-8).
+//
+// So the view chunk primes the theme as it evaluates — while the snapshot is
+// still on the wire, the only idle network the page has — and asks for the 500
+// outright; the shell's leave waits for it, capped (`ui-app/src/boot-shell.ts`).
+// 700 sets card headers, state chips and a phone's page tags, none of which
+// stands at boot: it is warmed once the boot has settled, at the browser's
+// next idle moment, so the first inspection does not swap its headers inside
+// its own reveal — and it never competes with the snapshot.
+
+/** The family the label face is asked for by, spelled once: the head of
+ *  `HUD_FONTS.tech`. */
+const HUD_LABEL_FAMILY = HUD_FONTS.tech.split(',')[0].trim();
+/** `document.fonts` queries for the label face. The size is any size: a
+ *  query matches by family, weight and style. */
+export const HUD_LABEL_FACE = `500 9px ${HUD_LABEL_FAMILY}`;
+export const HUD_LABEL_FACE_BOLD = `700 9px ${HUD_LABEL_FAMILY}`;
+
+/** Ask a document's fonts for one face, and never let the asking throw or
+ *  reject: a face that cannot load is a fallback, not a fault. */
+function askForFace(doc: Document, query: string): void {
+  try {
+    void doc.fonts?.load(query).catch(() => undefined);
+  } catch {
+    // A FontFaceSet that refuses the query has nothing to give.
+  }
+}
+
+/** The theme in the document and the label face on its way — what the view
+ *  chunk does as it evaluates. Idempotent with `injectHudTheme`. */
+export function primeHudTheme(doc: Document = document): void {
+  injectHudTheme(doc);
+  askForFace(doc, HUD_LABEL_FACE);
+}
+
+/** Fetch a face at the browser's next idle moment (bounded by `hold`), or a
+ *  `linger` from now where idle callbacks do not exist. Returns the cancel. */
+export function warmHudFaceAtIdle(doc: Document, query: string = HUD_LABEL_FACE_BOLD): () => void {
+  if (!doc.fonts) return () => {};
+  const view = doc.defaultView;
+  const run = () => askForFace(doc, query);
+  if (view && typeof view.requestIdleCallback === 'function') {
+    const id = view.requestIdleCallback(run, { timeout: HUD_MOTION.hold });
+    return () => view.cancelIdleCallback(id);
+  }
+  const id = setTimeout(run, HUD_MOTION.linger);
+  return () => clearTimeout(id);
+}

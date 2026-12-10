@@ -19,6 +19,7 @@ import {
 } from '../../../src/boot/bootSequence';
 import {
   HUD_COLORS,
+  HUD_LABEL_FACE_BOLD,
   HUD_MOTION,
   rgba,
   viewportMinusSafeArea,
@@ -651,6 +652,39 @@ describe('HudOverlay', () => {
     tick(BOOT_BEAT_MS);
     expect(wrapper(container, 'chain').style.opacity).toBe('1');
     expect(wrapper(container, 'peers').style.opacity).toBe(BOOT_GHOST);
+  });
+
+  it('warms the bold label face once the boot has settled, never during it', () => {
+    vi.useFakeTimers();
+    const load = vi.fn(() => Promise.resolve([]));
+    Object.defineProperty(document, 'fonts', { value: { load }, configurable: true });
+    const idle: Array<() => void> = [];
+    vi.stubGlobal('requestIdleCallback', vi.fn((callback: () => void) => idle.push(callback)));
+    vi.stubGlobal('cancelIdleCallback', vi.fn());
+    try {
+      resetBootSequenceForTest();
+      for (const id of ['instrument', 'snapshot', 'decode', 'gl'] as const) completeBootPhase(id);
+      markBootShellStanding();
+      const { container } = render(
+        <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} />,
+      );
+      const root = container.firstElementChild as HTMLElement;
+      act(() => { markBootViewPresented('populated'); });
+      // The shell stands, then the count runs: nothing is fetched under either.
+      expect(idle).toHaveLength(0);
+      act(() => { markBootShellGone(); });
+      tick(3 * BOOT_BEAT_MS);
+      expect(root.dataset.hudBoot).toBe('counting');
+      expect(idle).toHaveLength(0);
+      tick(BOOT_BEAT_MS);
+      expect(root.dataset.hudBoot).toBe('done');
+      expect(idle).toHaveLength(1);
+      expect(load).not.toHaveBeenCalled();
+      idle[0]();
+      expect(load).toHaveBeenCalledWith(HUD_LABEL_FACE_BOLD);
+    } finally {
+      delete (document as { fonts?: unknown }).fonts;
+    }
   });
 
   it('still ends the wait on a fault while the startup layer stands', () => {

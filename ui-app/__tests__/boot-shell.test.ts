@@ -11,6 +11,8 @@ import {
   failBootModule,
   failBootPhase,
   getBootSequence,
+  HUD_LABEL_FACE,
+  HUD_MOTION,
   markBootViewPreparing,
   markBootViewPresented,
   reportBootRequestProgress,
@@ -26,6 +28,9 @@ import {
   chargeBootFault,
   installBootShellReadout,
   reportBootFailure,
+  SHELL_FACE_WAIT_MS,
+  SHELL_LEAVE_FACE,
+  shellFaceWait,
   showBootShellFault,
 } from '../src/boot-shell';
 import { BOOT_FACES, bootFaceTags } from '../vite-boot-faces';
@@ -458,6 +463,104 @@ describe('startup shell lifecycle', () => {
     expect(shell.dataset.state).toBe('leaving');
     expect(document.getElementById(BOOT_SHELL_DETAIL_ID)?.textContent).toBe('');
     window.__cknervBootCleanup?.();
+  });
+});
+
+describe('the shell waits for the label face, never past a reveal (report E, E-8)', () => {
+  /** jsdom has no `FontFaceSet`; one is planted per test and taken away. */
+  const plant = (fonts: Pick<FontFaceSet, 'check' | 'load'>) => {
+    Object.defineProperty(document, 'fonts', { value: fonts, configurable: true });
+  };
+  const pending = () => {
+    const hold: { land: () => void; fail: () => void } = { land: () => {}, fail: () => {} };
+    const fonts = {
+      check: vi.fn(() => false),
+      load: vi.fn(() => new Promise<FontFace[]>((resolve, reject) => {
+        hold.land = () => resolve([]);
+        hold.fail = () => reject(new Error('offline'));
+      })),
+    };
+    return { fonts, hold };
+  };
+  const presentOnShell = () => {
+    installMarkup();
+    installBootShellReadout(() => 0);
+    markBootViewPresented('populated');
+    return document.getElementById(BOOT_SHELL_ID)!;
+  };
+  afterEach(() => { delete (document as { fonts?: unknown }).fonts; });
+
+  it('spells the face and the cap as the theme does', () => {
+    // The entry chunk cannot import the theme; the twin holds it to it.
+    expect(SHELL_LEAVE_FACE).toBe(HUD_LABEL_FACE);
+    expect(SHELL_FACE_WAIT_MS).toBe(HUD_MOTION.reveal);
+  });
+
+  it('leaves at once with the face already in, or nothing to ask', () => {
+    expect(shellFaceWait(undefined)).toBeNull();
+    expect(shellFaceWait(null)).toBeNull();
+    const loaded = { check: vi.fn(() => true), load: vi.fn() };
+    expect(shellFaceWait(loaded)).toBeNull();
+    expect(loaded.check).toHaveBeenCalledWith(SHELL_LEAVE_FACE);
+    expect(loaded.load).not.toHaveBeenCalled();
+    expect(shellFaceWait({ check: () => { throw new SyntaxError('bad query'); }, load: vi.fn() })).toBeNull();
+  });
+
+  it('holds the leave until the face lands', async () => {
+    vi.useFakeTimers();
+    const { fonts, hold } = pending();
+    plant(fonts);
+    const shell = presentOnShell();
+    expect(fonts.load).toHaveBeenCalledWith(SHELL_LEAVE_FACE);
+    expect(shell.dataset.center).toBe('lit');
+    expect(shell.dataset.state).not.toBe('leaving');
+    await vi.advanceTimersByTimeAsync(SHELL_FACE_WAIT_MS / 2);
+    expect(shell.dataset.state).not.toBe('leaving');
+    hold.land();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(shell.dataset.state).toBe('leaving');
+    expect(getBootSequence().shell).toBe('standing');
+  });
+
+  it('never holds it past one reveal when the face does not come', async () => {
+    vi.useFakeTimers();
+    const { fonts } = pending();
+    plant(fonts);
+    const shell = presentOnShell();
+    await vi.advanceTimersByTimeAsync(SHELL_FACE_WAIT_MS - 1);
+    expect(shell.dataset.state).not.toBe('leaving');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(shell.dataset.state).toBe('leaving');
+  });
+
+  it('lets a load that rejects, or a set that throws, release it at once', async () => {
+    vi.useFakeTimers();
+    const { fonts, hold } = pending();
+    plant(fonts);
+    const shell = presentOnShell();
+    hold.fail();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(shell.dataset.state).toBe('leaving');
+
+    resetBootSequenceForTest();
+    plant({ check: () => false, load: () => { throw new Error('refused'); } });
+    const second = presentOnShell();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(second.dataset.state).toBe('leaving');
+  });
+
+  it('takes no fault once the view is presented, even while the face holds the leave', () => {
+    vi.useFakeTimers();
+    const { fonts } = pending();
+    plant(fonts);
+    installMarkup();
+    window.__cknervBootFault = vi.fn(() => true);
+    installBootShellReadout(() => 0);
+    markBootViewPresented('populated');
+    // Not leaving yet — the face holds it — and still the view owns its faults.
+    expect(document.getElementById(BOOT_SHELL_ID)?.dataset.state).not.toBe('leaving');
+    expect(window.__cknervBootFault).toBeUndefined();
+    expect(showBootShellFault('the view broke')).toBe(false);
   });
 });
 

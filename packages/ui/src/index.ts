@@ -217,6 +217,9 @@ export {
 // status strip's QUALITY control does and shipped in a stock third-party skin
 // (report E, E-10).
 export { HUD_COLORS, HUD_FONTS, HUD_MOTION, HUD_TYPE, rgba } from './components/hud/hudTheme';
+// …and the label face, which the view chunk starts as it evaluates and the
+// boot shell's leave waits on (`ui-app/src/boot-shell.ts`, report E, E-8).
+export { HUD_LABEL_FACE, primeHudTheme } from './components/hud/hudTheme';
 export { default as HudOverlay } from './components/hud/HudOverlay';
 export { default as CellDetailPanel } from './components/hud/CellDetailPanel';
 export { default as CellNucleusPortrait } from './components/hud/CellNucleusPortrait';

@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { HUD_COLORS, HUD_CONTROL_FILTER_TRANSITION, HUD_FONTS, HUD_MOTION, injectHudTheme, HUD_THEME_STYLE_ID, rgba } from '../../../src/components/hud/hudTheme';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { HUD_COLORS, HUD_CONTROL_FILTER_TRANSITION, HUD_FONTS, HUD_LABEL_FACE, HUD_LABEL_FACE_BOLD, HUD_MOTION, injectHudTheme, HUD_THEME_STYLE_ID, primeHudTheme, rgba, warmHudFaceAtIdle } from '../../../src/components/hud/hudTheme';
 
 describe('hudTheme', () => {
   beforeEach(() => { document.getElementById(HUD_THEME_STYLE_ID)?.remove(); });
@@ -113,5 +113,79 @@ describe('hudTheme', () => {
     expect(css).toContain('@media (max-width:1100px)');
     expect(css).not.toContain('@import');
     expect(css).not.toContain('fontsapi.zeoseven.com');
+  });
+});
+
+describe('the label face, on time (report E, E-8)', () => {
+  /** jsdom has no `FontFaceSet` and no idle callbacks: both are planted for
+   *  the test and taken away after it. */
+  const plant = (load: (query: string) => Promise<unknown>) => {
+    const fonts = { load: vi.fn(load) };
+    Object.defineProperty(document, 'fonts', { value: fonts, configurable: true });
+    return fonts;
+  };
+  afterEach(() => {
+    delete (document as { fonts?: unknown }).fonts;
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    document.getElementById(HUD_THEME_STYLE_ID)?.remove();
+  });
+
+  it('asks for the face every stat-row label is set in, by the family HUD_FONTS.tech names first', () => {
+    const family = HUD_FONTS.tech.split(',')[0].trim();
+    expect(family).toBe("'Chakra Petch'");
+    expect(HUD_LABEL_FACE).toBe(`500 9px ${family}`);
+    expect(HUD_LABEL_FACE_BOLD).toBe(`700 9px ${family}`);
+  });
+
+  it('primes the theme and starts the 500 at once, and the 500 only', () => {
+    const fonts = plant(() => Promise.resolve([]));
+    primeHudTheme(document);
+    expect(document.getElementById(HUD_THEME_STYLE_ID)).not.toBeNull();
+    expect(fonts.load.mock.calls).toEqual([[HUD_LABEL_FACE]]);
+  });
+
+  it('never lets a face that cannot load become a fault', async () => {
+    plant(() => Promise.reject(new Error('offline')));
+    expect(() => primeHudTheme(document)).not.toThrow();
+    await Promise.resolve();
+    plant(() => { throw new Error('a set that refuses the query'); });
+    expect(() => primeHudTheme(document)).not.toThrow();
+    // …and with no FontFaceSet at all, the theme still goes in.
+    delete (document as { fonts?: unknown }).fonts;
+    document.getElementById(HUD_THEME_STYLE_ID)?.remove();
+    primeHudTheme(document);
+    expect(document.getElementById(HUD_THEME_STYLE_ID)).not.toBeNull();
+  });
+
+  it('warms the 700 at the next idle moment, bounded by hold, and can be called off', () => {
+    const fonts = plant(() => Promise.resolve([]));
+    let idle: (() => void) | null = null;
+    const request = vi.fn((callback: () => void) => { idle = callback; return 7; });
+    const cancel = vi.fn();
+    vi.stubGlobal('requestIdleCallback', request);
+    vi.stubGlobal('cancelIdleCallback', cancel);
+    const stop = warmHudFaceAtIdle(document);
+    expect(request).toHaveBeenCalledWith(expect.any(Function), { timeout: HUD_MOTION.hold });
+    expect(fonts.load).not.toHaveBeenCalled();
+    idle!();
+    expect(fonts.load.mock.calls).toEqual([[HUD_LABEL_FACE_BOLD]]);
+    stop();
+    expect(cancel).toHaveBeenCalledWith(7);
+  });
+
+  it('warms a linger from now where idle callbacks do not exist, and not at all with no FontFaceSet', () => {
+    vi.useFakeTimers();
+    const fonts = plant(() => Promise.resolve([]));
+    warmHudFaceAtIdle(document);
+    vi.advanceTimersByTime(HUD_MOTION.linger - 1);
+    expect(fonts.load).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(fonts.load.mock.calls).toEqual([[HUD_LABEL_FACE_BOLD]]);
+
+    delete (document as { fonts?: unknown }).fonts;
+    const stop = warmHudFaceAtIdle(document);
+    vi.advanceTimersByTime(HUD_MOTION.hold);
+    expect(() => stop()).not.toThrow();
   });
 });

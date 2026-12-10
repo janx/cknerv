@@ -30,6 +30,7 @@ import {
   HUD_FONTS,
   HUD_MOTION,
   injectHudTheme,
+  warmHudFaceAtIdle,
   rgba,
   viewportMinusSafeArea,
 } from './hudTheme';
@@ -851,6 +852,16 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
     ), BOOT_SLOT_MS);
     return () => clearTimeout(id);
   }, [bootCounting, bootLit]);
+  // The label face's 700 is drawn first by a card header, a state chip or a
+  // phone's page tag — none of which stands at boot — so it is fetched once the
+  // boot has settled (no shell, no count), at the browser's next idle moment,
+  // and the first inspection does not swap its headers inside its own reveal
+  // (`warmHudFaceAtIdle`, report E, E-8).
+  const bootSettled = !shellStanding && !bootWaiting && !bootCounting;
+  useEffect(() => {
+    if (!bootSettled) return;
+    return warmHudFaceAtIdle(document);
+  }, [bootSettled]);
   /** One panel wrapper's dress during the count-off. Opacity and pointer-events
    *  only — the wrapper keeps its own geometry and its own pointer contract and
    *  merely borrows the house ghost, so nothing moves while the HUD fills in.
