@@ -19,6 +19,7 @@ import {
 } from 'react';
 import type { Peer } from '@cknerv/types';
 import { useHudClockSelector } from './hudClock';
+import { useReducedMotion } from './useReducedMotion';
 import {
   CJK_BASELINE_LIFT,
   COMPANION_OPACITY,
@@ -252,6 +253,7 @@ function ColonyCompass({
   dimmed,
   legend = true,
   size = COMPASS_VIEW_PX,
+  reduced = false,
 }: {
   ring01: number;
   bearingRad: number;
@@ -259,6 +261,8 @@ function ColonyCompass({
   measured: boolean;
   accent: string;
   dimmed: boolean;
+  /** Motion asked to stop: the marks stand where the latency puts them. */
+  reduced?: boolean;
   /** The compass's own words, set in it at micro. A phone prints its legend
    *  beside the compass at the phone's floor instead. */
   legend?: boolean;
@@ -273,6 +277,17 @@ function ColonyCompass({
   const arrowY = COMPASS_CENTER + Math.sin(bearingRad) * radius * COMPASS_ARROW_T;
   // Inbound: they dialed us, so the arrow runs toward the center.
   const arrowDeg = ((inbound ? bearingRad + Math.PI : bearingRad) * 180) / Math.PI;
+  // ⭐ THE MARKS MOVE; THEY ARE NOT REDRAWN (report C, 7). A new latency puts
+  // the peer on another ring, and the blip, the arrow and the chord used to be
+  // written there as raw attributes — a jump of up to a rim in one frame, on
+  // the one instrument a reader watches for a change. They are placed by a
+  // transform now and travel on `seat`, the ladder's rung for something
+  // already here moving to a place it will keep. The chord is a unit line
+  // turned to the bearing and stretched to the radius, so its far end and
+  // the blip arrive together. One peer, one bearing (it is the id's hash), so
+  // a turn never takes the long way round; a different peer is a new compass.
+  const travel = reduced ? 'none' : `transform ${HUD_MOTION.seat}ms ${HUD_MOTION.enterEase}`;
+  const bearingDeg = (bearingRad * 180) / Math.PI;
   return (
     <svg
       data-peer-probe-compass
@@ -360,28 +375,31 @@ function ColonyCompass({
       {measured ? (
         <>
           <line
-            x1={COMPASS_CENTER}
-            y1={COMPASS_CENTER}
-            x2={blipX}
-            y2={blipY}
+            data-peer-probe-compass-chord
+            x1={0}
+            y1={0}
+            x2={1}
+            y2={0}
             stroke={rgba(accent, 0.45)}
             strokeWidth={0.8}
+            style={{ transform: `translate(${COMPASS_CENTER}px, ${COMPASS_CENTER}px) rotate(${bearingDeg}deg) scaleX(${radius})`, transition: travel }}
           />
           <polygon
             data-peer-probe-compass-arrow={inbound ? 'inbound' : 'outbound'}
             points="-4,-3.1 4.2,0 -4,3.1"
             fill={accent}
             opacity={0.9}
-            transform={`translate(${arrowX} ${arrowY}) rotate(${arrowDeg})`}
+            style={{ transform: `translate(${arrowX}px, ${arrowY}px) rotate(${arrowDeg}deg)`, transition: travel }}
           />
           <circle
             data-peer-probe-blip
-            cx={blipX}
-            cy={blipY}
+            cx={0}
+            cy={0}
             r={4.2}
             fill={accent}
             stroke={rgba(accent, 0.35)}
             strokeWidth={4}
+            style={{ transform: `translate(${blipX}px, ${blipY}px)`, transition: travel }}
           />
         </>
       ) : legend ? (
@@ -434,25 +452,50 @@ function ColonyCompass({
   );
 }
 
+/** One slot of the strip's paper: a twenty-fourth of it, whatever the count. */
+const PING_SLOT_W = PING_VIEW_W / PING_HISTORY_CAP;
+
 /** Every latency sample seen while the card has been open. The adapter polls
- *  every ~4s, so this fills at the rate the node actually re-pings. */
+ *  every ~4s, so this fills at the rate the node actually re-pings.
+ *
+ *  ⭐ ON FIXED PAPER (report C, 7). The slot used to be the strip's width over
+ *  the COUNT, so every new reading squeezed every bar narrower and slid it left
+ *  — a record re-laid on each sample reads as a redraw, not as a record
+ *  filling, and the instrument beside it (the ECG) scrolls on paper that
+ *  stays put. The paper is twenty-four slots now and a sample is written into
+ *  the next one: what was already drawn keeps its place and its width, and
+ *  the empty slots ahead are the bare baseline. Once the paper is full it
+ *  scrolls by one slot a sample — each bar is the SAME mark moving left, by a
+ *  transform, on `seat` — and a new peak rescales the heights on `flip`. */
 function PingStrip({
   samples,
+  first = 0,
   accent,
   flatlined,
   head = true,
+  reduced = false,
 }: {
   samples: readonly number[];
+  /** The running number of `samples[0]`: a bar's identity is its sample, so
+   *  the same mark scrolls rather than a slot being re-painted. */
+  first?: number;
   accent: string;
   flatlined: boolean;
   /** The strip's own head, at micro; a phone prints its own at the floor. */
   head?: boolean;
+  /** Motion asked to stop: the paper steps and the heights land. */
+  reduced?: boolean;
 }) {
   const count = samples.length;
   const peak = count > 0 ? Math.max(...samples) : 0;
   const floor = count > 0 ? Math.min(...samples) : 0;
-  const slot = PING_VIEW_W / Math.max(1, count);
   const scale = Math.max(peak, 1);
+  const scroll = reduced ? 'none' : `transform ${HUD_MOTION.seat}ms ${HUD_MOTION.enterEase}`;
+  const rescale = reduced ? 'none' : `transform ${HUD_MOTION.flip}ms ${HUD_MOTION.enterEase}`;
+  // A bar is drawn at the strip's full height and scaled down from its foot,
+  // so a rescale is a transform the browser can ease and the paper's ruling
+  // (the bar's x and width) is never touched by a new peak.
+  const fullHeight = PING_VIEW_H - 2;
   // One sample is its own state, and the header says so too: `51–51 MS` is a
   // range with no width, which reads as a measurement that came back twice.
   const single = count === 1;
@@ -504,15 +547,21 @@ function PingStrip({
         ) : samples.map((value, index) => {
           const height = 2 + (Math.min(value, scale) / scale) * (PING_VIEW_H - 4);
           return (
-            <rect
-              // Samples are a positional series: index IS the identity.
-              key={index}
-              x={index * slot + 0.6}
-              y={PING_VIEW_H - height}
-              width={Math.max(0.8, slot - 1.2)}
-              height={height}
-              fill={rgba(accent, 0.72)}
-            />
+            <g
+              // A bar is its sample: the same mark scrolls when the paper does.
+              key={first + index}
+              data-peer-probe-ping-bar={first + index}
+              style={{ transform: `translateX(${index * PING_SLOT_W}px)`, transition: scroll }}
+            >
+              <rect
+                x={0.6}
+                y={PING_VIEW_H - fullHeight}
+                width={PING_SLOT_W - 1.2}
+                height={fullHeight}
+                fill={rgba(accent, 0.72)}
+                style={{ transformBox: 'fill-box', transformOrigin: 'bottom', transform: `scaleY(${height / fullHeight})`, transition: rescale }}
+              />
+            </g>
           );
         })}
       </svg>
@@ -551,12 +600,14 @@ export default function PeerLinkCard({
     ? selectedFacetState.facet
     : null;
 
-  const [pings, setPings] = useState<{ nodeId: string; samples: number[] }>(
+  const [pings, setPings] = useState<{ nodeId: string; samples: number[]; first: number }>(
     () => ({
       nodeId: peer.node_id,
       samples: instrument.latencyMs == null ? [] : [instrument.latencyMs],
+      first: 0,
     }),
   );
+  const reduced = useReducedMotion();
   // The uptime counts from the last poll's snapshot, and the count starts
   // over whenever that snapshot or the link changes — the instant the
   // interval this replaces took as its origin. A lost link freezes it: no
@@ -577,16 +628,16 @@ export default function PeerLinkCard({
   useEffect(() => {
     setPings((current) => {
       if (current.nodeId !== peer.node_id) {
-        return { nodeId: peer.node_id, samples: latencySample == null ? [] : [latencySample] };
+        return { nodeId: peer.node_id, samples: latencySample == null ? [] : [latencySample], first: 0 };
       }
       if (latencySample == null) return current;
       if (current.samples[current.samples.length - 1] === latencySample) return current;
       const samples = [...current.samples, latencySample];
+      const dropped = Math.max(0, samples.length - PING_HISTORY_CAP);
       return {
         nodeId: current.nodeId,
-        samples: samples.length > PING_HISTORY_CAP
-          ? samples.slice(samples.length - PING_HISTORY_CAP)
-          : samples,
+        samples: dropped > 0 ? samples.slice(dropped) : samples,
+        first: current.first + dropped,
       };
     });
   }, [peer.node_id, latencySample]);
@@ -610,6 +661,7 @@ export default function PeerLinkCard({
   }, [instrument]);
 
   const pingSamples = pings.nodeId === peer.node_id ? pings.samples : [];
+  const pingFirst = pings.nodeId === peer.node_id ? pings.first : 0;
   const verticalLayout = layoutSide === 'above' || layoutSide === 'below';
 
   if (phone) {
@@ -624,6 +676,8 @@ export default function PeerLinkCard({
         candidacy={candidacy}
         uptimeSinceMs={uptimeSinceMs}
         pingSamples={pingSamples}
+        pingFirst={pingFirst}
+        reduced={reduced}
         selectedFacet={selectedFacet}
         onFacet={activateFacet}
         layout={verticalLayout ? 'vertical' : layoutSide}
@@ -785,16 +839,21 @@ export default function PeerLinkCard({
           accent={HUD_COLORS.peerWire}
           status={moduleTag('LINK·02')}
         />
+        {/* Keyed by the peer: a different peer is a new instrument, and its
+            marks arrive where they stand rather than travelling from the last
+            peer's. */}
         <ColonyCompass
+          key={peer.node_id}
           ring01={instrument.ring01}
           bearingRad={instrument.bearingRad}
           inbound={instrument.direction === 'inbound'}
           measured={instrument.latencyKnown}
           accent={accent}
           dimmed={linkLost}
+          reduced={reduced}
         />
         <div style={{ marginTop: 6 }}>
-          <PingStrip samples={pingSamples} accent={accent} flatlined={linkLost} />
+          <PingStrip key={peer.node_id} samples={pingSamples} first={pingFirst} accent={accent} flatlined={linkLost} reduced={reduced} />
         </div>
       </section>
 
@@ -957,16 +1016,22 @@ function phoneStripHead(samples: readonly number[]): string {
  *  Laid out to the page's room (`entityCardSignalLayout`, O-28): the compass
  *  takes the page's height rather than the page scrolling by a few pixels. */
 function PeerSignalPage({
+  peerId,
   instrument,
   accent,
   linkLost,
   pingSamples,
+  pingFirst,
+  reduced,
   roomPx,
 }: {
+  peerId: string;
   instrument: ReturnType<typeof derivePeerLinkInstrument>;
   accent: string;
   linkLost: boolean;
   pingSamples: readonly number[];
+  pingFirst: number;
+  reduced: boolean;
   roomPx: number;
 }) {
   const { heightPx, compassPx } = entityCardSignalLayout(roomPx);
@@ -985,6 +1050,7 @@ function PeerSignalPage({
     >
       <div style={{ flex: `0 0 ${compassPx}px` }}>
         <ColonyCompass
+          key={peerId}
           size={compassPx}
           ring01={instrument.ring01}
           bearingRad={instrument.bearingRad}
@@ -993,6 +1059,7 @@ function PeerSignalPage({
           accent={accent}
           dimmed={linkLost}
           legend={false}
+          reduced={reduced}
         />
       </div>
       <div
@@ -1017,7 +1084,7 @@ function PeerSignalPage({
           PING STRIP
         </span>
         <span data-peer-probe-ping-head="phone">{phoneStripHead(pingSamples)}</span>
-        <PingStrip samples={pingSamples} accent={accent} flatlined={linkLost} head={false} />
+        <PingStrip key={peerId} samples={pingSamples} first={pingFirst} accent={accent} flatlined={linkLost} head={false} reduced={reduced} />
       </div>
     </div>
   );
@@ -1036,6 +1103,8 @@ function PeerLinkPhone({
   candidacy,
   uptimeSinceMs,
   pingSamples,
+  pingFirst,
+  reduced,
   selectedFacet,
   onFacet,
   layout,
@@ -1051,6 +1120,8 @@ function PeerLinkPhone({
   candidacy?: PeerMiningCandidacy | null;
   uptimeSinceMs: number | null;
   pingSamples: readonly number[];
+  pingFirst: number;
+  reduced: boolean;
   selectedFacet: PeerLinkFacet | null;
   onFacet: (facet: PeerLinkFacet) => void;
   layout: string;
@@ -1068,10 +1139,13 @@ function PeerLinkPhone({
   const stamp = candidacy ? peerCandidacyText(candidacy) : null;
   const renderPage = (_page: EntityCardPage, roomPx: number) => (
     <PeerSignalPage
+      peerId={peer.node_id}
       instrument={instrument}
       accent={accent}
       linkLost={linkLost}
       pingSamples={pingSamples}
+      pingFirst={pingFirst}
+      reduced={reduced}
       roomPx={roomPx}
     />
   );

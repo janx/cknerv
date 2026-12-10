@@ -6,7 +6,7 @@ import { NODE_SELF_ACCENT } from '../../../src/components/hud/NodeSelfCard';
 import type { PeerSightingState } from '../../../src/components/hud/PeerSightingPlate';
 import type { PeerMiningCandidacy } from '../../../src/derives/blockProducers.derive';
 import { PEER_LATENCY_CAP_MS } from '../../../src/derives/peers.derive';
-import { HUD_COLORS } from '../../../src/components/hud/hudTheme';
+import { HUD_COLORS, HUD_MOTION } from '../../../src/components/hud/hudTheme';
 import { PEER_NETWORK_HEX } from '../../../src/visualPalette';
 
 const LOCAL_VERSION = '0.201.0';
@@ -249,6 +249,106 @@ describe('PeerLinkCard signal compass', () => {
     expect(body(self).toLowerCase()).toBe(HUD_COLORS.ground.toLowerCase());
     expect(rim(self)).toBe(NODE_SELF_ACCENT);
     expect(body(blip)).toBe(PEER_NETWORK_HEX.outbound);
+  });
+});
+
+// N-6 (report C, 7): every bar was the strip's width over the COUNT, so each
+// sample squeezed and slid every bar; the compass's marks were raw attributes
+// that jumped to a new ring. Fixed paper now, and marks that move.
+describe('PeerLinkCard ping strip on fixed paper', () => {
+  const SEAT = `transform ${HUD_MOTION.seat}ms ${HUD_MOTION.enterEase}`;
+  const FLIP = `transform ${HUD_MOTION.flip}ms ${HUD_MOTION.enterEase}`;
+  const card = (latency: number) => (
+    <PeerLinkCard peer={peer({ latency_ms: latency })} tip={TIP} localVersion={LOCAL_VERSION} layoutSide="left" onClose={() => {}} />
+  );
+  /** Each bar the strip draws, by its sample: where it stands, how wide, how tall. */
+  const bars = (container: HTMLElement) => Object.fromEntries(
+    Array.from(container.querySelectorAll<SVGGElement>('[data-peer-probe-ping-bar]')).map((bar) => {
+      const rect = bar.querySelector('rect')!;
+      return [bar.getAttribute('data-peer-probe-ping-bar'), { at: bar.style.transform, width: rect.getAttribute('width'), scale: rect.style.transform }];
+    }),
+  );
+
+  it('keeps every bar already drawn where it is, at its width and height, as samples arrive', () => {
+    const { container, rerender } = render(card(84));
+    rerender(card(120));
+    const two = bars(container);
+    expect(Object.keys(two)).toEqual(['0', '1']);
+    expect([two['0'].at, two['1'].at]).toEqual(['translateX(0px)', 'translateX(5px)']);
+    for (const latency of [100, 90, 110]) {
+      const before = bars(container);
+      rerender(card(latency));
+      const after = bars(container);
+      // The paper is fixed: what was drawn stays, and one new bar is written
+      // into the next slot. No new peak, so no height moved either.
+      for (const [sample, bar] of Object.entries(before)) expect(after[sample]).toEqual(bar);
+      expect(Object.keys(after)).toHaveLength(Object.keys(before).length + 1);
+    }
+    expect(bars(container)['4'].at).toBe('translateX(20px)');
+  });
+
+  it('rescales the heights on a new peak, on flip, and never a bar\'s place or width', () => {
+    const { container, rerender } = render(card(84));
+    rerender(card(120));
+    const before = bars(container);
+    rerender(card(240));
+    const after = bars(container);
+    for (const sample of ['0', '1']) {
+      expect(after[sample].at).toBe(before[sample].at);
+      expect(after[sample].width).toBe(before[sample].width);
+      expect(after[sample].scale).not.toBe(before[sample].scale);
+    }
+    const rect = container.querySelector<SVGRectElement>('[data-peer-probe-ping-bar="0"] rect')!;
+    expect(rect.style.transition).toBe(FLIP);
+    expect(rect.style.transformOrigin).toBe('bottom');
+  });
+
+  it('scrolls the paper by one slot once it is full: the same marks move left, on seat', () => {
+    const { container, rerender } = render(card(50));
+    for (let latency = 51; latency < 50 + 24; latency += 1) rerender(card(latency));
+    const full = bars(container);
+    expect(Object.keys(full)).toHaveLength(24);
+    expect(full['23'].at).toBe('translateX(115px)');
+    rerender(card(80));
+    const scrolled = bars(container);
+    expect(Object.keys(scrolled)).toHaveLength(24);
+    // The oldest left the paper; every other bar is the SAME mark, one slot on.
+    expect(scrolled['0']).toBeUndefined();
+    expect(scrolled['1'].at).toBe('translateX(0px)');
+    expect(scrolled['23'].at).toBe('translateX(110px)');
+    expect(scrolled['24'].at).toBe('translateX(115px)');
+    expect(container.querySelector<SVGGElement>('[data-peer-probe-ping-bar="1"]')!.style.transition).toBe(SEAT);
+  });
+
+  it('moves the blip, the arrow and the chord to a new ring by transform, on seat', () => {
+    const { container, rerender } = render(card(84));
+    const marks = () => ['[data-peer-probe-blip]', '[data-peer-probe-compass-arrow]', '[data-peer-probe-compass-chord]']
+      .map((selector) => container.querySelector<SVGElement>(selector)!);
+    const before = marks().map((mark) => mark.style.transform);
+    for (const mark of marks()) expect(mark.style.transition).toBe(SEAT);
+    // The blip is placed by its transform alone, never by its centre.
+    expect(marks()[0].getAttribute('cx')).toBe('0');
+    rerender(card(260));
+    const after = marks().map((mark) => mark.style.transform);
+    after.forEach((transform, index) => expect(transform).not.toBe(before[index]));
+    expect(marks()[0]).toBe(container.querySelector('[data-peer-probe-blip]'));
+  });
+
+  it('steps the paper and lands the marks when motion has been asked to stop', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('prefers-reduced-motion'),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    try {
+      const { container, rerender } = render(card(84));
+      rerender(card(120));
+      for (const selector of ['[data-peer-probe-ping-bar]', '[data-peer-probe-ping-bar] rect', '[data-peer-probe-blip]', '[data-peer-probe-compass-arrow]', '[data-peer-probe-compass-chord]']) {
+        expect(container.querySelector<SVGElement>(selector)!.style.transition, selector).toBe('none');
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
