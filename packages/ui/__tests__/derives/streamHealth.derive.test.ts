@@ -100,7 +100,21 @@ describe('deriveStreamHealthSummary', () => {
 describe('stream health formatting', () => {
   it('formats channel attribution and bounded ages', () => {
     expect(formatStreamChannels(['chain', 'cells'])).toBe('CHAIN + CELLS');
-    expect(formatStreamAge(67_800)).toBe('1M 7S');
+    expect(formatStreamAge(67_800)).toBe('1M 07S');
+  });
+
+  // D-11, U-20: one clock, one spelling. The silence pads its second unit as
+  // `formatAge` does, so the band's line holds its length while it counts.
+  it('pads the second unit the way a clock reads, and never the first', () => {
+    expect(formatStreamAge(9_400)).toBe('9S');
+    expect(formatStreamAge(60_000)).toBe('1M 00S');
+    expect(formatStreamAge(69_000)).toBe('1M 09S');
+    expect(formatStreamAge(70_000)).toBe('1M 10S');
+    expect(formatStreamAge(605_000)).toBe('10M 05S');
+    // Inside the minutes tier the reading never changes length as the seconds wrap.
+    const lengths = new Set<number>();
+    for (let second = 60; second < 600; second += 1) lengths.add(formatStreamAge(second * 1000).length);
+    expect([...lengths]).toEqual(['1M 00S'.length]);
   });
 });
 

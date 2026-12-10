@@ -95,17 +95,23 @@ export interface PeerLinkInstrument {
   facts: readonly PeerLinkFactRow[];
 }
 
-/** `3h 12m` / `47m` / `9s` — the link's own age, not a wall clock. */
+/** `3H 12M` / `1H 02M` / `47M` / `9S` — the link's own age, not a wall clock. */
 export function formatLinkUptime(ms: number): string {
   // Uppercase, with `formatAge` and `formatStreamAge`: one time unit, one case
   // (report A, A-13).
+  //
+  // ⭐ AND ITS SECOND UNIT IS PADDED, as `formatAge`'s is (D-11, U-20): one
+  // clock, one spelling. `LINKED · 1H 9M` → `1H 10M` lengthened the masthead's
+  // line under a reader's eye; `1H 09M` → `1H 10M` holds its place. A lone
+  // unit and the leading unit are not padded — they grow by a digit at most
+  // once a tier.
   if (!Number.isFinite(ms) || ms <= 0) return '0S';
   const s = Math.floor(ms / 1000);
   if (s < 60) return `${s}S`;
   const m = Math.floor(s / 60);
   if (m < 60) return `${m}M`;
   const h = Math.floor(m / 60);
-  return `${h}H ${m % 60}M`;
+  return `${h}H ${String(m % 60).padStart(2, '0')}M`;
 }
 
 function blocks(n: number): string {

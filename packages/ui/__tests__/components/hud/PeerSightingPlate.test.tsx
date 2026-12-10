@@ -458,7 +458,7 @@ describe('PeerSightingPlate sighting', () => {
     const { container } = renderPlate({ linkAgeMs: 3_725_000 });
     const age = row(container, 'network-age');
     expect(age).toContain('ON NET 1 YR 7 MO');
-    expect(age).toContain('WE HAVE HELD THIS LINK 1H 2M');
+    expect(age).toContain('WE HAVE HELD THIS LINK 1H 02M');
   });
 
   it('leaves the pairing out where there is no link to pair with', () => {

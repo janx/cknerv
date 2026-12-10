@@ -311,9 +311,11 @@ export function formatStreamAge(ageMs: number | null): string {
   if (ageMs === null) return 'AWAITING FRAME';
   const seconds = Math.max(0, Math.floor(ageMs / 1000));
   // Uppercase, with `formatAge` and `formatLinkUptime`: the HUD prints one
-  // time unit in one case (report A, A-13).
+  // time unit in one case (report A, A-13) — and pads its second unit as they
+  // do (D-11, U-20), so `LAST FRAME 1M 09S` → `1M 10S` holds the band's line
+  // still while the silence counts. The leading unit is not padded.
   if (seconds < 60) return `${seconds}S`;
-  return `${Math.floor(seconds / 60)}M ${seconds % 60}S`;
+  return `${Math.floor(seconds / 60)}M ${String(seconds % 60).padStart(2, '0')}S`;
 }
 
 export function formatStreamChannels(

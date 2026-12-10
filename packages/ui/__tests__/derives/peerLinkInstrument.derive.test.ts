@@ -279,7 +279,7 @@ describe('peerLinkInstrument derive — LINE FACTS rows', () => {
     expect(factValue(p, 'direction')).toBe('OUTBOUND');
     expect(factValue(p, 'version')).toBe(LOCAL_VERSION);
     expect(factValue(p, 'sync')).toBe('7 BEHIND');
-    expect(factValue(p, 'uptime')).toBe('1H 2M');
+    expect(factValue(p, 'uptime')).toBe('1H 02M');
   });
 
   it('prints an em dash for every value the node did not report', () => {
@@ -331,9 +331,22 @@ describe('formatLinkUptime', () => {
     expect(formatLinkUptime(59_999)).toBe('59S');
     expect(formatLinkUptime(60_000)).toBe('1M');
     expect(formatLinkUptime(3_599_000)).toBe('59M');
-    expect(formatLinkUptime(3_600_000)).toBe('1H 0M');
-    expect(formatLinkUptime(3_725_000)).toBe('1H 2M');
+    expect(formatLinkUptime(3_600_000)).toBe('1H 00M');
+    expect(formatLinkUptime(3_725_000)).toBe('1H 02M');
     expect(formatLinkUptime(11_520_000)).toBe('3H 12M');
+  });
+
+  // D-11, U-20: one clock, one spelling — the second unit padded as
+  // `formatAge` pads it; a lone unit and the leading unit never.
+  it('pads the second unit the way a clock reads, and never the first', () => {
+    expect(formatLinkUptime(9 * 60_000)).toBe('9M');
+    expect(formatLinkUptime(3_600_000 + 9 * 60_000)).toBe('1H 09M');
+    expect(formatLinkUptime(3_600_000 + 10 * 60_000)).toBe('1H 10M');
+    expect(formatLinkUptime(10 * 3_600_000 + 5 * 60_000)).toBe('10H 05M');
+    // Inside the hours tier the line never changes length as the minutes wrap.
+    const lengths = new Set<number>();
+    for (let minute = 60; minute < 600; minute += 1) lengths.add(formatLinkUptime(minute * 60_000).length);
+    expect([...lengths]).toEqual(['1H 00M'.length]);
   });
 
   it('never prints a negative or non-finite age', () => {

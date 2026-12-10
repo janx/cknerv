@@ -224,7 +224,7 @@ const PeerScanFact = memo(function PeerScanFact({
   && previous.selected === next.selected
 ));
 
-/** `LINKED · 1h 2m` as a leaf: the base is the last poll's snapshot, the rest
+/** `LINKED · 1H 02M` as a leaf: the base is the last poll's snapshot, the rest
  *  is the shared HUD clock counting from the instant the card took it, and a
  *  lost link (`sinceMs` null) prints the base alone. */
 function LinkUptimeReadout({ baseMs, sinceMs }: { baseMs: number; sinceMs: number | null }) {

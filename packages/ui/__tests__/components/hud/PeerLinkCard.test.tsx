@@ -65,7 +65,7 @@ describe('PeerLinkCard header', () => {
     // (C-5), not this card's own question: we hold a link to this node.
     expect(container.querySelector('[data-peer-probe-evidence="linked"]')?.textContent)
       .toBe('LINKED');
-    expect(text).toContain('LINKED · 1H 2M');
+    expect(text).toContain('LINKED · 1H 02M');
   });
 
   it('leaves the direction to the arrow and the fact row', () => {
@@ -84,10 +84,10 @@ describe('PeerLinkCard header', () => {
     vi.useFakeTimers();
     const { container } = renderCard();
     expect(container.querySelector('[data-peer-probe-uptime]')?.textContent)
-      .toContain('1H 2M');
+      .toContain('1H 02M');
     act(() => { vi.advanceTimersByTime(60_000); });
     expect(container.querySelector('[data-peer-probe-uptime]')?.textContent)
-      .toContain('1H 3M');
+      .toContain('1H 03M');
   });
 });
 
