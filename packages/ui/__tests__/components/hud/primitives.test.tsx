@@ -15,6 +15,7 @@ import {
   STAT_ROW_LIFTED_HEIGHT_PX,
 } from '../../../src/components/hud/primitives';
 import { HUD_MOTION } from '../../../src/components/hud/hudTheme';
+import { clippedTitle, titleWhenClipped } from '../../../src/components/hud/primitives';
 
 afterEach(cleanup);
 
@@ -172,5 +173,32 @@ describe('a wash that can fade', () => {
     expect(row.style.isolation).toBe('isolate');
     expect(wash.getAttribute('aria-hidden')).toBe('true');
     expect(wash.textContent).toBe('');
+  });
+});
+
+// B-3 (T32): a native tooltip over text already printed in full repeats it on
+// top of whatever is under the pointer — over the Cell card, the braid.
+describe('a title only where the text is clipped (B-3)', () => {
+  it('names the text only when its box is narrower than the text', () => {
+    expect(clippedTitle(120, 120, 'LIVE')).toBeUndefined();
+    expect(clippedTitle(119, 120, 'LIVE')).toBeUndefined();
+    expect(clippedTitle(121, 120, 'LIVE')).toBe('LIVE');
+    expect(clippedTitle(400, 120, null)).toBeUndefined();
+    expect(clippedTitle(400, 120, '')).toBeUndefined();
+  });
+
+  it('writes the title on the element when a pointer enters a clipped box, and takes it back when the text fits', () => {
+    const { container } = render(<span {...titleWhenClipped('0x7c7c…7c7c:0')}>0x7c7c…7c7c:0</span>);
+    const span = container.firstElementChild as HTMLElement;
+    const widths = { scroll: 240, client: 120 };
+    Object.defineProperty(span, 'scrollWidth', { get: () => widths.scroll, configurable: true });
+    Object.defineProperty(span, 'clientWidth', { get: () => widths.client, configurable: true });
+    expect(span.hasAttribute('title')).toBe(false);
+    fireEvent.pointerEnter(span);
+    expect(span.getAttribute('title')).toBe('0x7c7c…7c7c:0');
+    widths.scroll = 120;
+    fireEvent.pointerLeave(span);
+    fireEvent.pointerEnter(span);
+    expect(span.hasAttribute('title')).toBe(false);
   });
 });

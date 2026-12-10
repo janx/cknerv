@@ -70,6 +70,7 @@ import {
   revealStageAttributes,
   revealStageStyle,
   useRowHot,
+  titleWhenClipped,
 } from './primitives';
 import {
   useReducedMotion,
@@ -994,7 +995,9 @@ const CellScanFact = memo(function CellScanFact({
         ) : null}
       </span>
       <span
-        title={revealed ? value : undefined}
+        // Its title only when the value is cut by its own ellipsis (B-3); a
+        // value not yet read has none at all.
+        {...titleWhenClipped(revealed ? value : null)}
         // The value itself stays dark until the probe reaches this facet —
         // a ghosted-but-readable value made the reveal read as sluggish UI
         // instead of discovery.
@@ -3022,7 +3025,7 @@ function CellDetailPanel({
                 </span>
               ) : null}
               {statusLine ? (
-                <div title={statusLine} style={{ flexBasis: '100%', minWidth: 0, color: (presentedSemanticPhase ?? semanticPhase) === 'error' ? HUD_COLORS.danger : HUD_COLORS.dim, fontSize: HUD_TYPE.label, lineHeight: 1.45 }}>
+                <div style={{ flexBasis: '100%', minWidth: 0, color: (presentedSemanticPhase ?? semanticPhase) === 'error' ? HUD_COLORS.danger : HUD_COLORS.dim, fontSize: HUD_TYPE.label, lineHeight: 1.45 }}>
                   {statusLine}
                 </div>
               ) : null}
@@ -3045,7 +3048,10 @@ function CellDetailPanel({
         status={(
           <span
             data-cell-scan-drag-affordance
-            title="Drag the specimen square to orbit it"
+            // A phone's head prints the mark alone, so its title names it; a
+            // desktop's prints DRAG TO ORBIT, and a title saying it again is a
+            // tooltip over the braid (B-3).
+            title={phone ? 'Drag the specimen square to orbit it' : undefined}
             style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: HUD_COLORS.dim, fontFamily: HUD_FONTS.mono, fontSize: HUD_TYPE.label, letterSpacing: 0.9, whiteSpace: 'nowrap' }}
           >
             {/* The words are a desktop's 280 px head; a phone's compact braid

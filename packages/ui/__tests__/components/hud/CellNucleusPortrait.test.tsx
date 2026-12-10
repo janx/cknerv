@@ -193,6 +193,9 @@ describe('CellNucleusPortrait production language', () => {
     expect(INSET_SOURCE).toContain('onInteractionChange?.(active)');
     expect(SOURCE).toContain('data-cell-portrait-interactive="true"');
     expect(SOURCE).toContain('Interactive Cell scan. Drag to orbit around the Cell.');
+    // …and no native tooltip saying it again over the braid (B-3, T32): the
+    // square is the card's first focus, and the head prints DRAG TO ORBIT.
+    expect(SOURCE.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')).not.toMatch(/\stitle=/);
     expect(SOURCE).toContain("pointerEvents: 'auto'");
     expect(SOURCE).toContain("touchAction: 'none'");
   });

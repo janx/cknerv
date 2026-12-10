@@ -204,7 +204,6 @@ function CellNucleusPortrait({
       data-cell-portrait-dragging={dragging ? 'true' : 'false'}
       role="application"
       aria-label="Interactive Cell scan. Drag to orbit around the Cell."
-      title="Drag to orbit around the Cell"
       style={{
         position: 'relative',
         width: '100%',

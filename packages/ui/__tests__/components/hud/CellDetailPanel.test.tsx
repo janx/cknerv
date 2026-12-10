@@ -1317,6 +1317,35 @@ describe('CellDetailPanel', () => {
     });
   });
 
+  // B-3 (T32): the specimen's head printed DRAG TO ORBIT under a title saying
+  // it again, the status line carried its own words as a title, and every lit
+  // fact hovered its own fully printed value.
+  it('carries no title that repeats what it prints, and names a fact\'s value only when it is clipped', () => {
+    const performanceNow = vi.spyOn(performance, 'now').mockReturnValue(0);
+    const { container } = render(
+      <CellDetailPanel
+        cell={typed}
+        semanticSource={{ source: 'ckbadger', status: 'ready', capabilities: ['cell_detail'] }}
+        semanticPhase="unavailable"
+        onClose={() => {}}
+      />,
+    );
+    settleScan(performanceNow);
+    expect(container.querySelector('[data-cell-scan-drag-affordance]')?.hasAttribute('title')).toBe(false);
+    const status = container.querySelector('[data-cell-semantics-phase] div[style*="flex-basis"]');
+    if (status) expect(status.hasAttribute('title')).toBe(false);
+    const values = Array.from(container.querySelectorAll('[data-cell-detail-field] > span:nth-of-type(2)')) as HTMLElement[];
+    expect(values.length).toBeGreaterThan(0);
+    for (const value of values) expect(value.hasAttribute('title')).toBe(false);
+    // A clipped value is named on pointer enter, and only then.
+    const value = values[0];
+    Object.defineProperty(value, 'scrollWidth', { get: () => 400, configurable: true });
+    Object.defineProperty(value, 'clientWidth', { get: () => 120, configurable: true });
+    fireEvent.pointerEnter(value);
+    expect(value.getAttribute('title')).toBe(value.textContent);
+    performanceNow.mockRestore();
+  });
+
   it('lights the reader\'s frame from the first frame and stages only its bytes', () => {
     // D-4. The section used to ghost as a whole, so for the first two thirds of
     // every walk the card drew a rose plate and a CKBYTES title at 0.18 — a

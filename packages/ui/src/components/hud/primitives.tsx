@@ -555,6 +555,38 @@ export function CloseButton({ onClose, title }: { onClose: () => void; title?: s
 }
 
 /**
+ * A `title` only where the text it repeats cannot be seen (B-3).
+ *
+ * A native tooltip over text that is already printed in full is a grey
+ * system-font bubble saying the same words again, on top of whatever is under
+ * the pointer — over the Cell card it opened on the braid, the card's first
+ * focus. So text that is fully visible gets none, and text cut by its own
+ * ellipsis gets its whole self. Pure: the box's two widths in, the title or
+ * nothing out.
+ */
+export function clippedTitle(scrollWidth: number, clientWidth: number, text: string | null | undefined): string | undefined {
+  if (!text) return undefined;
+  return scrollWidth > clientWidth ? text : undefined;
+}
+
+/** The wiring: asked on pointer enter, when the box's widths are real, and
+ *  written on the element itself — no state, no render. Spread it on the
+ *  element that clips. `null` asks for no title at all (a value not yet
+ *  read). */
+export function titleWhenClipped(text: string | null | undefined): {
+  onPointerEnter: (event: PointerEvent<HTMLElement>) => void;
+} {
+  return {
+    onPointerEnter: (event) => {
+      const element = event.currentTarget;
+      const title = clippedTitle(element.scrollWidth, element.clientWidth, text);
+      if (title) element.setAttribute('title', title);
+      else element.removeAttribute('title');
+    },
+  };
+}
+
+/**
  * A reading whose EXACT form is a tap away rather than a hover away.
  *
  * The HUD prints figures at the size a glance wants — `8.35 G·CKB` — and put
