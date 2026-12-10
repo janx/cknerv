@@ -33,6 +33,13 @@ import {
   makeMistNoiseTexture,
 } from './colonyMist';
 import { PEER_NETWORK_PALETTE, type SceneColor } from '../visualPalette';
+import {
+  colonyHoverAtGlsl,
+  makeColonyHoverUniforms,
+  MEASURED_HOVER_FOCUS,
+  PEER_CLOUD_HOVER_EXTENT,
+  type ColonyHoverUniforms,
+} from './peerNodeMaterial';
 
 /**
  * A POW cohort's mark, COMPUTED rather than composed: light bent around a mass.
@@ -1358,6 +1365,21 @@ export function lensFarBody(rho: number, out: number, g: number): number {
 }
 
 /**
+ * ⟨H-4⟩ What a hovered cohort adds to its own mark — the staged tiers' size
+ * and the measured peer's light — on the one term that IS the object: the
+ * nucleus, and near, the bloom around the hole; never the substance falling
+ * into it. A producer was a mark the pointer could land on that answered with
+ * the cursor alone. The hit sphere is the shadow's and is untouched.
+ *
+ * The nucleus's centre already sits past the clip at the app camera, so light
+ * alone moves only its rim: at the measured peer's +18 % a hovered cohort read
+ * +0.5…+1.3 L* live; at the staged tiers' +60 % (≈1.3 wu on a 2-wu heart, the
+ * same growth in world terms) it read +6 and visibly blooms.
+ */
+export const COHORT_HOVER_EXTENT = PEER_CLOUD_HOVER_EXTENT;
+export const COHORT_HOVER_FOCUS = MEASURED_HOVER_FOCUS;
+
+/**
  * The nucleus: the round, camera-facing bloom over the far form, as a function
  * of the impact parameter. `glow · (1 + nucleusGulp · gulp) · (exp(−t²) + core
  * · exp(−(t/coreR)²))`.
@@ -1365,17 +1387,24 @@ export function lensFarBody(rho: number, out: number, g: number): number {
  * `gulp` is the block this cohort won, on the feature's one envelope
  * (`cohortMoteGulp`); 0 — a cohort that has not just mined — is the resting
  * form and the default, so every existing reading of this function is the
- * reading it always was.
+ * reading it always was. `hover` is the colony's eased hover weight on this
+ * mark (0 at rest, the default): the nucleus stands `COHORT_HOVER_EXTENT`
+ * wider and `COHORT_HOVER_FOCUS` brighter under a pointer.
  */
 export function lensFarNucleus(
   impact: number,
   mass: number = 1,
   gulp: number = 0,
+  hover: number = 0,
 ): number {
-  const t = impact / Math.max(COHORT_LENS_FAR_GLOW_R * mass, 1e-4);
+  const t = impact / Math.max(
+    COHORT_LENS_FAR_GLOW_R * mass * (1 + COHORT_HOVER_EXTENT * hover),
+    1e-4,
+  );
   const tc = t / COHORT_LENS_FAR_GLOW_CORE_R;
   return COHORT_LENS_FAR_GLOW
     * (1 + COHORT_GULP_NUCLEUS * gulp)
+    * (1 + COHORT_HOVER_FOCUS * hover)
     * (Math.exp(-t * t) + COHORT_LENS_FAR_GLOW_CORE * Math.exp(-tc * tc));
 }
 
@@ -1451,7 +1480,7 @@ export function lensRedshift(rho: number, rs: number): number {
  * ⚠️ A SCALED INSTANCE MATRIX WOULD MOVE THE QUAD WITHOUT MOVING THE MASS, and
  * the mark would be a window onto a hole that is somewhere else.
  */
-export function makeCohortLensMaterial(): THREE.ShaderMaterial {
+export function makeCohortLensMaterial(hover?: ColonyHoverUniforms): THREE.ShaderMaterial {
   const stops = cohortDiscStops(COHORT_LENS_WARMTH);
   return new THREE.ShaderMaterial({
     // ⚠️⚠️ NOT ADDITIVE, AND IT IS THE ONLY DRAW IN THE COLONY THAT IS NOT. The
@@ -1471,6 +1500,9 @@ export function makeCohortLensMaterial(): THREE.ShaderMaterial {
     uniforms: {
       uNoise: { value: makeMistNoiseTexture() },
       uLod: { value: COHORT_LENS_LOD },
+      // ⟨H-4⟩ The colony's one hover pair, handed in by the owner so this mark
+      // answers on the clock every staged tier does.
+      ...(hover ?? makeColonyHoverUniforms()),
       uTime: { value: 0 },
       uContextEnergy: { value: 1 },
       uAmp: { value: COHORT_LENS_AMP },
@@ -1558,6 +1590,8 @@ export function makeCohortLensMaterial(): THREE.ShaderMaterial {
       uniform float uUnfoldLo;
       uniform float uUnfoldHi;
       uniform float uDiscOutFar;
+      uniform vec4 uHover;
+      uniform vec4 uHoverFade;
 
       varying vec3 vWorld;
       varying vec3 vOrigin;
@@ -1570,9 +1604,15 @@ export function makeCohortLensMaterial(): THREE.ShaderMaterial {
       varying float vShareF;
       varying float vMass;
       varying float vHand;
+      varying float vHover;
 
       void main() {
         vSeed = aSeed;
+        // Is the pointer on THIS cohort? Its seat in the colony's own frame
+        // (the instance translation, before the colony turns it), compared
+        // with the hovered mark's.
+        vec4 hoverSeat = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        vHover = ${colonyHoverAtGlsl('hoverSeat.xyz')};
         vGulp = aGulp;
         // The cohort's own size, and every length in the fragment is a multiple
         // of it. Floored because an unwritten lane reads as zero in WebGL, and
@@ -1698,6 +1738,7 @@ export function makeCohortLensMaterial(): THREE.ShaderMaterial {
       varying float vShareF;
       varying float vMass;
       varying float vHand;
+      varying float vHover;
 
       // ---- the substance, read the one way a ray march may read it ---------
       //
@@ -1943,7 +1984,11 @@ export function makeCohortLensMaterial(): THREE.ShaderMaterial {
           // sees, with the in-plane arms as its atmosphere.
           // Written as t*t rather than pow(t, 2.0) so no reader has to prove
           // the base non-negative.
-          float tf = impact / max(uFarGlowR * vMass, 1e-4);
+          // A hovered cohort's nucleus stands wider and brighter (H-4).
+          float tf = impact / max(
+            uFarGlowR * vMass * (1.0 + ${COHORT_HOVER_EXTENT.toFixed(2)} * vHover),
+            1e-4
+          );
           float tc = tf / ${COHORT_LENS_FAR_GLOW_CORE_R.toFixed(2)};
           // …and it FLARES on the block this cohort won. The receivers have
           // always answered a block loudly; the producer had nothing louder
@@ -1953,6 +1998,7 @@ export function makeCohortLensMaterial(): THREE.ShaderMaterial {
           ${COHORT_GULP_GLSL}
           float heart = uFarGlow
             * (1.0 + ${COHORT_GULP_NUCLEUS.toFixed(1)} * gulp)
+            * (1.0 + ${COHORT_HOVER_FOCUS.toFixed(2)} * vHover)
             * (exp(-tf * tf) + ${COHORT_LENS_FAR_GLOW_CORE.toFixed(1)} * exp(-tc * tc));
           far.rgb += mix(uRimColor, uColCore, 0.6) * heart;
           far *= farW;
@@ -2058,8 +2104,12 @@ export function makeCohortLensMaterial(): THREE.ShaderMaterial {
         // The bloom the film's grade adds near, cut where the hole is.
         // Written as t*t rather than pow(t, 2.0) so no reader has to prove the
         // base non-negative.
-        float t = impact / max(uGlowR * rs, 1e-4);
-        float glow = uGlow * closeness * exp(-t * t) * (captured ? 0.0 : 1.0);
+        // …and near, the bloom around the hole answers the same hover.
+        float t = impact / max(
+          uGlowR * rs * (1.0 + ${COHORT_HOVER_EXTENT.toFixed(2)} * vHover), 1e-4
+        );
+        float glow = uGlow * closeness * exp(-t * t) * (captured ? 0.0 : 1.0)
+          * (1.0 + ${COHORT_HOVER_FOCUS.toFixed(2)} * vHover);
         acc.rgb += mix(uRimColor, uColMid, 0.5 * closeness) * glow;
 
         // The far form lies UNDER the traced image, at one minus the closeness:

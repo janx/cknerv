@@ -60,6 +60,7 @@ import type { NetworkTopology, Vec3 } from '../types';
 import type { ColonyFlood } from '../derives/networkFlood.derive';
 import type { ProducerStanding } from '../derives/blockProducers.derive';
 import ColonyNodes from './ColonyNodes';
+import { makeColonyHoverUniforms } from '../materials/peerNodeMaterial';
 import ColonyEdges from './ColonyEdges';
 import ColonyCohorts, { type ProducerSharesRef } from './ColonyCohorts';
 import ColonyCourierLayer from './ColonyCourierLayer';
@@ -157,6 +158,11 @@ function NetworkColony({
   // NetworkColony still mounts standalone — it now takes no context at all.
   const nodeContextEnergyRef = useRef(1);
   const linkContextEnergyRef = useRef(1);
+  // ⟨H-4⟩ The colony's ONE hover: `ColonyNodes` writes it (it stands every
+  // staged node's hit target, so it hears the word) and every tier reads it —
+  // the measured halos, the staged beads, and the cohorts' lens, which is a
+  // sibling, so the pair is owned here, above both.
+  const colonyHover = useMemo(() => makeColonyHoverUniforms(), []);
   // The colony's structural body (edges + nodes + inspection anchors) turns
   // as one piece inside this group; the courier glints and the delivery
   // carriers stay OUTSIDE in world space (their per-frame billboard math is
@@ -299,6 +305,7 @@ function NetworkColony({
           onSelect={onSelect}
           localVersion={localVersion}
           contextEnergyRef={nodeContextEnergyRef}
+          hoverUniforms={colonyHover}
         />
         {/* ⚠️⚠️ LAST IN THE COLONY, AND THAT IS A REQUIREMENT RATHER THAN A
             COMPOSITION PREFERENCE. A POW cohort's mark is an image of light bent
@@ -324,6 +331,7 @@ function NetworkColony({
           blockPulseAtMs={blockPulseAtMs}
           backfillActive={backfillActive}
           contextEnergyRef={nodeContextEnergyRef}
+          hoverUniforms={colonyHover}
         />
         {overlay}
       </group>

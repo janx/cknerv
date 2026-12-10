@@ -114,13 +114,16 @@ describe('one owner for the hover word', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('is what the measured belt reads to light a hovered peer', () => {
-    // The positive half: the belt's own frame loop asks this module which
-    // mark and which rung, and writes ONE uniform off the answer. A layer
-    // that stopped asking would leave the peers back where E-12 found them —
-    // the class of target hardest to hit and the only one with no answer.
-    const halos = readFileSync(resolve(SRC, 'components/ColonyNodes.tsx'), 'utf8');
-    expect(halos).toContain("peerNodeHoverTier(canvas) === 'measured'");
-    expect(halos).toContain('material.uniforms.uHover.value');
+  it('is what the colony reads to light a hovered mark, on every tier', () => {
+    // The positive half: the colony's own frame loop asks this module which
+    // mark and which rung, and writes ONE hover pair off the answer, which
+    // every tier reads. A layer that stopped asking would leave the peers back
+    // where E-12 found them — and since H-4, the sighted beads and the cohorts
+    // too: the marks hardest to hit, answering with the cursor alone.
+    const colony = readFileSync(resolve(SRC, 'components/ColonyNodes.tsx'), 'utf8');
+    expect(colony).toContain('const id = peerNodeHoverId(canvas);');
+    expect(colony).toContain('const tier = peerNodeHoverTier(canvas);');
+    expect(colony).toContain('colonyHoverPosition(tier, id, measured, pickTargets)');
+    expect(colony).toContain('writeColonyHoverUniforms(hover.uHover.value, hover.uHoverFade.value, slots)');
   });
 });

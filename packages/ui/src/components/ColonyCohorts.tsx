@@ -291,6 +291,7 @@ import {
   writeCohortMotesMass,
 } from '../materials/colonyMotes';
 import { MIST_SINK_K, mistShareFactor } from '../materials/colonyMist';
+import type { ColonyHoverUniforms } from '../materials/peerNodeMaterial';
 import { useStableList } from './ColonyNodes';
 import { PERFORMANCE_PROBE_LABELS } from '../tweaks/performanceProbeStore';
 import { createGpuProbeCallbacks } from '../tweaks/gpuTimerQuery';
@@ -722,6 +723,7 @@ export default function ColonyCohorts({
   blockPulseAtMs = 0,
   backfillActive = false,
   contextEnergyRef,
+  hoverUniforms,
 }: {
   topology: NetworkTopology;
   /** ⭐⭐ THE LIVE WINDOW. The staged node carries the standing it had at the
@@ -757,6 +759,11 @@ export default function ColonyCohorts({
    *  discharge as six gulps in a row the moment it clears. */
   backfillActive?: boolean;
   contextEnergyRef?: { readonly current: number };
+  /** ⟨H-4⟩ The colony's ONE hover pair, written by `ColonyNodes` (which stands
+   *  every cohort's hit sphere and so publishes its word) and read here, so a
+   *  producer's mark answers a pointer on the clock every staged tier does.
+   *  Optional: a lab that mounts the cohorts alone draws them unhovered. */
+  hoverUniforms?: ColonyHoverUniforms;
 }) {
   const simClock = useSimClock();
   const gl = useThree((state) => state.gl);
@@ -814,9 +821,10 @@ export default function ColonyCohorts({
     () => buildCohortMotesGeometry(COHORT_MARK_CAP),
     [],
   );
-  // Memoized on [] (stable for the component's life) so a plan rebuild never
-  // forces a shader recompile; disposed on unmount only, for the same reason.
-  const lensMaterial = useMemo(() => makeCohortLensMaterial(), []);
+  // Memoized on the hover pair alone (stable for the component's life — the
+  // owner memoizes it) so a plan rebuild never forces a shader recompile;
+  // disposed on unmount only, for the same reason.
+  const lensMaterial = useMemo(() => makeCohortLensMaterial(hoverUniforms), [hoverUniforms]);
   const motesMaterial = useMemo(() => makeCohortMotesMaterial(), []);
   // True per-draw GPU timings when the opt-in render probe owns a timer-query
   // context; a boolean gate otherwise, and no query while no cohort stands (the

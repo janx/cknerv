@@ -71,10 +71,12 @@ import {
   type ShockwaveUniforms,
 } from '../materials/shockwaveMaterial';
 import {
+  makeColonyHoverUniforms,
   makeMeasuredPeerHalosMaterial,
   makePeerCloudMaterial,
   peerCloudHitRadius,
   writeColonyHoverUniforms,
+  type ColonyHoverUniforms,
   PEER_CLOUD_ADVERTISED_TONE,
   PEER_CLOUD_SIGHTED_DARK_TONE,
   PEER_CLOUD_SIGHTED_TONE,
@@ -426,6 +428,35 @@ export function stagedPickTargets(
   return out;
 }
 
+/** Where the hovered mark stands, for the colony's one hover pair — in the
+ *  colony's own frame, which is the frame every tier's draw compares in — or
+ *  nothing: no word, a word for a node the colony no longer stages (a roster
+ *  round can retire it under a still pointer), or LOCAL's, whose mark is the
+ *  galaxy's and answers its own hover there.
+ *
+ *  ⭐ BY ID AND TIER, NEVER BY INDEX, for the reason `stampPeerLaunches` is
+ *  keyed by id: every list here is re-cut on a roster round. And by TIER as
+ *  well as id, because a measured peer's id and a sighted node's are both
+ *  `Qm…`. Pure, so the one lookup every tier depends on can be asked. */
+export function colonyHoverPosition(
+  tier: PeerNodeTier | undefined,
+  id: string | undefined,
+  measured: readonly NetworkNode[],
+  staged: readonly StagedPickTarget[],
+): Vec3 | undefined {
+  if (id === undefined) return undefined;
+  switch (tier) {
+    case 'measured':
+      return measured.find((node) => node.peer?.node_id === id)?.pos;
+    case 'sighted':
+    case 'cohort':
+      return staged.find((target) => target.id === id && target.tier === tier)?.pos;
+    case 'local':
+    case undefined:
+      return undefined;
+  }
+}
+
 // Measured node tint = the real peer palette: version-mismatch (violet) wins,
 // else connection direction — single-sourced via peerColorKind (see the
 // value-keyed memo in MeasuredNode).
@@ -529,6 +560,7 @@ function StagedCloud({
   probeLabel,
   contextEnergyRef,
   shockwaveUniforms,
+  hoverUniforms,
 }: {
   nodes: NetworkNode[];
   tone: PeerCloudTone;
@@ -536,6 +568,9 @@ function StagedCloud({
   probeLabel: PerformanceProbeLabel;
   contextEnergyRef?: { readonly current: number };
   shockwaveUniforms: ShockwaveUniforms;
+  /** The colony's one hover pair: a staged bead is a mark the pointer can
+   *  land on, so it answers one (H-4). */
+  hoverUniforms: ColonyHoverUniforms;
 }) {
   const simClock = useSimClock();
   const gl = useThree((state) => state.gl);
@@ -567,8 +602,8 @@ function StagedCloud({
   }, [points]);
 
   const mat = useMemo(
-    () => makePeerCloudMaterial(shockwaveUniforms, tone),
-    [shockwaveUniforms, tone],
+    () => makePeerCloudMaterial(shockwaveUniforms, tone, hoverUniforms),
+    [shockwaveUniforms, tone, hoverUniforms],
   );
 
   useEffect(() => () => geom.dispose(), [geom]);
@@ -810,6 +845,7 @@ function MeasuredPeerHalos({
   cf,
   blockPulseAtMs,
   backfillActive,
+  hoverUniforms,
 }: {
   measured: NetworkNode[];
   localVersion: string;
@@ -819,13 +855,14 @@ function MeasuredPeerHalos({
   cf: ColonyFlood;
   blockPulseAtMs: number;
   backfillActive: boolean;
+  /** The colony's one hover pair, written by `ColonyNodes` itself. */
+  hoverUniforms: ColonyHoverUniforms;
 }) {
   const simClock = useSimClock();
-  const gl = useThree((state) => state.gl);
   const meshRef = useRef<THREE.InstancedMesh>(null);
   const material = useMemo(
-    () => makeMeasuredPeerHalosMaterial(shockwaveUniforms),
-    [shockwaveUniforms],
+    () => makeMeasuredPeerHalosMaterial(shockwaveUniforms, hoverUniforms),
+    [shockwaveUniforms, hoverUniforms],
   );
   const geometry = useMemo(() => {
     const plane = new THREE.PlaneGeometry(MEASURED_SIZE * 6, MEASURED_SIZE * 6);
@@ -929,51 +966,14 @@ function MeasuredPeerHalos({
     material.dispose();
   }, [geometry, material]);
 
-  // Which peer the pointer is on, cached so a stationary pointer costs one
-  // string compare a frame. The word itself is written by the hit targets
-  // (`MeasuredNode` below) through `peerHoverWord`, which owns both dataset
-  // properties; this reads it, because the belt's LIGHT is drawn here and its
-  // hit targets are drawn there.
-  const hoverIdRef = useRef<string | undefined>(undefined);
-  const hoverListRef = useRef<NetworkNode[] | null>(null);
-  const hoverNodeRef = useRef<NetworkNode | undefined>(undefined);
-  // ⭐ THE ANSWER EASES, IT DOES NOT STEP. A peer that widened by 18 % in one
-  // frame and shrank back in one read as a glitch rather than as an answer, so
-  // the weight rises and falls on the stage's one clock (`stepStageHover`), and
-  // the peer the pointer just left keeps its own position while it falls.
-  const hoverSlotsRef = useRef<StageHoverSlots | null>(null);
-  if (hoverSlotsRef.current === null) hoverSlotsRef.current = makeStageHoverSlots();
-
-  // The single frame subscriber the whole measured belt now costs.
-  useSimFrame((_, dt) => {
+  // The single frame subscriber the whole measured belt now costs. Its hover
+  // is not here: the colony's one hover pair is written once, by
+  // `ColonyNodes`, for every tier that reads it.
+  useSimFrame(() => {
     material.uniforms.uTime.value = simClock.elapsedSec;
     material.uniforms.uContextEnergy.value = contextEnergyRef?.current ?? 1;
     material.uniforms.uCompressDepth.value = LIVE.delivery.compressDepth;
     material.uniforms.uCompressGain.value = LIVE.delivery.compressGain;
-    const canvas = gl.domElement;
-    const id = peerNodeHoverTier(canvas) === 'measured'
-      ? peerNodeHoverId(canvas)
-      : undefined;
-    if (id !== hoverIdRef.current || measured !== hoverListRef.current) {
-      hoverIdRef.current = id;
-      hoverListRef.current = measured;
-      // ⭐ POSITION, NOT INDEX: a roster round re-cuts `measured` and an index
-      // does not survive one, so a lane written at hover time could hand a
-      // departing peer's light to whoever inherited its slot — the hazard
-      // `stampPeerLaunches` is keyed by id for.
-      hoverNodeRef.current = id === undefined
-        ? undefined
-        : measured.find((candidate) => candidate.peer?.node_id === id);
-    }
-    const node = hoverNodeRef.current;
-    const slots = hoverSlotsRef.current!;
-    if (stepStageHover(slots, id ?? null, node?.pos, dt, LIVE.time.reduced)) {
-      writeColonyHoverUniforms(
-        material.uniforms.uHover.value as THREE.Vector4,
-        material.uniforms.uHoverFade.value as THREE.Vector4,
-        slots,
-      );
-    }
   });
 
   return (
@@ -1098,6 +1098,7 @@ export default function ColonyNodes({
   onSelect,
   localVersion,
   contextEnergyRef,
+  hoverUniforms,
 }: {
   topology: NetworkTopology;
   cf: ColonyFlood;
@@ -1107,8 +1108,16 @@ export default function ColonyNodes({
   onSelect: (id: string | null) => void;
   localVersion: string;
   contextEnergyRef?: { readonly current: number };
+  /** The colony's ONE hover pair, which this layer writes and every tier
+   *  reads — the measured halos, the staged clouds here, and the cohorts'
+   *  lens beside it, which is why the owner above both hands it in. Optional
+   *  for a caller that mounts this layer alone. */
+  hoverUniforms?: ColonyHoverUniforms;
 }) {
   const simClock = useSimClock();
+  const gl = useThree((state) => state.gl);
+  const ownHover = useMemo(() => makeColonyHoverUniforms(), []);
+  const hover = hoverUniforms ?? ownHover;
   // ONE pass, one bucket per draw, off the one table that says what each rung
   // of `NodeKind` looks like.
   const byKind = useMemo(() => partitionByKind(topology.nodes), [topology]);
@@ -1177,9 +1186,47 @@ export default function ColonyNodes({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [blockPulseAtMs]);
 
+  // Which mark the pointer is on, cached so a stationary pointer costs two
+  // string compares a frame. The word itself is written by the hit targets
+  // (`PickableStagedNodes`, `MeasuredNode`) through `peerHoverWord`, which owns
+  // both dataset properties; this reads it, because the LIGHT of every tier is
+  // drawn by materials and their hit targets are drawn elsewhere.
+  const hoverIdRef = useRef<string | undefined>(undefined);
+  const hoverTierRef = useRef<PeerNodeTier | undefined>(undefined);
+  const hoverMeasuredRef = useRef<readonly NetworkNode[] | null>(null);
+  const hoverStagedRef = useRef<readonly StagedPickTarget[] | null>(null);
+  const hoverPosRef = useRef<Vec3 | undefined>(undefined);
+  // ⭐ THE ANSWER EASES, IT DOES NOT STEP, AND IT IS ONE ANSWER FOR THE WHOLE
+  // COLONY. A peer that widened by 18 % in one frame read as a glitch, and a
+  // sighted bead or a cohort answered with the cursor alone (H-4); now every
+  // tier reads the same pair, eased on the stage's one clock
+  // (`stepStageHover`), and the mark the pointer just left keeps its own
+  // position while it falls.
+  const hoverSlotsRef = useRef<StageHoverSlots | null>(null);
+  if (hoverSlotsRef.current === null) hoverSlotsRef.current = makeStageHoverSlots();
+
   // These values are shared by every peer material. Refreshing them here lets a
   // panel drag reshape waves already in flight instead of only the next block.
-  useSimFrame(() => {
+  useSimFrame((_, dt) => {
+    const canvas = gl.domElement;
+    const id = peerNodeHoverId(canvas);
+    const tier = peerNodeHoverTier(canvas);
+    if (
+      id !== hoverIdRef.current
+      || tier !== hoverTierRef.current
+      || measured !== hoverMeasuredRef.current
+      || pickTargets !== hoverStagedRef.current
+    ) {
+      hoverIdRef.current = id;
+      hoverTierRef.current = tier;
+      hoverMeasuredRef.current = measured;
+      hoverStagedRef.current = pickTargets;
+      hoverPosRef.current = colonyHoverPosition(tier, id, measured, pickTargets);
+    }
+    const slots = hoverSlotsRef.current!;
+    if (stepStageHover(slots, id ?? null, hoverPosRef.current, dt, LIVE.time.reduced)) {
+      writeColonyHoverUniforms(hover.uHover.value, hover.uHoverFade.value, slots);
+    }
     shockwaveUniforms.uShockwaveColorBoost.value = LIVE.peer.colorBoost;
     shockwaveUniforms.uShockwaveAlphaBoost.value = LIVE.peer.alphaBoost;
     shockwaveUniforms.uShockwaveColorCeil.value = LIVE.peer.colorCeil;
@@ -1212,6 +1259,7 @@ export default function ColonyNodes({
           probeLabel={SIGHTED_PROBE_LABELS[stop]}
           contextEnergyRef={contextEnergyRef}
           shockwaveUniforms={shockwaveUniforms}
+          hoverUniforms={hover}
         />
       ) : null))}
       {/* No crawler and no miners: the whole staged tier costs the scene
@@ -1232,6 +1280,7 @@ export default function ColonyNodes({
         cf={cf}
         blockPulseAtMs={blockPulseAtMs}
         backfillActive={backfillActive}
+        hoverUniforms={hover}
       />
       {measured.map((n) => (
         <MeasuredNode

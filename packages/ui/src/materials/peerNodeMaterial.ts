@@ -251,6 +251,7 @@ export function peerCloudHitRadius(tone: PeerCloudTone): number {
 export function makePeerCloudMaterial(
   uniforms?: ShockwaveUniforms,
   tone?: PeerCloudTone,
+  hover?: ColonyHoverUniforms,
 ): THREE.ShaderMaterial {
   // No tone IS the ghost stop, whole: reading each field's own fallback
   // instead would have handed the ghost cloud everything but its `event`, and
@@ -275,6 +276,10 @@ export function makePeerCloudMaterial(
       // a resize or a quality-tier DPR change moves it under a live material.
       uViewportHeight: { value: 1080 },
       uContextEnergy: { value: 1 },
+      // ⟨H-4⟩ The colony's one hover, shared with every staged tier when the
+      // owner hands it in; a cloud nobody hands it to (the ghost haze — it is
+      // not clickable) gets its own, which stays at rest forever.
+      ...(hover ?? makeColonyHoverUniforms()),
       ...sharedShockwave(uniforms),
     },
     transparent: true,
@@ -285,10 +290,13 @@ export function makePeerCloudMaterial(
       uniform float uTime;
       uniform float uSize;
       uniform float uViewportHeight;
+      uniform vec4 uHover;
+      uniform vec4 uHoverFade;
       ${SHOCKWAVE_UNIFORMS_GLSL}
 
       varying float vShockwave;
       varying vec3 vShockwaveCarrier;
+      varying float vHover;
 
       ${SHOCKWAVE_SIGNAL_GLSL}
 
@@ -297,14 +305,22 @@ export function makePeerCloudMaterial(
         vec4 wave = shockwaveSignalAt(world.xz);
         vShockwave = wave.a;
         vShockwaveCarrier = wave.rgb;
+        // Is the pointer on THIS bead? The position attribute is the node's own
+        // colony-frame point, the very array the hit target is cut from, so it
+        // is compared before modelMatrix turns it with the colony.
+        vHover = ${colonyHoverAtGlsl('position')};
         vec4 view = viewMatrix * world;
         // uSize is a WORLD diameter, projected the way every other object in
         // the scene is: half the drawing buffer times the projection's own
         // 1/tan(fov/2), over view depth. A hard-coded pixel scale (the shape
         // this had) drifts with display density and window height, so the mark
         // and the pick sphere derived from it could never stay the same size.
+        // …and the hovered bead stands wider, as a hovered peer does: on a
+        // plane of hundreds of near-identical marks, size says WHICH ONE where
+        // a core already past the additive clip cannot.
         gl_PointSize = uSize
           * (1.0 + min(1.0, vShockwave) * uShockwaveSizeBoost)
+          * (1.0 + ${PEER_CLOUD_HOVER_EXTENT.toFixed(2)} * vHover)
           * 0.5 * uViewportHeight * projectionMatrix[1][1]
           / max(-view.z, 0.001);
         gl_Position = projectionMatrix * view;
@@ -322,6 +338,7 @@ export function makePeerCloudMaterial(
 
       varying float vShockwave;
       varying vec3 vShockwaveCarrier;
+      varying float vHover;
 
       ${PEER_SHOCKWAVE_RESPONSE_GLSL}
 
@@ -335,9 +352,13 @@ export function makePeerCloudMaterial(
         // a uniform, so no tone can cost a vertex attribute.
         float core = pow(1.0 - r, uCoreExp);
         float halo = pow(1.0 - r, 1.6) * 0.42;
+        // The hovered bead's light, at the envelope a Cell and a measured peer
+        // answer with. On the shape, so colour and alpha both carry it.
+        float shape = (core + halo)
+          * (1.0 + ${PEER_CLOUD_HOVER_FOCUS.toFixed(2)} * vHover);
         vec4 signal = peerShockwaveResponse(
           uColor,
-          core + halo,
+          shape,
           halo,
           uDim * uContextEnergy,
           uEvent,
@@ -533,10 +554,12 @@ export const MEASURED_HOVER_EXTENT = 0.18;
  * clock, `STAGE_ANSWER_RATE`); the program only asks which of the two, if
  * either, is this instance.
  */
-export function makeColonyHoverUniforms(): {
+export interface ColonyHoverUniforms {
   uHover: { value: THREE.Vector4 };
   uHoverFade: { value: THREE.Vector4 };
-} {
+}
+
+export function makeColonyHoverUniforms(): ColonyHoverUniforms {
   return {
     uHover: { value: new THREE.Vector4(0, 0, 0, 0) },
     uHoverFade: { value: new THREE.Vector4(0, 0, 0, 0) },
@@ -553,6 +576,25 @@ export function writeColonyHoverUniforms(
   hover.set(on.x, on.y, on.z, on.w);
   hoverFade.set(off.x, off.y, off.z, off.w);
 }
+
+/**
+ * ⟨H-4⟩ What a hovered staged bead — reached, remembered or advertised — adds
+ * to its own mark, because "the class of scene target a viewer most often
+ * fails to hit was the one class with no hover feedback at all" described
+ * these tiers once the measured peers had theirs. The hit sphere is
+ * untouched, so nothing under the pointer escapes.
+ *
+ * ⭐ THE LIGHT IS THE MEASURED PEER'S AND THE SIZE IS NOT, AND THE SIZE IS THE
+ * SAME ANSWER. The measured +18 % rides an 8.4-wu billboard — about 1.5 wu of
+ * growth. A bead is 0.85–2.0 wu across, so the same share of it is a pixel:
+ * measured live (2026-12-10, 1920×1080) a hovered bead at +18 % read +0.4 L*
+ * over its 24 px box and could not be told from its neighbours by eye. +60 %
+ * is ~1.2 wu on the reached stop — the measured peer's growth in world terms —
+ * and read +4…+12 L* on reached beads and +3 on a remembered one: a dot that
+ * becomes a small disc, which is "which one" on a plane of hundreds.
+ */
+export const PEER_CLOUD_HOVER_EXTENT = 0.6;
+export const PEER_CLOUD_HOVER_FOCUS = MEASURED_HOVER_FOCUS;
 
 /** GLSL: how hovered the mark standing at `point` is — the sum of the two
  *  slots that name it, which at most one ever does, capped at 1. `point` is in
@@ -607,6 +649,7 @@ export function measuredHaloDepthRolloff(
  */
 export function makeMeasuredPeerHalosMaterial(
   uniforms?: ShockwaveUniforms,
+  hover?: ColonyHoverUniforms,
 ): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
@@ -615,8 +658,10 @@ export function makeMeasuredPeerHalosMaterial(
       // xyz: the hovered peer's position in the belt's own frame. w: how far
       // its answer has come, eased from the frame loop off the canvas's own
       // hover word — no re-render, no attribute upload — beside the peer the
-      // pointer just left, still falling (`uHoverFade`).
-      ...makeColonyHoverUniforms(),
+      // pointer just left, still falling (`uHoverFade`). The colony's ONE pair,
+      // shared with the staged clouds and the cohorts' lens, when the owner
+      // hands it in.
+      ...(hover ?? makeColonyHoverUniforms()),
       // ⟨D-7⟩ view depth at which the halo starts rolling off; see MEASURED_HALO_NEAR_DEPTH.
       uHaloNearDepth: { value: MEASURED_HALO_NEAR_DEPTH },
       ...makeCompressionUniforms(),

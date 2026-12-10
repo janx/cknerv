@@ -340,7 +340,8 @@ describe('ColonyNodes sighted tier', () => {
     // and this tier must never spend one — which is why a third stop cost a
     // draw call and nothing else.
     expect(nodes).toContain("g.setAttribute('position', new THREE.BufferAttribute(pos, 3))");
-    expect(nodes).toContain('makePeerCloudMaterial(shockwaveUniforms, tone)');
+    // (The third argument is the colony's hover pair — two UNIFORMS, H-4.)
+    expect(nodes).toContain('makePeerCloudMaterial(shockwaveUniforms, tone, hoverUniforms)');
     expect(nodes).toContain('tone={SIGHTED_STOPS[stop]}');
     // …and the clouds are mounted off the same partition the hit mesh is
     // sized from. A component cannot be asked in jsdom what it drew, so this

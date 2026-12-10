@@ -20,6 +20,9 @@ import {
   PEER_CLOUD_SIGHTED_DARK_TONE,
   PEER_CLOUD_SIGHTED_TONE,
   type PeerCloudTone,
+  makeColonyHoverUniforms,
+  PEER_CLOUD_HOVER_EXTENT,
+  PEER_CLOUD_HOVER_FOCUS,
   writeColonyHoverUniforms,
 } from '../../src/materials/peerNodeMaterial';
 import {
@@ -487,22 +490,65 @@ describe('a hovered peer answers', () => {
     expect(hover.w).toBeGreaterThan(0);
     expect(hover.w).toBeLessThan(0.2);
 
-    // …and the belt's own frame loop is what runs it: the weight is stepped
-    // through `stepStageHover`, reduced motion included, and never set.
+    // …and the colony's own frame loop is what runs it: the weight is stepped
+    // through `stepStageHover`, reduced motion included, and never set — once,
+    // for every tier that reads the pair (the belt no longer writes its own).
     const colony = readFileSync(
       resolve(process.cwd(), 'src/components/ColonyNodes.tsx'),
       'utf8',
     ).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    const owner = colony.slice(colony.indexOf('export default function ColonyNodes('));
+    expect(owner).toContain(
+      'stepStageHover(slots, id ?? null, hoverPosRef.current, dt, LIVE.time.reduced)',
+    );
+    expect(owner).toContain('writeColonyHoverUniforms(');
+    expect(colony).not.toMatch(/hover\.w\s*=/);
+    expect(colony).not.toMatch(/uHover\.value\.set\(/);
     const belt = colony.slice(
       colony.indexOf('function MeasuredPeerHalos('),
       colony.indexOf('function MeasuredNode('),
     );
-    expect(belt).toContain(
-      'stepStageHover(slots, id ?? null, node?.pos, dt, LIVE.time.reduced)',
+    expect(belt).not.toContain('stepStageHover(');
+    expect(belt).toContain('makeMeasuredPeerHalosMaterial(shockwaveUniforms, hoverUniforms)');
+  });
+
+  // H-4: the sighted beads — the majority of the marks a pointer can land on —
+  // and the cohorts answered a hover with the cursor alone. They read the
+  // colony's ONE hover pair now, at the measured peer's two numbers.
+  it('lights a staged bead from the same pair, at the same size and light', () => {
+    const hover = makeColonyHoverUniforms();
+    const wave = makeShockwaveUniforms();
+    const sighted = makePeerCloudMaterial(wave, PEER_CLOUD_SIGHTED_TONE, hover);
+    const measured = makeMeasuredPeerHalosMaterial(wave, hover);
+    // ONE pair, by identity: the writer moves it once and every tier sees it.
+    expect(sighted.uniforms.uHover).toBe(hover.uHover);
+    expect(sighted.uniforms.uHoverFade).toBe(hover.uHoverFade);
+    expect(measured.uniforms.uHover).toBe(hover.uHover);
+    expect(measured.uniforms.uHoverFade).toBe(hover.uHoverFade);
+    // The bead compares its OWN colony-frame point, before the colony turns it.
+    expect(sighted.vertexShader).toContain('distance(position, uHover.xyz)');
+    expect(sighted.vertexShader).toContain('distance(position, uHoverFade.xyz)');
+    expect(sighted.vertexShader).not.toContain('distance(world.xyz, uHover.xyz)');
+    // The measured peer's light; and its growth in WORLD terms, which on a
+    // bead 4–10× smaller than the halo is a larger share: +18 % of a 0.85–2 wu
+    // bead is a pixel, and read +0.4 L* live.
+    expect(PEER_CLOUD_HOVER_FOCUS).toBe(MEASURED_HOVER_FOCUS);
+    expect(PEER_CLOUD_HOVER_EXTENT).toBe(0.6);
+    expect(PEER_CLOUD_HOVER_EXTENT * PEER_CLOUD_SIGHTED_TONE.size)
+      .toBeCloseTo(MEASURED_HOVER_EXTENT * 8.4, 0);
+    expect(sighted.vertexShader).toContain(
+      `* (1.0 + ${PEER_CLOUD_HOVER_EXTENT.toFixed(2)} * vHover)`,
     );
-    expect(belt).toContain('writeColonyHoverUniforms(');
-    expect(belt).not.toMatch(/hover\.w\s*=/);
-    expect(belt).not.toMatch(/hover\.set\(/);
+    expect(sighted.fragmentShader).toContain('varying float vHover;');
+    expect(sighted.fragmentShader).toContain(
+      `* (1.0 + ${PEER_CLOUD_HOVER_FOCUS.toFixed(2)} * vHover)`,
+    );
+    expect(responseCallArgs(sighted.fragmentShader)[1]).toBe('shape');
+    // The haze is not clickable: built without the pair, it gets its own,
+    // which nothing ever writes.
+    const ghost = makePeerCloudMaterial(wave);
+    expect(ghost.uniforms.uHover).not.toBe(hover.uHover);
+    expect(ghost.uniforms.uHover.value.w).toBe(0);
   });
 
   it('lights one peer and leaves the belt alone', () => {
