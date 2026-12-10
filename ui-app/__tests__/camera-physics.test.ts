@@ -1,11 +1,24 @@
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
 import {
   CAMERA_MAX_STEP_SECONDS,
   ORBIT_DAMPING_PER_60HZ_FRAME,
   ORBIT_PHYSICS_FRAME_PRIORITY,
+  catchOrbitGlide,
   orbitDampingForDelta,
+  pressCatchesGlide,
 } from '../src/camera-physics';
+import {
+  changeOrbitGesture,
+  createOrbitGestureState,
+  noteOrbitCameraChange,
+  orbitCameraSuspendsPicking,
+  settleOrbitCameraFrame,
+} from '../src/orbit-gesture-state';
 
 /** What is left of a pending delta after `seconds` at `hz`, one update a
  *  frame — the controls keep `1 - dampingFactor` of it per update. */
@@ -65,5 +78,142 @@ describe('the orbit weighs the same at every refresh rate (T39)', () => {
     expect(ORBIT_PHYSICS_FRAME_PRIORITY).toBeLessThan(-1);
     // A positive priority would take R3F's render over; this one takes nothing.
     expect(ORBIT_PHYSICS_FRAME_PRIORITY).toBeLessThan(0);
+  });
+});
+
+// ——— T40: a press catches the glide —————————————————————————————————————
+
+/**
+ * The REAL OrbitControls — three-stdlib 2.36.1, the class drei 9.122 wraps and
+ * the stage runs — on a detached element. ui-app does not depend on
+ * three-stdlib itself, so it is found where drei finds it.
+ */
+async function stageOrbitControls(): Promise<new (camera: THREE.Camera, element?: HTMLElement) => StageControls> {
+  const fromApp = createRequire(import.meta.url);
+  const drei = fromApp.resolve('@react-three/drei');
+  const stdlib = createRequire(drei).resolve('three-stdlib');
+  const module = await import(pathToFileURL(join(dirname(stdlib), 'controls', 'OrbitControls.js')).href);
+  return module.OrbitControls;
+}
+
+interface StageControls {
+  object: THREE.PerspectiveCamera;
+  target: THREE.Vector3;
+  enabled: boolean;
+  enableDamping: boolean;
+  dampingFactor: number;
+  update(): boolean;
+  getAzimuthalAngle(): number;
+  setAzimuthalAngle(angle: number): void;
+  listenToKeyEvents(element: HTMLElement): void;
+  addEventListener(type: 'change', listener: () => void): void;
+  dispose(): void;
+}
+
+/** A flicked stage: the production pose, damping on, a rotate AND a pan left
+ *  pending, and three frames of the tail already played. */
+async function flickedStage() {
+  const OrbitControls = await stageOrbitControls();
+  const camera = new THREE.PerspectiveCamera(50, 1920 / 1080, 1, 3000);
+  camera.position.set(110, 108, 110);
+  const element = document.createElement('div');
+  Object.defineProperty(element, 'clientHeight', { value: 1080 });
+  const controls = new OrbitControls(camera, element);
+  controls.target.set(0, 38, 0);
+  controls.enableDamping = true;
+  controls.dampingFactor = ORBIT_DAMPING_PER_60HZ_FRAME;
+  controls.update();
+  // A flick: a rotate delta through the public setter (it plays one update)…
+  controls.setAzimuthalAngle(controls.getAzimuthalAngle() + 0.6);
+  // …and a pan delta through the keys the controls answer (one more update).
+  controls.listenToKeyEvents(element);
+  element.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowUp' }));
+  for (let frame = 0; frame < 3; frame += 1) controls.update();
+  return { camera, controls, element };
+}
+
+const poseOf = (controls: StageControls) => ({
+  position: controls.object.position.clone(),
+  target: controls.target.clone(),
+  quaternion: controls.object.quaternion.clone(),
+});
+
+describe('a press catches the glide (T40)', () => {
+  it('has a glide to catch: left alone, the flicked camera keeps moving', async () => {
+    const { controls } = await flickedStage();
+    const before = poseOf(controls);
+    for (let frame = 0; frame < 30; frame += 1) controls.update();
+    expect(controls.object.position.distanceTo(before.position)).toBeGreaterThan(10);
+    expect(controls.target.distanceTo(before.target)).toBeGreaterThan(0.5);
+  });
+
+  it('stops the camera where the press found it, and nothing moves it after', async () => {
+    const { controls } = await flickedStage();
+    const gesture = createOrbitGestureState();
+    const before = poseOf(controls);
+    expect(catchOrbitGlide(controls, gesture)).toBe(true);
+    // The pose is the one the press found…
+    expect(controls.object.position.distanceTo(before.position)).toBeLessThan(1e-9);
+    expect(controls.target.distanceTo(before.target)).toBeLessThan(1e-12);
+    expect(controls.object.quaternion.angleTo(before.quaternion)).toBeLessThan(1e-7);
+    // …damping is on again, and the frames after it move nothing.
+    expect(controls.enableDamping).toBe(true);
+    for (let frame = 0; frame < 30; frame += 1) controls.update();
+    expect(controls.object.position.distanceTo(before.position)).toBeLessThan(1e-9);
+    expect(controls.target.distanceTo(before.target)).toBeLessThan(1e-12);
+    expect(gesture.catching).toBe(false);
+  });
+
+  it('keeps its two changes out of the gesture state: no picking suspended, no ownership', async () => {
+    const { controls } = await flickedStage();
+    const gesture = createOrbitGestureState();
+    const suspended = { current: false };
+    let interactions = 0;
+    let changes = 0;
+    // App's `changeOrbitInteraction`, through the same pure steps, behind the
+    // same guard.
+    controls.addEventListener('change', () => {
+      changes += 1;
+      if (gesture.catching) return;
+      noteOrbitCameraChange(gesture);
+      if (gesture.active) suspended.current = true;
+      if (changeOrbitGesture(gesture)) interactions += 1;
+    });
+    catchOrbitGlide(controls, gesture);
+    // The catch DID move the camera and put it back: two changes the
+    // controls reported, neither of which the gesture state heard.
+    expect(changes).toBe(2);
+    expect(gesture.cameraChangedSinceFrame).toBe(false);
+    expect(settleOrbitCameraFrame(gesture, 0)).toBe(false);
+    expect(orbitCameraSuspendsPicking(gesture)).toBe(false);
+    expect(suspended.current).toBe(false);
+    expect(interactions).toBe(0);
+    expect(gesture.revisionNoted).toBe(false);
+  });
+
+  it('is nothing under reduced motion: there is no tail to catch', async () => {
+    const { controls } = await flickedStage();
+    controls.enableDamping = false;
+    controls.update();
+    const before = poseOf(controls);
+    let updates = 0;
+    const update = controls.update.bind(controls);
+    controls.update = () => { updates += 1; return update(); };
+    let changes = 0;
+    controls.addEventListener('change', () => { changes += 1; });
+    expect(catchOrbitGlide(controls, createOrbitGestureState())).toBe(false);
+    expect(updates).toBe(0);
+    expect(changes).toBe(0);
+    expect(controls.enableDamping).toBe(false);
+    expect(controls.object.position.distanceTo(before.position)).toBe(0);
+  });
+
+  it('is asked of a press on the stage that starts a gesture, and only of that', () => {
+    // onStage, a gesture already active (a second finger, another button), the
+    // controls enabled (off while the Cell scan holds the pointer).
+    expect(pressCatchesGlide(true, false, true)).toBe(true);
+    expect(pressCatchesGlide(false, false, true)).toBe(false);
+    expect(pressCatchesGlide(true, true, true)).toBe(false);
+    expect(pressCatchesGlide(true, false, false)).toBe(false);
   });
 });

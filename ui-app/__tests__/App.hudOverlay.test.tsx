@@ -402,6 +402,21 @@ describe('HudOverlay wiring', () => {
     expect(controls).not.toContain('dampingFactor=');
   });
 
+  it('catches the glide on a press on the stage before the controls hear it, and keeps the catch out of the gesture (T40)', () => {
+    // The catch and the guard are tested against the real controls in
+    // camera-physics; what only this file can show is where they run.
+    const press = APP_SOURCE.match(/const notePress = \(event: PointerEvent\) => \{[\s\S]*?\n    \};/)?.[0] ?? '';
+    expect(press).toMatch(
+      /if \(controls && pressCatchesGlide\(\s*event\.target === cellGalaxyCanvasRef\.current,\s*gesture\.active,\s*controls\.enabled,\s*\)\) catchOrbitGlide\(controls, gesture\);/,
+    );
+    expect(press.indexOf('catchOrbitGlide(')).toBeLessThan(press.indexOf('noteOrbitPointerDown('));
+    expect(APP_SOURCE).toContain("window.addEventListener('pointerdown', notePress, true);");
+    const change = APP_SOURCE.match(/const changeOrbitInteraction = useCallback\(\(\) => \{[\s\S]*?\n  \}, \[\]\);/)?.[0] ?? '';
+    const guard = change.indexOf('if (gesture.catching) return;');
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(change.indexOf('noteOrbitCameraChange(gesture);'));
+  });
+
   it('keeps motion windows out of the adaptive-quality sample', () => {
     // The sampler reads the sentinel's second verdict — the picking OR
     // widened by the un-moved press — through the same kind of ref replay

@@ -223,7 +223,9 @@ import CameraFraming, { useInitialStageCamera } from './CameraFraming';
 import {
   ORBIT_DAMPING_PER_60HZ_FRAME,
   ORBIT_PHYSICS_FRAME_PRIORITY,
+  catchOrbitGlide,
   orbitDampingForDelta,
+  pressCatchesGlide,
 } from './camera-physics';
 import { NO_STAGE_VIEW_OFFSET, phoneSheetBand, stageViewOffset } from './stage-view-offset';
 import { useInspectionExit } from './inspection-exit';
@@ -583,6 +585,10 @@ export default function App({
   }, []);
   const changeOrbitInteraction = useCallback(() => {
     const gesture = orbitGestureRef.current;
+    // A press catching the glide (T40) spends it in two updates of the
+    // controls' own; they report changes and are no gesture — no suspension,
+    // no ownership, no route camera yielding to a hand that only pressed.
+    if (gesture.catching) return;
     noteOrbitCameraChange(gesture);
     // A drag's own moves must not wait for the frame: the pointer move that
     // follows this change would re-project the field before the sentinel
@@ -629,6 +635,15 @@ export default function App({
   useEffect(() => {
     const gesture = orbitGestureRef.current;
     const notePress = (event: PointerEvent) => {
+      // A PRESS CATCHES THE GLIDE (T40): a hand put on the stage finds the
+      // camera where it is, and it stays there. Heard here, on the window in
+      // capture, before the controls hear the press on the canvas's host.
+      const controls = orbitControlsRef.current;
+      if (controls && pressCatchesGlide(
+        event.target === cellGalaxyCanvasRef.current,
+        gesture.active,
+        controls.enabled,
+      )) catchOrbitGlide(controls, gesture);
       noteOrbitPointerDown(
         gesture,
         event.clientX,

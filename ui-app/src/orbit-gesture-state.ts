@@ -75,6 +75,10 @@ export interface OrbitGestureState {
   /** Consecutive settled frames whose drift stayed at or under the rest
    *  threshold, while the controls kept reporting a change. */
   restFrames: number;
+  /** A press is catching the glide (`catchOrbitGlide`, T40): the controls'
+   *  own updates that spend it report changes that are no gesture, and the
+   *  listener that feeds this state stands aside while this is set. */
+  catching: boolean;
 }
 
 export function createOrbitGestureState(): OrbitGestureState {
@@ -89,6 +93,7 @@ export function createOrbitGestureState(): OrbitGestureState {
     cameraChangedSinceFrame: false,
     cameraMoving: false,
     restFrames: 0,
+    catching: false,
   };
 }
 
