@@ -105,6 +105,35 @@ describe('DaoStatePanel', () => {
     expect(container.querySelector('[data-exact-reading]')).toBeNull();
   });
 
+  // M-1 (T30), measured live: in the bottom-anchored rail the in-flow line
+  // grew the panel UPWARD, the clicked figure jumped 14.8 px from under the
+  // pointer, and a second click in place landed on the reading and closed
+  // nothing. The reading is laid OVER the row beneath, taking no room.
+  it('lays the exact reading over the row beneath the figure, so nothing in the panel moves and the same spot closes it', () => {
+    const { container } = render(<DaoStatePanel source={source} record={record} nowMs={record.updated_at_ms} />);
+    const hero = container.querySelector('[data-dao-hero] [data-exact-toggle]') as HTMLElement;
+    // The proxy for "same rect open and closed": every element that takes room
+    // in the panel, and how, is the same with the reading open.
+    const flow = () => Array.from(container.querySelectorAll('*'))
+      .filter((element) => !element.closest('[data-exact-reading]'))
+      .map((element) => {
+        const style = (element as HTMLElement).style;
+        return `${element.tagName}|${style.position}|${style.marginTop}|${style.height}|${style.minHeight}|${style.display}`;
+      });
+    const closed = flow();
+    fireEvent.click(hero);
+    const reading = container.querySelector('[data-exact-reading]') as HTMLElement;
+    expect(flow()).toEqual(closed);
+    expect(reading.style.position).toBe('absolute');
+    expect(reading.style.top).toBe('100%');
+    expect((reading.parentElement as HTMLElement).style.position).toBe('relative');
+    // Drawn on the stage's own ground, over what it covers.
+    expect(reading.style.background).toBe('rgba(2, 3, 10, 0.96)');
+    // …and the press that opened it, made again in place, closes it.
+    fireEvent.click(hero);
+    expect(container.querySelector('[data-exact-reading]')).toBeNull();
+  });
+
   it('makes a stale DAO record explicit instead of relying on opacity alone', () => {
     const { container } = render(
       <DaoStatePanel

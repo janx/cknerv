@@ -571,9 +571,35 @@ export function CloseButton({ onClose, title }: { onClose: () => void; title?: s
  * ⭐ IT OPENS DOWNWARD AND DOES NOT REPLACE. Swapping the hero's `8.35 G·CKB`
  * for `8,347,536,893.24923471 CKB` in place would blow a composed column
  * apart — the hero is set at 22 px with the HUD's only negative tracking
- * precisely to keep twelve digits inside that measure. A second line costs
- * the panel one rung of height while it is open and nothing when it is not.
+ * precisely to keep twelve digits inside that measure.
+ *
+ * ⚠️ …AND IT OPENS OVER, NOT INTO. The exact line used to be a block in the
+ * flow under the button, costing the panel one rung of height while open. In
+ * a top-anchored sheet that is "downward"; on the desktop rail — the only
+ * place a mouse meets it — DAO·05 sits in a stack pinned to the floor, so the
+ * panel grew UPWARD: the header, the hero and the very figure that was
+ * clicked jumped 15 px from under the pointer, and a second click in place
+ * landed on the exact line, which is not the button, and closed nothing
+ * (M-1, measured live: the toggle 775.8 → 761). So the exact reading is laid
+ * OVER the row beneath the figure, on the stage's own ground, and takes no
+ * room: the figure never moves, the panel never grows in either anchoring,
+ * and the same spot closes what it opened.
  */
+/** Where the exact reading stands: under the figure, over the row beneath it,
+ *  on the stage's own ground — positioned, so it takes no room in the flow
+ *  (`ExactOnTap`). Its own pointer contract: a press on it closes nothing
+ *  and reaches nothing under it. */
+export const EXACT_READING_OVERLAY: CSSProperties = {
+  position: 'absolute',
+  top: '100%',
+  left: 0,
+  right: 0,
+  zIndex: 1,
+  marginTop: 3,
+  padding: '1px 0 2px',
+  background: rgba(HUD_COLORS.stageGround, 0.96),
+};
+
 export function ExactOnTap({
   exact,
   label,
@@ -589,7 +615,7 @@ export function ExactOnTap({
 }) {
   const [open, setOpen] = useState(false);
   return (
-    <div style={{ minWidth: 0 }}>
+    <div style={{ minWidth: 0, position: 'relative' }}>
       <button
         type="button"
         data-exact-toggle
@@ -622,7 +648,7 @@ export function ExactOnTap({
         <div
           data-exact-reading
           style={{
-            marginTop: 3,
+            ...EXACT_READING_OVERLAY,
             color: HUD_COLORS.dim,
             fontFamily: HUD_FONTS.mono,
             fontSize: HUD_TYPE.tech,
