@@ -129,6 +129,29 @@ export function alignedFracs(sizes: number[], txCounts: number[], nBeats: number
   return out;
 }
 
+/**
+ * Where the trace is sampled, locked to the PAPER rather than to the screen.
+ *
+ * Beats sit at fractional x and the trace used to be sampled at whole CSS
+ * pixels, so as the paper scrolled each spike's peak was read at a different
+ * offset from its centre every frame: a narrow R wave's sampled tip fell to
+ * ~0.89 of itself half a pixel off, and every tip on the paper rose and fell by
+ * a device pixel or two, about three times a second (report A, 12; measured
+ * live at dpr 2 — tops flickering between three device rows while they
+ * scrolled). The samples now ride the paper: the first sits at minus the
+ * scroll's fraction of a step, so every beat is read at the same offsets from
+ * its own centre on every frame and the whole trace translates rigidly. At a
+ * scale of 2 or more the step is half a CSS pixel — a device pixel — so the
+ * spike is drawn in the facets the display can actually show.
+ */
+export function ecgSampleGrid(width: number, nowMs: number, winMs: number, scale = 1): { first: number; step: number } {
+  const step = scale >= 2 ? 0.5 : 1;
+  if (!(winMs > 0) || !Number.isFinite(nowMs) || !(width > 0)) return { first: 0, step };
+  const scrolled = (width * nowMs) / winMs;
+  const fraction = ((scrolled % step) + step) % step;
+  return { first: fraction === 0 ? 0 : -fraction, step };
+}
+
 export interface StripOpts {
   width: number;
   height: number;
@@ -145,11 +168,14 @@ export interface StripOpts {
   color: string;
   sizes?: number[];
   txCounts?: number[];
+  /** Device pixels per CSS pixel of the paper (`ecgCanvasSize().scale`): sets
+   *  the sampling step (`ecgSampleGrid`). */
+  scale?: number;
 }
 
 /** Render one frame of the strip chart into a 2D context. */
 export function drawStripChart(ctx: CanvasRenderingContext2D, o: StripOpts): void {
-  const { width: w, height: h, arrivals, nowMs, targetMs, gapMs, color, sizes = [], txCounts = [] } = o;
+  const { width: w, height: h, arrivals, nowMs, targetMs, gapMs, color, sizes = [], txCounts = [], scale = 1 } = o;
   const win = ECG_SPAN_BEATS * Math.max(1000, targetMs); // ms span across width
   const mid = h * 0.6, amp = h * 0.5;
   ctx.clearRect(0, 0, w, h);
@@ -214,10 +240,16 @@ export function drawStripChart(ctx: CanvasRenderingContext2D, o: StripOpts): voi
     for (let k = 0; k < xc.length; k++) { const d = px - xc[k]; if (d > -10 && d < 32) s += beat(d, ws[k], hs[k]); }
     return s;
   };
+  // Sampled on the paper's own grid (`ecgSampleGrid`): the first sample sits
+  // at or just left of the paper's edge and the last at or just past its
+  // right, so the line still spans the whole width.
+  const grid = ecgSampleGrid(w, nowMs, win, scale);
   ctx.beginPath();
-  for (let px = 0; px <= w; px++) {
+  for (let k = 0; ; k++) {
+    const px = grid.first + k * grid.step;
     const y = mid - waveAtPx(px) * amp;
-    if (px === 0) ctx.moveTo(px, y); else ctx.lineTo(px, y);
+    if (k === 0) ctx.moveTo(px, y); else ctx.lineTo(px, y);
+    if (px >= w) break;
   }
   ctx.lineJoin = 'round';
   ctx.lineWidth = 1.7;

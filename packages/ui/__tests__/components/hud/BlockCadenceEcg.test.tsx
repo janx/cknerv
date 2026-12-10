@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import type { EcgCondition } from '../../../src/derives/ecgCondition';
@@ -197,5 +199,17 @@ describe('BlockCadenceEcg — instrument ink vs status lamp', () => {
 
     expect(traceStroke(canvas.strokes)?.style).toBe(expected);
     expect(lampColor(container)).toBe(asStyleColor(expected));
+  });
+});
+
+describe('the paper the trace is sampled on (report A, 12)', () => {
+  it('hands the drawing the paper\'s own scale, so the samples ride the paper at its device pixel', () => {
+    // jsdom's 2D stub cannot run the draw, so the wiring is read where it is
+    // written: the one call into `drawStripChart` passes the bitmap's scale.
+    const source = readFileSync(resolve(process.cwd(), 'src/components/hud/BlockCadenceEcg.tsx'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    const call = /drawStripChart\(ctx, \{[^}]*\}\)/.exec(source)?.[0] ?? '';
+    expect(call).toContain('scale: paper.scale');
+    expect(source.match(/drawStripChart\(/g)).toHaveLength(1);
   });
 });

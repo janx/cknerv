@@ -8,6 +8,8 @@ import {
   drawStripChart,
   ecgCanvasSize,
   ecgPaperRatio,
+  ecgSampleGrid,
+  ECG_SPAN_BEATS,
   reconstructArrivals,
   windowMax,
 } from '../../../src/components/hud/ecgTrace';
@@ -227,5 +229,71 @@ describe('drawStripChart (mock 2D context)', () => {
       expect(y).toBeGreaterThanOrEqual(0);
       expect(y).toBeLessThanOrEqual(base.height);
     }
+  });
+});
+
+// N-7 (report A, 12): beats sit at fractional x and the trace was sampled at
+// whole pixels, so every spike's tip was read at a different offset from its
+// centre on every frame — measured live at dpr 2, R tips flickering between
+// three device rows while they scrolled. The samples ride the paper now.
+describe('the trace translates rigidly (ecgSampleGrid)', () => {
+  it('steps a device pixel at a scale of two or more, a CSS pixel below it', () => {
+    expect(ecgSampleGrid(242, 0, 72_000, 1).step).toBe(1);
+    expect(ecgSampleGrid(242, 0, 72_000, 1.5).step).toBe(1);
+    expect(ecgSampleGrid(242, 0, 72_000, 2).step).toBe(0.5);
+    expect(ecgSampleGrid(242, 0, 72_000, 3).step).toBe(0.5);
+  });
+
+  it('starts at minus the scroll\'s fraction of a step, so the grid moves with the paper', () => {
+    const now = 1_765_000_000_123;
+    for (const scale of [1, 2]) {
+      for (let dt = 0; dt < 3000; dt += 41) {
+        const { first, step } = ecgSampleGrid(242, now + dt, 72_000, scale);
+        expect(first).toBeGreaterThan(-step);
+        expect(first).toBeLessThanOrEqual(0);
+        // A sample position plus how far the paper has scrolled is a whole
+        // number of steps: the grid is fixed to the paper.
+        const onPaper = (first + (242 * (now + dt)) / 72_000) / step;
+        expect(Math.abs(onPaper - Math.round(onPaper))).toBeLessThan(1e-3);
+      }
+    }
+  });
+
+  /** The trace's own path — the drawing with the most vertices — off a context
+   *  that records every path it is given. */
+  function tracePath(draw: (ctx: CanvasRenderingContext2D) => void): Array<[number, number]> {
+    const paths: Array<Array<[number, number]>> = [];
+    const ctx = {
+      clearRect() {}, beginPath() { paths.push([]); },
+      moveTo(x: number, y: number) { paths.at(-1)?.push([x, y]); },
+      lineTo(x: number, y: number) { paths.at(-1)?.push([x, y]); },
+      stroke() {}, fillRect() {}, setLineDash() {}, createLinearGradient() { return { addColorStop() {} }; },
+      lineWidth: 0, strokeStyle: '', fillStyle: '', lineJoin: '', shadowBlur: 0, shadowColor: '',
+    } as unknown as CanvasRenderingContext2D;
+    draw(ctx);
+    return paths.reduce((a, b) => (b.length > a.length ? b : a), []);
+  }
+
+  it('reads every beat\'s tip at one height wherever the paper has scrolled to, and still spans the paper', () => {
+    const width = 242;
+    const targetMs = 9_000;
+    const win = ECG_SPAN_BEATS * targetMs;
+    const arrival = 1_765_000_000_000;
+    for (const scale of [1, 2]) {
+      const tips: number[] = [];
+      // Three seconds of scroll in steps that land on every sub-pixel phase.
+      for (let dt = 20_000; dt < 23_000; dt += 37) {
+        const path = tracePath((ctx) => drawStripChart(ctx, {
+          width, height: ECG_PAPER_HEIGHT_PX, color: '#27FF5A', arrivals: [arrival],
+          nowMs: arrival + dt, targetMs, gapMs: dt, sizes: [1], txCounts: [1], scale,
+        }));
+        expect(path[0][0]).toBeLessThanOrEqual(0);
+        expect(path.at(-1)![0]).toBeGreaterThanOrEqual(width);
+        tips.push(Math.min(...path.map(([, y]) => y)));
+      }
+      // The beat crossed ~0.8 px per step of this loop, through every phase.
+      expect(Math.max(...tips) - Math.min(...tips), `scale ${scale}`).toBeLessThan(1e-6);
+    }
+    expect(win).toBe(72_000);
   });
 });

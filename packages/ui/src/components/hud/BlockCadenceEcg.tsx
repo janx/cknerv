@@ -148,7 +148,7 @@ function BlockCadenceEcg({
       // clamp >=0: last_block_ts_ms (fresh receive time) can sit just ahead of a
       // throttled clock, which would otherwise paint a negative gap.
       const gap = Math.max(0, s.lastBlockTsMs != null ? nowMs - s.lastBlockTsMs : s.gapMs);
-      drawStripChart(ctx, { width: paper.cssWidth, height: paper.cssHeight, arrivals: s.arrivals, nowMs, targetMs: s.targetMs, gapMs: gap, color: s.traceColor, sizes: s.sizes, txCounts: s.txCounts });
+      drawStripChart(ctx, { width: paper.cssWidth, height: paper.cssHeight, arrivals: s.arrivals, nowMs, targetMs: s.targetMs, gapMs: gap, color: s.traceColor, sizes: s.sizes, txCounts: s.txCounts, scale: paper.scale });
     };
     draw(Date.now());
     const observer = typeof ResizeObserver === 'function'
