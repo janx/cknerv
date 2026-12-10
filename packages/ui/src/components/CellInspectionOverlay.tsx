@@ -797,6 +797,7 @@ function CellInspectionOverlay(props: CellInspectionOverlayProps) {
           handles={handles}
           id={cell.id}
           outpoint={formatOutpoint(cell.out_point.tx_hash, cell.out_point.index)}
+          outpointWhole={`${cell.out_point.tx_hash}#${cell.out_point.index}`}
           live={live}
           lifetime={lifetime}
           onClose={onClose}

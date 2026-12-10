@@ -12,6 +12,7 @@ import type { Peer, PeerDirection } from '@cknerv/types';
 import { HUD_COLORS } from '../components/hud/hudTheme';
 import { PEER_NETWORK_HEX } from '../visualPalette';
 import { latencyToRadius01, peerAngle, peerColorKind, type PeerColorKind } from './peers.derive';
+import { idHead } from './idHead.derive';
 
 /** Printed wherever the node reported nothing. */
 export const PEER_LINK_UNKNOWN = '—';
@@ -75,7 +76,8 @@ export interface PeerLinkFactRow {
 
 export interface PeerLinkInstrument {
   nodeId: string;
-  /** Header identity — a PeerId is far too long to print whole. */
+  /** Header identity — a PeerId is far too long to print whole; its head
+   *  after the constant `Qm` (`idHead`, D-13). */
   id8: string;
   direction: PeerDirection;
   directionBadge: 'IN' | 'OUT';
@@ -185,7 +187,7 @@ export function derivePeerLinkInstrument(
   ];
   return {
     nodeId: peer.node_id,
-    id8: peer.node_id.slice(0, 8),
+    id8: idHead(peer.node_id),
     direction: peer.direction,
     directionBadge: peer.direction === 'inbound' ? 'IN' : 'OUT',
     ring01: latencyToRadius01(peer.latency_ms),

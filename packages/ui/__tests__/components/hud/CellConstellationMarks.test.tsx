@@ -1,4 +1,4 @@
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   CellChipAge,
@@ -219,5 +219,34 @@ describe('the chip\'s AGE ticks, in a box that does not', () => {
     // gains a measure (the phone's rule — only the outpoint gives way).
     expect(age().parentElement?.parentElement).toBe(chip);
     for (const item of Array.from(chip.children) as HTMLElement[]) expect(item.style.minWidth).toBe('');
+  });
+});
+
+// B-2 (T33): the chip's outpoint copies whole, and says so in a box reserved
+// at its own width — the chip is an obstacle the walk measures.
+describe('the chip\'s outpoint a reader takes away', () => {
+  it('copies the whole outpoint, keeps its title, and answers in the same box', async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const whole = `0x${'f8'.repeat(32)}#0`;
+    const { container } = render(
+      <CellNameChip
+        handles={createCellConstellationHandles()}
+        id="6035592446766614"
+        outpoint="0xf8f8f8…f8f8f8f8#0"
+        outpointWhole={whole}
+        live
+        lifetime="AGE 2H 03M"
+        onClose={() => {}}
+      />,
+    );
+    const control = container.querySelector<HTMLElement>('[data-cell-name-chip] > [role="button"]')!;
+    expect(control.getAttribute('title')).toBe('0xf8f8f8…f8f8f8f8#0');
+    expect(control.getAttribute('aria-label')).toBe(`Copy outpoint: ${whole}`);
+    const word = control.querySelector('[data-hud-copy-word]');
+    await act(async () => { fireEvent.click(control); });
+    expect(writeText).toHaveBeenCalledWith(whole);
+    expect(control.querySelector('[data-hud-copy-word]')).toBe(word);
+    expect(word?.getAttribute('data-hud-copy-word')).toBe('COPIED');
   });
 });

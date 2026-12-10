@@ -30,6 +30,7 @@ import {
   segmentColorSlots,
 } from '../../derives/cellDataReader.derive';
 import type { CellOutputDataPhase } from '../../hooks/useCellOutputData';
+import { useCopyAcknowledge } from '../../hooks/useCopyAcknowledge';
 import {
   HUD_COLORS,
   HUD_CONTROL_FILTER_TRANSITION,
@@ -252,10 +253,6 @@ const READER_MAP_WIDTH_PX = 8;
  * from three constants that can disagree.
  */
 export const READER_WIDTH_PX = 408;
-
-/** How long COPY says what it did. Long enough to read one word, short enough
- *  that it is plainly an acknowledgement and not a state. */
-const READER_COPY_MS = HUD_MOTION.hold;
 
 /** Characters of the data hash the status line shows. Ten is what makes two
  *  different Cells look different at a glance; a truncated hash is a landmark
@@ -489,10 +486,12 @@ export default function CellDataReader({
   const hoverRef = useRef<number | null>(null);
   const draggingMap = useRef(false);
   const appliedFocus = useRef<number | null>(null);
-  const copyTimer = useRef<number | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [selection, setSelection] = useState<ReaderSelection | null>(null);
-  const [copied, setCopied] = useState<'COPIED' | 'BLOCKED' | null>(null);
+  // COPY's word is the HUD's one acknowledgement (B-2, `useCopyAcknowledge`):
+  // `COPIED` or `BLOCKED` for a hold — long enough to read one word, short
+  // enough that it is plainly an acknowledgement and not a state.
+  const { said: copied, copy: copyText } = useCopyAcknowledge();
 
   const rowHeight = phone ? READER_PHONE_ROW_HEIGHT_PX : READER_ROW_HEIGHT_PX;
   // The box ends at the last row, and `visibleRows` is the ROOM the analysis
@@ -598,10 +597,6 @@ export default function CellDataReader({
     // re-scroll a reader who had moved on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusNonce]);
-
-  useEffect(() => () => {
-    if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
-  }, []);
 
   const byteFromEvent = (target: EventTarget | null): number | null => {
     if (!(target instanceof Element)) return null;
@@ -897,18 +892,10 @@ export default function CellDataReader({
     const [from, to] = selection === null
       ? [0, bytes.length]
       : [selection.start, Math.min(selection.end, bytes.length)];
-    let said: 'COPIED' | 'BLOCKED' = 'COPIED';
-    try {
-      await navigator.clipboard.writeText(hexRun(bytes, from, to));
-    } catch {
-      // Headless browsers, insecure origins and a permission the reader never
-      // granted all land here. A command that cannot be carried out says so on
-      // its own face; it never throws under a card, and it never grows a toast.
-      said = 'BLOCKED';
-    }
-    if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
-    setCopied(said);
-    copyTimer.current = window.setTimeout(() => setCopied(null), READER_COPY_MS);
+    // Headless browsers, insecure origins and a permission the reader never
+    // granted all say BLOCKED: a command that cannot be carried out says so on
+    // its own face; it never throws under a card, and it never grows a toast.
+    await copyText(hexRun(bytes, from, to));
   };
 
   // ——— The dump ————————————————————————————————————————————————————————

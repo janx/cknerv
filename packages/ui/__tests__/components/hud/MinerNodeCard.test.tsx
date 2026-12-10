@@ -16,8 +16,8 @@
 // they carry, not for the amount: the balance is above `Number.MAX_SAFE_INTEGER`
 // and the address is 97 characters, which is what the measure has to survive.
 
-import { cleanup, render } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import MinerNodeCard, {
   type MinerNodeSubject,
 } from '../../../src/components/hud/MinerNodeCard';
@@ -385,5 +385,26 @@ describe('MinerNodeCard when the week says nothing', () => {
     expect(value(container, 'payout')).toBe('—');
     expect(value(container, 'harvest')).toBe('—');
     expect(container.querySelector('[data-miner-probe-harvest-caption]')).toBeNull();
+  });
+});
+
+// B-2 (T33): the payout key and the address it resolves to are the cohort's
+// two identities; each is printed shortened and copied whole.
+describe('MinerNodeCard — the identities a reader takes away', () => {
+  it('copies the whole payout key and the whole payout address', async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const { container } = renderCard();
+    const key = rowOf(container, 'key') as HTMLElement;
+    expect(key.getAttribute('role')).toBe('button');
+    expect(key.getAttribute('aria-label')).toBe(`Copy key: ${PRODUCER_KEY}`);
+    await act(async () => { fireEvent.click(key); });
+    expect(writeText).toHaveBeenLastCalledWith(PRODUCER_KEY);
+    expect(key.querySelector('[data-hud-copy-said]')?.textContent).toBe('COPIED');
+    const payout = rowOf(container, 'payout') as HTMLElement;
+    await act(async () => { fireEvent.click(payout); });
+    expect(writeText).toHaveBeenLastCalledWith(PAYOUT_ADDRESS);
+    // A row that prints its value whole is not a copy control.
+    expect(rowOf(container, 'blocks')?.getAttribute('role')).toBeNull();
   });
 });

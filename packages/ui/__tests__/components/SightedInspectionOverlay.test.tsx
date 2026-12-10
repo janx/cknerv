@@ -138,7 +138,7 @@ describe('SightedInspectionOverlay', () => {
   it('carries the roster row it was handed into the card', () => {
     const { view } = mount({ node: rosterNode({ rtt_ms: 41 }) });
     const text = view.container.textContent ?? '';
-    expect(text).toContain('SIGHTED // QmSighte');
+    expect(text).toContain('SIGHTED // SightedA');
     expect(text).toContain('NAMED');
     expect(text).toContain('NO LIVE LINK · POSITION IS SCENE PLACEMENT');
     expect(view.container.querySelector('[data-sighted-probe-value="dial"]')?.textContent)

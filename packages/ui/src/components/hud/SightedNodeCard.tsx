@@ -29,6 +29,7 @@ import type { RosterNode, RosterNodeState } from '@cknerv/types';
 import type { PeerMiningCandidacy } from '../../derives/blockProducers.derive';
 import { MiningCandidacyStamp } from './MinerNodeCard';
 import { formatAge, midTruncate } from './cellFormat';
+import { idHead } from '../../derives/idHead.derive';
 import { HudAge, useHudClockSelector } from './hudClock';
 import {
   CJK_BASELINE_LIFT,
@@ -41,6 +42,7 @@ import {
 } from './hudTheme';
 import {
   CloseButton,
+  CopyText,
   moduleTag,
   PlateReadoutCaption,
   PlateReadoutRow,
@@ -154,12 +156,15 @@ function SightedReadout({
   label,
   value,
   title,
+  copy,
   children,
 }: {
   row: SightedNodeRow;
   label: string;
   value: string;
   title?: string;
+  /** The whole of a value printed shortened, which a press copies (B-2). */
+  copy?: string;
   children?: ReactNode;
 }) {
   return (
@@ -167,7 +172,10 @@ function SightedReadout({
       accent={SIGHTED_NODE_ACCENT}
       label={label}
       value={value}
-      title={title ?? value}
+      // No title that repeats the value: one printed whole is named only
+      // where the measure clips it (`PlateReadoutRow`, U-38).
+      title={title}
+      copy={copy}
       rowAttributes={{ 'data-sighted-probe-fact': row }}
       valueAttributes={{ 'data-sighted-probe-value': row }}
     >
@@ -212,7 +220,7 @@ export default function SightedNodeCard({
   phoneMeasure = null,
 }: SightedNodeCardProps) {
   const accent = SIGHTED_NODE_ACCENT;
-  const id8 = node.node_id.slice(0, 8);
+  const id8 = idHead(node.node_id);
   const dialect = sightedNodeDialect(node.state);
   const word = DIALECT_WORD[dialect];
 
@@ -288,7 +296,8 @@ export default function SightedNodeCard({
             textShadow: `0 0 9px ${rgba(accent, 0.45)}`,
           }}
         >
-          {word.masthead} // {id8}
+          {/* A press copies the whole id; the head reads COPIED for a hold (B-2). */}
+          {word.masthead} // <CopyText value={node.node_id} what="node id">{id8}</CopyText>
         </span>
         <span style={{ ...CJK_BASELINE_LIFT, color: accent, fontFamily: HUD_FONTS.cjk, fontWeight: 400, fontSize: HUD_TYPE.label, opacity: COMPANION_OPACITY }}>
           节点
@@ -373,6 +382,7 @@ export default function SightedNodeCard({
             label="ADDR"
             value={midTruncate(node.addr, 14, 13)}
             title={node.addr}
+            copy={node.addr}
           />
           {/* The two rows that exist only where a verification does. Not
               "Unknown" for the other dialect and not an em dash either: the
@@ -469,7 +479,7 @@ function SightedNodePhone({
   const pages = useMemo(() => sightedCardPages({ node, sighting }), [node, sighting]);
   const dialect = sightedNodeDialect(node.state);
   const word = DIALECT_WORD[dialect];
-  const id8 = node.node_id.slice(0, 8);
+  const id8 = idHead(node.node_id);
   const stamp = candidacy ? peerCandidacyText(candidacy) : null;
   return (
     <PhoneEntityCard

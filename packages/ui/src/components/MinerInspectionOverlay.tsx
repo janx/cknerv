@@ -6,10 +6,10 @@ import {
 import MinerNodeCard, {
   MINER_NODE_ACCENT,
   MINER_NODE_SPOKEN_WORD,
-  minerKeyHead,
   type MinerNodeSubject,
 } from './hud/MinerNodeCard';
 import { useReducedMotion } from './hud/useReducedMotion';
+import { idHead } from '../derives/idHead.derive';
 import type { Vec3 } from '../types';
 import {
   commitInspectionCardSize,
@@ -179,7 +179,7 @@ export default function MinerInspectionOverlay({
         data-miner-probe-dismiss-boundary="true"
         data-miner-probe-producer={producerKey}
         role="region"
-        aria-label={`${MINER_NODE_SPOKEN_WORD} ${minerKeyHead(producerKey)} inspection`}
+        aria-label={`${MINER_NODE_SPOKEN_WORD} ${idHead(producerKey)} inspection`}
         style={INSPECTION_CARD_STYLE}
       >
         <SceneInspectionConnector

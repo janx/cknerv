@@ -1194,6 +1194,29 @@ export const HUD_THEME_STYLE_ID = 'cknerv-hud-theme';
  */
 export const HUD_CONTROL_FILTER_TRANSITION = `filter ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`;
 
+/** How a press lands on anything pressed: brighter than a hover, so a mouse
+ *  feels the click through the hover it is already in. One reading for the
+ *  control class and the copy control, so the two can never drift apart. */
+const HUD_PRESS_FILTER = 'brightness(1.6)';
+
+/**
+ * A value a reader can take away (B-2, `primitives.tsx`'s `useCopyControl`).
+ * The control is the element that was already printing the value — a row, a
+ * masthead's id, a transaction line — and not a `<button>`, because a
+ * button's text cannot be dragged over and part of a hash is something a
+ * reader takes too. So it opts in here to what a button gets for nothing: the
+ * HUD's focus ring and the press every control answers, on the down-stroke.
+ * Its hover is its own (a row's rail and wash, `useRowHot`), so it takes the
+ * press and not the class's brightening hover.
+ */
+export const HUD_COPY_CONTROL_CLASS = 'cknerv-hud-copy';
+
+/** The word a copy answers on (`AcknowledgedWord`): a grid cell whose box the
+ *  sheet reserves at the widest of its own word, `COPIED` and `BLOCKED`, with
+ *  two pseudo-elements that paint nothing — so the answer never moves a
+ *  neighbour and is in no selection and no `textContent`. */
+export const HUD_COPY_WORD_CLASS = 'cknerv-hud-copy-word';
+
 export function injectHudTheme(doc: Document = document): void {
   if (doc.getElementById(HUD_THEME_STYLE_ID)) return;
   const style = doc.createElement('style');
@@ -1254,7 +1277,13 @@ export function injectHudTheme(doc: Document = document): void {
     + `.cknerv-hud-control-button:not(:disabled):hover{filter:brightness(1.35)}`
     + `.cknerv-hud-link:hover{color:${HUD_COLORS.cyanInk};text-decoration-color:currentColor}`
     + `}`
-    + `\n.cknerv-hud-control-button:not(:disabled):active{filter:brightness(1.6)}`
+    + `\n.cknerv-hud-control-button:not(:disabled):active{filter:${HUD_PRESS_FILTER}}`
+    // A copy control answers the same press (B-2); it has no disabled form —
+    // a value it cannot copy yet is not a control at all.
+    + `\n.${HUD_COPY_CONTROL_CLASS}:active{filter:${HUD_PRESS_FILTER}}`
+    + `\n.${HUD_COPY_WORD_CLASS}::before{content:'COPIED'}`
+    + `\n.${HUD_COPY_WORD_CLASS}::after{content:'BLOCKED'}`
+    + `\n.${HUD_COPY_WORD_CLASS}::before,.${HUD_COPY_WORD_CLASS}::after{grid-area:1/1;visibility:hidden;pointer-events:none;user-select:none}`
     // …and the page's own gestures stay off the controls. A double tap on a
     // button is two presses, not a zoom (`manipulation` keeps pan and pinch),
     // and a long press on one raises no system callout. Element selector,
@@ -1304,7 +1333,7 @@ export function injectHudTheme(doc: Document = document): void {
     // Element selector, not a class, because the point is that no button has
     // to opt in. The class rule stays for the SAME ring at higher specificity
     // on the controls that also brighten — one declaration, one appearance.
-    + `\nbutton:focus-visible,.cknerv-hud-control-button:focus-visible{outline:1px solid ${rgba(HUD_COLORS.cyanWire, 0.55)};outline-offset:1px}`
+    + `\nbutton:focus-visible,.cknerv-hud-control-button:focus-visible,.${HUD_COPY_CONTROL_CLASS}:focus-visible{outline:1px solid ${rgba(HUD_COLORS.cyanWire, 0.55)};outline-offset:1px}`
     // A selected hex string is a reading being COPIED, which is the one thing
     // the reader can do with the card that leaves the page. The browser's
     // default highlight is the OS accent — the last unbranded surface in the

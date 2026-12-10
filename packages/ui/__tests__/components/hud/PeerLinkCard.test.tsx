@@ -59,7 +59,7 @@ describe('PeerLinkCard header', () => {
   it('names the peer by its first eight id characters and states its evidence', () => {
     const { container } = renderCard();
     const text = container.textContent ?? '';
-    expect(text).toContain('PEER // QmPeerAl');
+    expect(text).toContain('PEER // PeerAlph');
     expect(text).toContain('对端');
     // The masthead chip is the EVIDENCE CLASS on all four network dialects
     // (C-5), not this card's own question: we hold a link to this node.
@@ -430,10 +430,11 @@ describe('PeerLinkCard line facts', () => {
       // Still a control, and still one the house row grammar draws (C-7): a
       // button with a rail, a label left and its value pushed right.
       expect(fact.tagName, facet).toBe('BUTTON');
-      // The value carries its own title from the start — a hover on a
-      // truncated address never has to wait for a walk to reach it.
+      // No title that repeats the value it stands on (U-38, D-9): a value
+      // printed whole is named only when the measure clips it, on the
+      // pointer's arrival — never by a walk, since there is none here.
       const value = fact.querySelector(`[data-peer-probe-fact-value="${facet}"]`) as HTMLElement;
-      expect(value.getAttribute('title'), facet).toBe(value.textContent);
+      expect(value.getAttribute('title'), facet).toBeNull();
       expect(value.textContent, facet).not.toBe('');
     }
     // No timer advanced: the poll that opened the card already held these.
@@ -489,7 +490,7 @@ describe('PeerLinkCard identity', () => {
     const onClose = vi.fn();
     const { container, getByRole } = renderCard({ onClose });
     // The plates are named regions too; the card is the one that names the peer.
-    expect(getByRole('region', { name: 'Peer QmPeerAl link probe' }))
+    expect(getByRole('region', { name: 'Peer PeerAlph link probe' }))
       .toBe(container.querySelector('[data-peer-probe-card]'));
     getByRole('button', { name: 'close' }).click();
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -746,5 +747,23 @@ describe('PeerLinkCard — the dossier it expects', () => {
     const inbound = renderCard({ peer: peer({ direction: 'inbound' }), sighting: asking });
     expect(inbound.container.querySelector('[data-sighting-ghost]')).toBeNull();
     expect(inbound.container.querySelector('[data-sighting-absence]')?.textContent).toContain('ASKING THE CRAWLER');
+  });
+});
+
+// B-2 (T33): the peer's id is what a reader takes away from this card. The
+// masthead prints its head (D-13); a press copies the whole of it.
+describe('PeerLinkCard — the id a reader takes away', () => {
+  it('copies the whole peer id from the masthead, which says COPIED where the head was', async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const { container } = renderCard();
+    const header = container.querySelector('[data-peer-probe-module="header"]')!;
+    const control = header.querySelector<HTMLElement>('[role="button"]')!;
+    expect(control.getAttribute('aria-label')).toBe('Copy peer id: QmPeerAlpha0123456789');
+    expect(control.tabIndex).toBe(0);
+    expect(header.textContent).toContain('PEER // PeerAlph');
+    await act(async () => { fireEvent.click(control); });
+    expect(writeText).toHaveBeenCalledWith('QmPeerAlpha0123456789');
+    expect(control.querySelector('[data-hud-copy-said]')?.textContent).toBe('COPIED');
   });
 });

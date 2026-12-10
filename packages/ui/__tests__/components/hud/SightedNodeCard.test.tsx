@@ -145,7 +145,7 @@ describe('SightedNodeCard header', () => {
   it('names the node by its first eight characters and dates the sighting', () => {
     const { container } = renderCard();
     const text = container.textContent ?? '';
-    expect(text).toContain('SIGHTED // QmSighte');
+    expect(text).toContain('SIGHTED // SightedA');
     expect(container.querySelector('[data-sighted-probe-last-seen]')?.textContent)
       .toBe('LAST SEEN 5M 00S');
     expect(text).toContain('SGHT·01');
@@ -187,18 +187,18 @@ describe('SightedNodeCard header', () => {
   it('never calls a peer sighted when nobody has ever had an answer out of it', () => {
     const { container } = renderCard({ node: hearsayNode() });
     const text = container.textContent ?? '';
-    expect(text).toContain('ADVERTISED // QmSighte');
-    expect(text).not.toContain('SIGHTED // QmSighte');
+    expect(text).toContain('ADVERTISED // SightedA');
+    expect(text).not.toContain('SIGHTED // SightedA');
     expect(container.querySelector('[data-sighted-probe-card]')?.getAttribute('aria-label'))
-      .toBe('Advertised node QmSighte probe');
+      .toBe('Advertised node SightedA probe');
     expect(container.querySelector('[data-sighted-probe-card]')
       ?.getAttribute('data-sighted-probe-dialect')).toBe('advertised');
     // …and the rung that WAS answered keeps the word it earned.
     cleanup();
     const answered = renderCard();
-    expect(answered.container.textContent ?? '').toContain('SIGHTED // QmSighte');
+    expect(answered.container.textContent ?? '').toContain('SIGHTED // SightedA');
     expect(answered.container.querySelector('[data-sighted-probe-card]')
-      ?.getAttribute('aria-label')).toBe('Sighted node QmSighte probe');
+      ?.getAttribute('aria-label')).toBe('Sighted node SightedA probe');
     expect(answered.container.querySelector('[data-sighted-probe-card]')
       ?.getAttribute('data-sighted-probe-dialect')).toBe('verified');
   });
@@ -217,7 +217,7 @@ describe('SightedNodeCard header', () => {
 
     const remembered = rosterNode({ state: 'verified_unavailable', rtt_ms: undefined });
     const { container } = renderCard({ node: remembered });
-    expect(container.textContent).toContain('SIGHTED // QmSighte');
+    expect(container.textContent).toContain('SIGHTED // SightedA');
     expect(row(container, 'version')).not.toBeNull();
   });
 
@@ -399,7 +399,12 @@ describe('SightedNodeCard discipline', () => {
     // card that no keyboard could reach (report E, E-13).
     expect(container.querySelectorAll('button')).toHaveLength(1);
     expect(container.querySelector('button')?.getAttribute('aria-label')).toBe('close');
-    expect(container.querySelectorAll('[role="button"]')).toHaveLength(0);
+    // The two values a reader takes away — the node's id and its address —
+    // are copy controls (B-2), and they are the only other things a hand
+    // can press.
+    expect(Array.from(container.querySelectorAll('[role="button"]'))
+      .map((control) => control.getAttribute('aria-label')?.split(':')[0]))
+      .toEqual(['Copy node id', 'Copy addr']);
     expect(container.querySelector('[aria-busy="true"]')).toBeNull();
     for (const name of ['addr', 'version', 'dial']) {
       expect(row(container, name)).not.toBeNull();

@@ -15,7 +15,8 @@ import {
   type CellReadingPageId,
 } from '../../derives/cellReadingPages.derive';
 import type { ConsensusBraidField } from '../../derives/consensusBraid.derive';
-import { HUD_COLORS, HUD_MOTION, rgba } from './hudTheme';
+import { HUD_COLORS, rgba } from './hudTheme';
+import { useCopyAcknowledge } from '../../hooks/useCopyAcknowledge';
 import { PlateFact } from './primitives';
 import { PlateFactBlank, PlateFactGrid, PlatePage, PlatePageTags } from './PlatePages';
 import ConstellationPanel from './ConstellationPanel';
@@ -41,9 +42,6 @@ import { useCellScanClassified, useCellScanStepLit } from './cellScanClock';
 //
 // BYTES is not facts: its page is the reader, which the dossier builds (it owns
 // the bytes, the selection and the walk) and this file hands the room to.
-
-/** How long a copy says what it did — the reader's own COPY acknowledgement. */
-const COPY_SAID_MS = HUD_MOTION.hold;
 
 /** A share of a whole, drawn after the value it qualifies: CAPACITY's budget,
  *  in the grammar the desktop's ratio strip uses (a track, a fill, its glow). */
@@ -123,24 +121,11 @@ function RegisterFact({ fact, handlers }: { fact: CellReadingFact; handlers: Cel
 }
 
 function CopyFact({ fact, handlers }: { fact: CellReadingFact; handlers: CellReadingHandlers }) {
-  const [said, setSaid] = useState<'COPIED' | 'BLOCKED' | null>(null);
-  const timer = useRef<number | null>(null);
-  useEffect(() => () => {
-    if (timer.current !== null) window.clearTimeout(timer.current);
-  }, []);
-  const copy = async () => {
-    let word: 'COPIED' | 'BLOCKED' = 'COPIED';
-    try {
-      await navigator.clipboard.writeText(fact.copy ?? '');
-    } catch {
-      // An insecure origin, a headless browser, a permission never granted:
-      // the fact says so on its own face, as the reader's COPY does.
-      word = 'BLOCKED';
-    }
-    if (timer.current !== null) window.clearTimeout(timer.current);
-    setSaid(word);
-    timer.current = window.setTimeout(() => setSaid(null), COPY_SAID_MS);
-  };
+  // The desktop's copy and this one are one acknowledgement (B-2): the whole
+  // value on the clipboard, and `COPIED` — or `BLOCKED`, where the browser
+  // said no — on the fact's own label line for a hold.
+  const { said, copy: take } = useCopyAcknowledge();
+  const copy = () => take(fact.copy ?? '');
   return (
     <PlateFact
       accent={fact.accent}

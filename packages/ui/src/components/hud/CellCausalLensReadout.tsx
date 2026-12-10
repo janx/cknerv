@@ -6,7 +6,7 @@ import type {
 import type { CellCausalLens } from '../../derives/cellCausalLens.derive';
 import { formatBlockRef, formatFeeShannons, formatTxHash } from './cellFormat';
 import { HUD_COLORS, HUD_FONTS, HUD_TYPE, rgba } from './hudTheme';
-import { PLATE_EDGE_ALPHA, PlateReadoutCaption, PlateReadoutRow } from './primitives';
+import { CopyText, PLATE_EDGE_ALPHA, PlateReadoutCaption, PlateReadoutRow } from './primitives';
 
 const EXACT = HUD_COLORS.cyanInk;
 const PARTIAL = HUD_COLORS.goldInk;
@@ -162,6 +162,8 @@ export default function CellCausalLensReadout({
       title?: string;
       valueColor?: string;
       caption?: string;
+      /** The whole hash the row prints shortened: a press copies it (B-2). */
+      copy?: string;
     } = {},
   ): ReactNode => (
     <PlateReadoutRow
@@ -172,6 +174,7 @@ export default function CellCausalLensReadout({
       valueColor={options.valueColor}
       valueSize={HUD_TYPE.label}
       title={options.title}
+      copy={options.copy}
       rowAttributes={{ 'data-causal-origin-row': key }}
       valueAttributes={{ 'data-causal-origin-value': key }}
     >
@@ -202,6 +205,7 @@ export default function CellCausalLensReadout({
             : formatTxHash(spender.tx_hash),
           {
             title: spender.tx_hash,
+            copy: spender.tx_hash,
             // The third surface in the HUD that names this event, and the last
             // one still calling it a degradation. CELL MESH counts the deaths
             // in `ember` and the dossier's masthead flags the specimen in it;
@@ -323,7 +327,7 @@ export default function CellCausalLensReadout({
                   printing it again here made the dossier state one block
                   number three times in the space of six rows. */}
               <span title={lens.txHash} style={{ minWidth: 0, color: HUD_COLORS.dim, fontSize: HUD_TYPE.label, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                TX {shortHash(lens.txHash)}
+                TX <CopyText value={lens.txHash} what="origin transaction">{shortHash(lens.txHash)}</CopyText>
               </span>
             </div>
           </>
@@ -350,7 +354,7 @@ export default function CellCausalLensReadout({
                   printing it again here made the dossier state one block
                   number three times in the space of six rows. */}
               <span title={lens.txHash} style={{ minWidth: 0, color: HUD_COLORS.dim, fontSize: HUD_TYPE.label, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                TX {shortHash(lens.txHash)}
+                TX <CopyText value={lens.txHash} what="origin transaction">{shortHash(lens.txHash)}</CopyText>
               </span>
               <span
                 data-causal-summary-note="true"
@@ -464,7 +468,7 @@ export default function CellCausalLensReadout({
           textOverflow: 'ellipsis',
         }}
       >
-        TX {shortHash(lens.txHash)}
+        TX <CopyText value={lens.txHash} what="origin transaction">{shortHash(lens.txHash)}</CopyText>
       </div>
 
       {lens.status === 'unavailable' ? (

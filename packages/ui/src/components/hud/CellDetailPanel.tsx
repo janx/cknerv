@@ -544,6 +544,13 @@ function scriptArgsReadout(args: string): string {
   return trimmed === '' || trimmed === '0x' ? 'EMPTY' : midTruncate(trimmed, 14, 10);
 }
 
+/** What pressing ARGS copies: the args whole, or nothing for EMPTY — a word is
+ *  not a value to take away. */
+function scriptArgsCopy(args: string): string | undefined {
+  const trimmed = args.trim();
+  return trimmed === '' || trimmed === '0x' ? undefined : trimmed;
+}
+
 /** The lifecycle word the index attaches to a script, as a chip beside the
  *  CODE row's label — the state belongs to the script it qualifies, not to a
  *  stamp floating at the far edge of the plate. */
@@ -742,6 +749,9 @@ type ClusterRowProps = {
   /** The walk step this row's ink waits for. Omitted, the row is simply lit:
    *  every row is mounted at final geometry either way. */
   revealAt?: number;
+  /** The whole of a value this row prints shortened: pressed, it goes on the
+   *  clipboard (B-2) — once the walk has lit the row, never before. */
+  copy?: string;
   style?: CSSProperties;
 };
 
@@ -758,11 +768,19 @@ function ClusterRow({
   badge,
   caption,
   revealAt,
+  copy,
   style,
 }: ClusterRowProps) {
   const { revealed, ink } = useStagedInk(revealAt ?? 0);
   const staged = revealAt !== undefined;
   const inkStyle = staged ? { ...style, ...ink } : style;
+  // ⚠️ U-38: NO TITLE THAT REPEATS WHAT THE ROW PRINTS. The row used to hand
+  // `title ?? value` on, so every staged evidence row carried a grey bubble
+  // saying its own value again. A title is now only what the caller gives —
+  // the whole of a value printed shortened, or what it is — and a value
+  // printed whole is named only where the measure clips it. A row the walk
+  // has not reached copies nothing and names no value of its own.
+  const read = !staged || revealed;
   return (
     <PlateReadoutRow
       accent={accent}
@@ -770,11 +788,11 @@ function ClusterRow({
       value={staged
         ? <span data-cell-evidence-ink style={stagedValueInk(revealed)}>{value}</span>
         : value}
+      text={read ? value : undefined}
       valueColor={valueColor}
       valueSize={valueSize}
-      // The value is wrapped while it is staged; the hover text it carried as
-      // plain text is handed on as it was.
-      title={title ?? value}
+      title={title}
+      copy={copy === undefined ? undefined : read ? copy : null}
       badge={badge}
       rowAttributes={{ 'data-cell-evidence-row': row }}
       valueAttributes={{ 'data-cell-evidence-value': row }}
@@ -2579,6 +2597,7 @@ function CellDetailPanel({
                     label="CODE"
                     value={scriptCodeReadout(cell.lock_script)}
                     title={cell.lock_script.code_hash}
+                    copy={cell.lock_script.code_hash}
                     badge={scriptStateChip(lockScript)}
                     revealAt={factRevealAt('lock')}
                   />
@@ -2600,6 +2619,7 @@ function CellDetailPanel({
                       // not a fact about this Cell — every OWNER row on every
                       // card carried the same sixteen words.
                       title={`${presentedSemanticRecord.address}\nADDRESS ENCODED FROM THE LOCK SCRIPT`}
+                      copy={presentedSemanticRecord.address}
                       revealAt={semanticsRevealAt(1)}
                     />
                   ) : null}
@@ -2610,6 +2630,7 @@ function CellDetailPanel({
                       label="SCRIPT"
                       value={midTruncate(lockScript.script_hash, 12, 9)}
                       title={lockScript.script_hash}
+                      copy={lockScript.script_hash}
                       revealAt={semanticsRevealAt(2)}
                     />
                   ) : null}
@@ -2620,6 +2641,7 @@ function CellDetailPanel({
                       label="ARGS"
                       value={scriptArgsReadout(lockScript.args)}
                       title={lockScript.args}
+                      copy={scriptArgsCopy(lockScript.args)}
                       revealAt={semanticsRevealAt(2)}
                     />
                   ) : null}
@@ -2648,6 +2670,7 @@ function CellDetailPanel({
                     label="CODE"
                     value={scriptCodeReadout(cell.type_script)}
                     title={cell.type_script.code_hash}
+                    copy={cell.type_script.code_hash}
                     badge={scriptStateChip(typeScript)}
                     revealAt={factRevealAt('asset')}
                   />
@@ -2714,6 +2737,7 @@ function CellDetailPanel({
                       label={collectionIdLabel}
                       value={midTruncate(collectionIdRow, 12, 9)}
                       title={collectionIdRow}
+                      copy={collectionIdRow}
                       revealAt={semanticsRevealAt(2)}
                     />
                   ) : null}
@@ -2760,6 +2784,7 @@ function CellDetailPanel({
                       label="SCRIPT"
                       value={midTruncate(typeScript.script_hash, 12, 9)}
                       title={typeScript.script_hash}
+                      copy={typeScript.script_hash}
                       revealAt={semanticsRevealAt(2)}
                     />
                   ) : null}
@@ -2770,6 +2795,7 @@ function CellDetailPanel({
                       label="ARGS"
                       value={scriptArgsReadout(typeScript.args)}
                       title={typeScript.args}
+                      copy={scriptArgsCopy(typeScript.args)}
                       revealAt={semanticsRevealAt(2)}
                     />
                   ) : null}

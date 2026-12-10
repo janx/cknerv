@@ -1346,6 +1346,64 @@ describe('CellDetailPanel', () => {
     performanceNow.mockRestore();
   });
 
+  // B-2 (T33, D-10): on a desktop a reader can take the OWNER — and every
+  // hash the register prints shortened — away whole, once the walk has lit it.
+  it('lets a reader take OWNER away whole once the walk has lit it, and not a moment before', async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const performanceNow = vi.spyOn(performance, 'now').mockReturnValue(0);
+    const address = 'ckt1qyqindexedaddress0000000000';
+    const { container } = render(
+      <CellDetailPanel
+        cell={base}
+        onClose={() => {}}
+        semanticSource={{ source: 'ckbadger', status: 'ready', capabilities: ['cell_detail'] }}
+        semanticPhase="ready"
+        semanticRecord={{
+          out_point: base.out_point,
+          source: 'ckbadger',
+          as_of: { block: base.birth_block, hash: '0xanchor' },
+          observed_at_block: base.birth_block,
+          updated_at_ms: 1,
+          address,
+          lock_script: {
+            script_hash: '0xlockwhole',
+            code_hash: '0xcode',
+            hash_type: 'type',
+            args: '0x1234',
+            name: 'Default Lock',
+            family: 'lock',
+            deprecated: false,
+          },
+          facets: [],
+        }}
+      />,
+    );
+    const owner = () => container.querySelector<HTMLElement>('[data-cell-evidence-row="owner"]')!;
+    // Dark: the same row, not a control, copying nothing.
+    expect(owner().getAttribute('role')).toBeNull();
+    expect(owner().getAttribute('data-hud-copy-row')).toBe('held');
+    await act(async () => { fireEvent.click(owner()); });
+    expect(writeText).not.toHaveBeenCalled();
+    settleScan(performanceNow);
+    expect(owner().getAttribute('role')).toBe('button');
+    expect(owner().getAttribute('aria-label')).toBe(`Copy owner: ${address}`);
+    await act(async () => { fireEvent.click(owner()); });
+    expect(writeText).toHaveBeenCalledWith(address);
+    expect(owner().querySelector('[data-hud-copy-said]')?.textContent).toBe('COPIED');
+    // Every hash the register shortens copies its whole self; EMPTY args copy
+    // nothing, and a value printed whole (the amount) is not a copy control.
+    const copies = Array.from(container.querySelectorAll('[data-cell-evidence-row][role="button"]'))
+      .map((row) => row.getAttribute('aria-label'));
+    expect(copies).toEqual([
+      `Copy code: ${base.lock_script?.code_hash}`,
+      `Copy owner: ${address}`,
+      'Copy script: 0xlockwhole',
+      'Copy args: 0x1234',
+    ]);
+    performanceNow.mockRestore();
+  });
+
   it('lights the reader\'s frame from the first frame and stages only its bytes', () => {
     // D-4. The section used to ghost as a whole, so for the first two thirds of
     // every walk the card drew a rose plate and a CKBYTES title at 0.18 — a

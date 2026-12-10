@@ -17,7 +17,7 @@ import {
   HUD_TYPE,
   rgba,
 } from './hudTheme';
-import { CloseButton, StatusLamp } from './primitives';
+import { CloseButton, CopyText, StatusLamp } from './primitives';
 import { formatAge, formatAgeTierChars } from './cellFormat';
 import { useHudClockSelector } from './hudClock';
 
@@ -230,6 +230,7 @@ export function CellNameChip({
   handles,
   id,
   outpoint,
+  outpointWhole,
   live,
   lifetime,
   onClose,
@@ -238,6 +239,9 @@ export function CellNameChip({
   handles: CellConstellationHandles;
   id: number | string;
   outpoint: string;
+  /** The outpoint the chip prints shortened, whole: a press on it copies
+   *  this (B-2). Absent, the outpoint is printed and copies nothing. */
+  outpointWhole?: string;
   live: boolean;
   /** What stands after the lamp: the overlay hands it `CellChipAge`, a leaf on
    *  the HUD clock, or nothing for a Cell born before the retained window. */
@@ -320,8 +324,17 @@ export function CellNameChip({
       >
         细胞
       </span>
-      <span
-        title={outpoint}
+      {/* A press copies the outpoint whole, and the outpoint reads COPIED for
+        * a hold, in a box reserved at its own width — the chip is an obstacle
+        * the walk measures, and an answer that changed its width would move
+        * every plate (B-2). Its `title` stays: on a phone the outpoint is the
+        * item that gives way, so there the title is the clipped text's whole
+        * self (and the phone's tripwire finds the outpoint by it). */}
+      <CopyText
+        value={outpointWhole}
+        what="outpoint"
+        clip={fitted}
+        attributes={{ title: outpoint }}
         style={{
           fontSize: fitted ? HUD_TYPE.section : HUD_TYPE.label,
           letterSpacing: 0.9,
@@ -331,7 +344,7 @@ export function CellNameChip({
         }}
       >
         {outpoint}
-      </span>
+      </CopyText>
       <span
         title={live ? 'LIVE' : 'SPENT'}
         style={{

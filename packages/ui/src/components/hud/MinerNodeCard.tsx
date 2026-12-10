@@ -85,6 +85,7 @@ import type {
   ProducerStanding,
 } from '../../derives/blockProducers.derive';
 import { midTruncate } from './cellFormat';
+import { idHead } from '../../derives/idHead.derive';
 import { HudAge } from './hudClock';
 import PhoneEntityCard from './PhoneEntityCard';
 import { cohortCardPages } from '../../derives/entityCardPages.derive';
@@ -206,13 +207,6 @@ export interface MinerNodeCardProps {
   phoneMeasure?: PhoneCardMeasure | null;
 }
 
-/** The head of the payout key, in the register the other dialects print an id
- *  in. The `0x` is chrome rather than identity and costs two of the eight
- *  characters a masthead has room for. */
-export function minerKeyHead(key: string): string {
-  return (key.startsWith('0x') ? key.slice(2) : key).slice(0, 8);
-}
-
 function MinerReadout({
   row,
   label,
@@ -220,6 +214,7 @@ function MinerReadout({
   title,
   badge,
   rowAttributes,
+  copy,
   children,
 }: {
   row: MinerNodeRow;
@@ -227,6 +222,8 @@ function MinerReadout({
   value: ReactNode;
   title?: string;
   badge?: ReactNode;
+  /** The whole of a value printed shortened, which a press copies (B-2). */
+  copy?: string;
   /** What this row hangs off its own box rather than off its value: the two
    *  probe hooks that used to live on a caption, and — for the one row with no
    *  value column at all — the `title` the gloss now arrives in.
@@ -246,6 +243,7 @@ function MinerReadout({
       value={value}
       title={title}
       badge={badge}
+      copy={copy}
       rowAttributes={{ 'data-miner-probe-fact': row, ...rowAttributes }}
       valueAttributes={{ 'data-miner-probe-value': row }}
     >
@@ -330,7 +328,7 @@ export default function MinerNodeCard({
   const {
     producer, versionedRosterSize, ledgerWindow, networkHashRateHs,
   } = subject;
-  const keyHead = minerKeyHead(producer.key);
+  const keyHead = idHead(producer.key);
   // Trimmed only to ASK the question. What gets RENDERED is the string the
   // cohort wrote, byte for byte — the adapter already stripped the control
   // padding mainnet miners wrap their messages in, and anything left inside is
@@ -506,6 +504,7 @@ export default function MinerNodeCard({
             label="KEY"
             value={midTruncate(producer.key, 14, 13)}
             title={`${producer.key}\nPAYOUT LOCK HASH · THE ONLY IDENTITY THE CHAIN ATTESTS\n${COHORT_PAYOUT_CAPTION}`}
+            copy={producer.key}
             rowAttributes={{ 'data-miner-probe-cohort-reason': COHORT_PAYOUT_CAPTION }}
           />
         </div>
@@ -673,6 +672,7 @@ export default function MinerNodeCard({
               title={week?.address == null
                 ? 'WHAT THE INDEXER RESOLVED THE KEY ABOVE TO'
                 : `${week.address}\nWHAT THE INDEXER RESOLVED THE KEY ABOVE TO`}
+              copy={week?.address ?? undefined}
             />
             {/* What is sitting at that address — through `BigInt` the whole
                 way, because the live figure is eight places past what a double
@@ -764,7 +764,7 @@ function MinerNodePhone({
 }) {
   const pages = useMemo(() => cohortCardPages(subject), [subject]);
   const { producer } = subject;
-  const keyHead = minerKeyHead(producer.key);
+  const keyHead = idHead(producer.key);
   return (
     <PhoneEntityCard
       measure={measure}

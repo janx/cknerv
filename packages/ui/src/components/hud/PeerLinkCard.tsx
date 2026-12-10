@@ -33,6 +33,7 @@ import {
 } from './hudTheme';
 import {
   CloseButton,
+  CopyText,
   DiamondMark,
   moduleTag,
   PLATE_ROW_RAIL_ALPHA,
@@ -766,7 +767,9 @@ export default function PeerLinkCard({
             transition: LINK_LOSS_RETINT,
           }}
         >
-          PEER // {instrument.id8}
+          {/* The id is the one thing on this card a reader takes away: a press
+            * copies the whole of it, and the head reads COPIED for a hold (B-2). */}
+          PEER // <CopyText value={peer.node_id} what="peer id">{instrument.id8}</CopyText>
         </span>
         <span style={{ ...CJK_BASELINE_LIFT, color: accent, fontFamily: HUD_FONTS.cjk, fontWeight: 400, fontSize: HUD_TYPE.label, opacity: COMPANION_OPACITY, transition: LINK_LOSS_RETINT }}>
           对端

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { vi } from 'vitest';
 import type {
@@ -392,5 +392,30 @@ describe('CellCausalLensReadout', () => {
     for (const name of ['No back causal Cell', 'Forward to Cell 8']) {
       expect(getByRole('button', { name }).classList.contains('cknerv-hud-control-button')).toBe(true);
     }
+  });
+});
+
+// B-2 (T33): the transaction that made the Cell, and the one that spent it,
+// are printed shortened and copied whole.
+describe('CellCausalLensReadout — the hashes a reader takes away', () => {
+  it('copies the whole origin transaction from its line, and the whole spender from CONSUMED BY', async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const dead = { ...selected, death_at_ms: 500 };
+    const { container } = render(
+      <CellCausalLensReadout
+        lens={deriveCellCausalLens(dead, [link], new Map([[9, dead]]))}
+        consumed={spender}
+        summary
+      />,
+    );
+    const origin = container.querySelector<HTMLElement>('[aria-label^="Copy origin transaction"]')!;
+    expect(origin.getAttribute('aria-label')).toBe(`Copy origin transaction: ${selected.out_point.tx_hash}`);
+    await act(async () => { fireEvent.click(origin); });
+    expect(writeText).toHaveBeenLastCalledWith(selected.out_point.tx_hash);
+    const consumed = container.querySelector<HTMLElement>('[data-causal-origin-row="consumed"]')!;
+    expect(consumed.getAttribute('role')).toBe('button');
+    await act(async () => { fireEvent.click(consumed); });
+    expect(writeText).toHaveBeenLastCalledWith(spender.tx_hash);
   });
 });

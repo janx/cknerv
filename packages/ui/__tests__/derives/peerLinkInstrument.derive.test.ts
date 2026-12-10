@@ -318,7 +318,8 @@ describe('peerLinkInstrument derive — LINE FACTS rows', () => {
       TIP,
       LOCAL_VERSION,
     );
-    expect(instrument.id8).toBe('QmABCDEF');
+    // D-13: the head starts after the constant `Qm` every peer id opens with.
+    expect(instrument.id8).toBe('ABCDEFGH');
     expect(instrument.directionBadge).toBe('IN');
     expect(derivePeerLinkInstrument(peer(), TIP, LOCAL_VERSION).directionBadge).toBe('OUT');
   });

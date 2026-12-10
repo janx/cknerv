@@ -64,6 +64,8 @@ import {
   CELL_PANEL_ACCENT,
   COMPANION_OPACITY,
   HUD_COLORS,
+  HUD_COPY_CONTROL_CLASS,
+  HUD_COPY_WORD_CLASS,
   HUD_FONTS,
   HUD_MOTION,
   HUD_THEME_STYLE_ID,
@@ -6659,6 +6661,59 @@ describe('a wash that can fade', () => {
     expect(wearers).toEqual([
       'CellContentMemory.tsx', 'CellDetailPanel.tsx', 'ConsensusIdentityPlate.tsx', 'StatusStrip.tsx', 'primitives.tsx',
     ]);
+  });
+});
+
+// ——— A value a reader can take away ————————————————————————————————————————
+//
+// On a desktop no hash, address or id could be copied: the whole value lived in
+// a native tooltip, which cannot be selected (B-2). A press copies it now, and
+// the surface reads COPIED for a hold. Two rules hold the grammar to one: every
+// write to the clipboard is the one acknowledgement's (so no surface says it
+// in words of its own, or says nothing), and the control that is not a
+// `<button>` — so a reader can still drag over part of a value — gets from the
+// sheet what a button gets for nothing: the press, and the focus ring.
+
+describe('a value a reader can take away', () => {
+  it('every write to the clipboard is the one acknowledgement\'s', () => {
+    const writers = [...PACKAGE_SOURCES, ...APP_SOURCES]
+      .filter((source) => /navigator\s*\.\s*clipboard/.test(code(source.text)))
+      .map((source) => source.name);
+    expect(writers).toEqual(['hooks/useCopyAcknowledge.ts']);
+    // …and its readers are the three surfaces that copy: the rows and lines
+    // (`primitives`), the phone's reading plate, the byte reader.
+    const readers = PACKAGE_SOURCES
+      .filter((source) => /\buseCopyAcknowledge\s*\(/.test(code(source.text)))
+      .map((source) => source.name)
+      .sort();
+    expect(readers).toEqual([
+      'components/hud/CellDataReader.tsx',
+      'components/hud/CellReadingPlate.tsx',
+      'components/hud/primitives.tsx',
+      'hooks/useCopyAcknowledge.ts',
+    ]);
+  });
+
+  it('a copy control answers the press every control does, wears the HUD\'s ring, and reserves its answer', () => {
+    const document_ = document.implementation.createHTMLDocument('t');
+    injectHudTheme(document_);
+    const rules = sheetRules(document_.getElementById(HUD_THEME_STYLE_ID)?.textContent ?? '');
+    const control = rules.find((rule) => rule.selector === '.cknerv-hud-control-button:not(:disabled):active');
+    const copy = rules.filter((rule) => rule.selector.includes(`.${HUD_COPY_CONTROL_CLASS}`) && rule.selector.includes(':active'));
+    expect(copy).toHaveLength(1);
+    // The same answer, for every hand: outside any media block.
+    expect(copy[0].within).toEqual([]);
+    expect(copy[0].body).toBe(control?.body);
+    const ring = rules.find((rule) => rule.selector.split(',').includes('button:focus-visible'));
+    expect(ring?.selector.split(',')).toContain(`.${HUD_COPY_CONTROL_CLASS}:focus-visible`);
+    // The answer's box is reserved for both words, and the reservation paints
+    // nothing, takes no pointer and joins no selection.
+    expect(rules.find((rule) => rule.selector === `.${HUD_COPY_WORD_CLASS}::before`)?.body).toBe("content:'COPIED'");
+    expect(rules.find((rule) => rule.selector === `.${HUD_COPY_WORD_CLASS}::after`)?.body).toBe("content:'BLOCKED'");
+    const reserve = rules.find((rule) => rule.selector === `.${HUD_COPY_WORD_CLASS}::before,.${HUD_COPY_WORD_CLASS}::after`)?.body ?? '';
+    for (const declaration of ['grid-area:1/1', 'visibility:hidden', 'pointer-events:none', 'user-select:none']) {
+      expect(reserve).toContain(declaration);
+    }
   });
 });
 

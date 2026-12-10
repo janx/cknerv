@@ -1,6 +1,7 @@
-import { useMemo, useState, type CSSProperties, type FocusEvent, type PointerEvent, type ReactNode } from 'react';
-import { CJK_BASELINE_LIFT, COMPANION_OPACITY, DIAMOND_ROTATION, HUD_COLORS, HUD_FONTS, HUD_MOTION, HUD_TYPE, REVEAL_GHOST_OPACITY, rgba } from './hudTheme';
+import { useMemo, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
+import { CJK_BASELINE_LIFT, COMPANION_OPACITY, DIAMOND_ROTATION, HUD_COLORS, HUD_CONTROL_FILTER_TRANSITION, HUD_COPY_CONTROL_CLASS, HUD_COPY_WORD_CLASS, HUD_FONTS, HUD_MOTION, HUD_TYPE, REVEAL_GHOST_OPACITY, rgba } from './hudTheme';
 import { useReducedMotion } from './useReducedMotion';
+import { useCopyAcknowledge, type CopyAcknowledgement } from '../../hooks/useCopyAcknowledge';
 
 // ——— The shape grammar ————————————————————————————————————————————————
 //
@@ -586,6 +587,176 @@ export function titleWhenClipped(text: string | null | undefined): {
   };
 }
 
+// ——— A value a reader can take away (B-2) ————————————————————————————————
+//
+// The press copies the WHOLE value — the printed one is shortened — and the
+// word the press landed on reads `COPIED` (or `BLOCKED`) for one `hold`
+// (`useCopyAcknowledge`), as a phone's reading plate already did. One grammar
+// on both layouts, and no new mark at rest (D-10).
+//
+// ⚠️ A COPY CONTROL IS NOT A `<button>`. A button's text cannot be dragged
+// over, and the reader who wants PART of a value — the head of a hash to
+// search for — must still be able to select it. So the control is the element
+// that was already there, given a role, a tab stop, Enter and Space, the
+// HUD's focus ring and the press answer every control gives
+// (`HUD_COPY_CONTROL_CLASS`, `hudTheme.ts`); and a press that ENDS a drag-
+// select copies nothing (`selectionHeldIn`).
+
+/** Whether the reader is holding a selection that ends inside this element: a
+ *  press that finished a drag-select is someone taking part of a value, and
+ *  replacing it on the clipboard with the whole would undo what they did.
+ *  Pure: a selection and an element in, yes or no out. */
+export function selectionHeldIn(selection: Selection | null, element: Node): boolean {
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return false;
+  const inside = (node: Node | null) => node !== null && element.contains(node);
+  return inside(selection.anchorNode) || inside(selection.focusNode);
+}
+
+/** The accessible name of a copy control: what pressing it puts on the
+ *  clipboard, whole. */
+export function copyControlLabel(what: string, value: string): string {
+  return `Copy ${what.toLowerCase()}: ${value}`;
+}
+
+/**
+ * What makes an element a copy control, and the word it is saying. `value`
+ * `undefined` is an element that copies nothing (a value not yet read): the
+ * same element, no role, no stop, no press — so arming it later adds
+ * attributes and never replaces the subtree a walk is lighting.
+ */
+export function useCopyControl(value: string | undefined, what: string): {
+  said: CopyAcknowledgement | null;
+  armed: boolean;
+  control: {
+    role?: 'button';
+    tabIndex?: number;
+    'aria-label'?: string;
+    className?: string;
+    'data-hud-copy'?: string;
+    onClick?: (event: MouseEvent<HTMLElement>) => void;
+    onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
+  };
+} {
+  const { said, copy } = useCopyAcknowledge();
+  if (value === undefined) return { said, armed: false, control: {} };
+  return {
+    said,
+    armed: true,
+    control: {
+      role: 'button',
+      tabIndex: 0,
+      'aria-label': copyControlLabel(what, value),
+      className: HUD_COPY_CONTROL_CLASS,
+      'data-hud-copy': said ?? 'ready',
+      onClick: (event) => {
+        if (selectionHeldIn(window.getSelection(), event.currentTarget)) return;
+        void copy(value);
+      },
+      onKeyDown: (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        // Space would scroll the page under a control that is not a button.
+        event.preventDefault();
+        if (!event.repeat) void copy(value);
+      },
+    },
+  };
+}
+
+/**
+ * A value printed in a line that is not a row — a masthead's id, a
+ * transaction's head — that a press copies whole. It has no rail to light, so
+ * it answers a pointer the way every other control in the HUD does: the
+ * control class's brightening hover, and the press.
+ */
+export function CopyText({ value, what, clip = false, style, attributes, children }: {
+  /** The whole value, or `undefined` while there is nothing to take. */
+  value: string | undefined;
+  /** What the accessible name calls it (`peer id`, `origin transaction`). */
+  what: string;
+  clip?: boolean;
+  style?: CSSProperties;
+  attributes?: Record<string, string | undefined>;
+  /** The value as printed: the word the answer stands in for. */
+  children: ReactNode;
+}) {
+  const { said, armed, control } = useCopyControl(value, what);
+  return (
+    <span
+      {...attributes}
+      {...control}
+      className={armed ? `${HUD_COPY_CONTROL_CLASS} cknerv-hud-control-button` : undefined}
+      style={{
+        ...style,
+        cursor: armed ? 'pointer' : style?.cursor,
+        transition: [style?.transition, HUD_CONTROL_FILTER_TRANSITION].filter(Boolean).join(', '),
+      }}
+    >
+      <AcknowledgedWord said={said} clip={clip}>{children}</AcknowledgedWord>
+    </span>
+  );
+}
+
+/**
+ * The word a copy control says it on: its own word at rest, `COPIED` or
+ * `BLOCKED` for a `hold` after a press, crossed on `flip` in INK — never in
+ * layout. Both answers stand in the same grid cell as the word, reserved by
+ * the stylesheet (`HUD_COPY_WORD_CLASS`'s `::before` and `::after` — painted
+ * nothing, read by no selection and no `textContent`), so the box is the
+ * widest of the three from the first frame and the answer moves nothing.
+ *
+ * `clip`: the word is the one item allowed to give way (the name chip's
+ * outpoint on a phone) — it keeps its ellipsis inside the cell. `active`
+ * false is a word that answers no copy: printed as it is, with no cell.
+ */
+export function AcknowledgedWord({ said, clip = false, active = true, children: word }: {
+  said: CopyAcknowledgement | null;
+  clip?: boolean;
+  active?: boolean;
+  /** The word itself, as the surface prints it at rest. */
+  children: ReactNode;
+}) {
+  // The last answer stays mounted at nothing after its hold, so the way back
+  // fades as the way in did; before the first press there is none at all.
+  const shown = useRef<CopyAcknowledgement | null>(null);
+  if (said !== null) shown.current = said;
+  if (!active) return <>{word}</>;
+  const fade = `opacity ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`;
+  return (
+    <span
+      className={HUD_COPY_WORD_CLASS}
+      data-hud-copy-word={said ?? 'rest'}
+      style={{ display: 'inline-grid', justifyItems: 'start', minWidth: 0, maxWidth: '100%' }}
+    >
+      <span
+        style={{
+          gridArea: '1 / 1',
+          opacity: said === null ? 1 : 0,
+          transition: fade,
+          ...(clip ? { minWidth: 0, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' as const } : null),
+        }}
+      >
+        {word}
+      </span>
+      {shown.current !== null ? (
+        <span
+          aria-hidden="true"
+          data-hud-copy-said={shown.current}
+          style={{
+            gridArea: '1 / 1',
+            color: shown.current === 'COPIED' ? HUD_COLORS.cyanInk : HUD_COLORS.dim,
+            opacity: said === null ? 0 : 1,
+            userSelect: 'none',
+            pointerEvents: 'none',
+            transition: fade,
+          }}
+        >
+          {shown.current}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 /**
  * A reading whose EXACT form is a tap away rather than a hover away.
  *
@@ -942,8 +1113,14 @@ export interface PlateReadoutRowProps {
   valueColor?: string;
   /** House default is the probe tier; evidence rows step down to `label`. */
   valueSize?: number;
-  /** Hover provenance — defaults to the value whenever it is plain text. */
+  /** Hover text, given: the whole of a value printed shortened, or what it
+   *  is. Withheld, a plain-text value (or `text`) is named only when the
+   *  measure actually clips it (`titleWhenClipped`) — a title that repeats
+   *  printed text is a grey bubble over the card saying it again (U-38). */
   title?: string;
+  /** The value's text, for a value drawn as a node: what a clipped value's
+   *  title reads. */
+  text?: string;
   /** State chip between the label and the value, filling the middle instead
    *  of floating off at the far edge. */
   badge?: ReactNode;
@@ -961,6 +1138,17 @@ export interface PlateReadoutRowProps {
   onActivate?: () => void;
   /** Pressed state, for a row that is a control. Ignored otherwise. */
   selected?: boolean;
+  /**
+   * A row whose value can be TAKEN (B-2): a press, Enter or Space puts this
+   * whole string on the clipboard and the label reads `COPIED` / `BLOCKED`
+   * for a `hold`. `null` is a copy row whose value cannot be read yet (a walk
+   * has not reached it): drawn the same, pressable never, copying nothing.
+   * A row that is already a control (`onActivate`) does what it does.
+   */
+  copy?: string | null;
+  /** What the copy control's accessible name calls the value; the label by
+   *  default. */
+  copyName?: string;
 }
 
 export function PlateReadoutRow({
@@ -971,6 +1159,7 @@ export function PlateReadoutRow({
   valueColor,
   valueSize = HUD_TYPE.value,
   title,
+  text,
   badge,
   rowAttributes,
   valueAttributes,
@@ -978,32 +1167,45 @@ export function PlateReadoutRow({
   children,
   onActivate,
   selected = false,
+  copy,
+  copyName,
 }: PlateReadoutRowProps) {
   // A LEAF's state, for `CellDetailPanel`'s reason: one row re-renders on a
   // pointer move, never the plate around it. Rows that are not controls never
   // set it, so they never re-render either.
   const [hot, setHot] = useState(false);
-  const lit = onActivate !== undefined && (selected || hot);
+  const copyRow = copy !== undefined && onActivate === undefined;
+  // A copy row is hot the way the facts are (`useRowHot`): under a mouse, or
+  // under a keyboard's visible focus — never held after a finger's tap.
+  const [copyHot, copyHand] = useRowHot();
+  const { said, armed, control } = useCopyControl(
+    copyRow && copy !== null ? copy : undefined,
+    copyName ?? label,
+  );
+  const lit = (onActivate !== undefined && (selected || hot)) || (armed && copyHot);
+  const answers = onActivate !== undefined || copyRow;
+  const plainText = typeof value === 'string' ? value : text;
   const body = (
     <>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0 }}>
         <span
-          data-hud-fact-label={onActivate === undefined ? undefined : 'true'}
+          data-hud-fact-label={answers ? 'true' : undefined}
           style={{
             flex: '0 0 auto',
             fontFamily: HUD_FONTS.tech,
             fontSize: HUD_TYPE.micro,
             letterSpacing: 1.4,
             color: lit ? HUD_COLORS.ink : HUD_COLORS.dim,
-            transition: onActivate === undefined ? undefined : `color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`,
+            transition: answers ? `color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}` : undefined,
           }}
         >
-          {label}
+          <AcknowledgedWord said={said} active={copyRow}>{label}</AcknowledgedWord>
         </span>
         {badge}
         <span
           {...valueAttributes}
-          title={title ?? (typeof value === 'string' ? value : undefined)}
+          title={title}
+          {...(title === undefined ? titleWhenClipped(plainText) : null)}
           style={{
             marginLeft: 'auto',
             minWidth: 0,
@@ -1026,6 +1228,35 @@ export function PlateReadoutRow({
     borderLeft: `1px solid ${rgba(accent, lit ? PLATE_ROW_RAIL_HOT_ALPHA : railAlpha)}`,
     ...style,
   };
+  if (copyRow) {
+    // The same element armed or not, so a value the walk lights becomes
+    // pressable by gaining attributes — never by a new subtree, which would
+    // mount its ink at full and cut the reveal. The rail and the wash are the
+    // facts' (T2); the press is every control's (T1), so the row's own
+    // transitions keep the filter's ease beside them.
+    const ownTransition = style?.transition;
+    return (
+      <div
+        {...rowAttributes}
+        {...control}
+        {...(armed ? copyHand : null)}
+        data-hud-copy-row={armed ? 'armed' : 'held'}
+        style={{
+          ...FADING_WASH_HOST,
+          ...frame,
+          cursor: armed ? 'pointer' : undefined,
+          transition: [
+            ownTransition,
+            `border-color ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`,
+            HUD_CONTROL_FILTER_TRANSITION,
+          ].filter(Boolean).join(', '),
+        }}
+      >
+        {body}
+        <FadingWash paint={plateRowWashPaint(accent)} opacity={plateRowWashOpacity(false, armed && copyHot)} />
+      </div>
+    );
+  }
   if (onActivate === undefined) {
     return <div {...rowAttributes} style={frame}>{body}</div>;
   }

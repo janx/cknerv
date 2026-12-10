@@ -90,7 +90,7 @@ describe('the link probe on a phone (T15)', () => {
     expect(card.style.width).toBe('340px');
     // Chrome 91 and DOSSIER's five 40 px rows: 291, under the seat's 300.
     expect(card.style.height).toBe('291px');
-    expect(card.querySelector('[data-entity-card-title]')?.textContent).toBe('PEER // QmZgcFN3');
+    expect(card.querySelector('[data-entity-card-title]')?.textContent).toBe('PEER // ZgcFN3ab');
     expect(card.querySelector('[data-peer-probe-evidence]')?.textContent).toBe('LINKED');
     expect(tags(card).map((tag) => tag.textContent)).toEqual(['LINK', 'SIGNAL', 'DOSSIER']);
     expect(code(card)).toBe('LINK·01');
@@ -188,7 +188,7 @@ describe('the four entity cards on a phone (T15)', () => {
 
   it('pages the sighted node RECORD · DOSSIER under the word its evidence earns', () => {
     const { container } = CARDS[3].render();
-    expect(container.querySelector('[data-entity-card-title]')?.textContent).toBe('SIGHTED // QmSighte');
+    expect(container.querySelector('[data-entity-card-title]')?.textContent).toBe('SIGHTED // SightedA');
     expect(container.querySelector('[data-sighted-probe-evidence="named"]')?.textContent).toBe('NAMED');
     expect(tags(container).map((tag) => tag.textContent)).toEqual(['RECORD', 'DOSSIER']);
     expect(code(container)).toBe('SGHT·02');
