@@ -95,7 +95,7 @@ describe('CellsPanel', () => {
       expect(h.style.textShadow).toBe('');
       // The hero keeps the room of the reading it will hold, so NET/BLK does
       // not jump when the first block swaps the dash for a number.
-      expect(h.style.minWidth).toBe('3ch');
+      expect(h.style.minWidth).toBe('3.14ch');
       expect(container.textContent).not.toContain('+0.0');
     });
 

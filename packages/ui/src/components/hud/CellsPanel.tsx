@@ -13,10 +13,15 @@ const fmtSigned = (n: number) => `${n >= 0 ? '+' : ''}${n.toFixed(1)}`;
  *  nothing rather than zero"), never a zero. */
 const UNMEASURED = '—';
 /** The hero's box while it is unmeasured: the width of the reading it will
- *  hold (`+0.0` is three figures' worth in the display face's tabular
- *  digits), so the first block swaps ink in place and NET/BLK does not jump
- *  sideways when the dash gives way to a number. */
-const UNMEASURED_HERO_MIN_WIDTH = '3ch';
+ *  hold, so the first block swaps ink in place and NET/BLK does not jump
+ *  sideways when the dash gives way to a number. Measured in the shipped face
+ *  (Saira 700, tabular, at the hero rung): `+0.0` is 45.75 px against a
+ *  14.58 px `ch` — 3.14 ch, and every `+x.x` the same; the dash alone is
+ *  19.33. The room is the positive form's because the first reading of a
+ *  session is a block of births on mainnet (`+1.0` on every boot measured); a
+ *  negative one (`-x.x`, 2.89 ch) moves NET/BLK as far as any later change of
+ *  sign already does. */
+const UNMEASURED_HERO_MIN_WIDTH = '3.14ch';
 
 function FlowRow({ label, direction, color, width, value }: { label: string; direction: 'up' | 'down'; color: string; width: string; value: number | null }) {
   return (
