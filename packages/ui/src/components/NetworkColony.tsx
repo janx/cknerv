@@ -68,6 +68,7 @@ import BlockDeliveryLayer, { type BlockDeliveryPulse } from './BlockDeliveryLaye
 import { consensusBlockColor } from '../derives/consensusFlow.derive';
 import { dampContextEnergy } from '../nerve/contextDamp';
 import {
+  ambientTurnSeconds,
   dampCellGalaxyRotationScale,
   networkColonyRotationScaleTarget,
 } from '../derives/cellInteraction.derive';
@@ -197,11 +198,12 @@ function NetworkColony({
       dt,
     );
     // The counter-rotation reads the same policy as the canopy it counters
-    // (D-11). Halving one of the two would be a shear nobody asked for.
+    // (D-11). Halving one of the two would be a shear nobody asked for — and
+    // so it takes the canopy's clamp on a frame after a stall (T43).
     rotationGroup.rotation.y -= LIVE.galaxy.rotationRate
       * rotationScaleRef.current
       * motionScale()
-      * dt;
+      * ambientTurnSeconds(dt);
   });
   useFrame((_, deltaSeconds) => {
     // Camera navigation is input, not simulation. When the camera closes on a

@@ -108,6 +108,7 @@ import {
   CONSENSUS_BRAID_BASE_SCALE,
   CONSENSUS_BRAID_LOCAL_RADIUS,
   NETWORK_PEER_PICK_FLAG,
+  ambientTurnSeconds,
   cellCanvasCursor,
   pointerRayOwnedByNetworkPeer,
   cellGalaxyRotationScaleTarget,
@@ -2888,11 +2889,13 @@ function CellGalaxy({
     // turn is AMBIENT — it has no cause, it runs because the scene is on
     // screen — and it is the largest moving thing in the frame, so a stage
     // that ignored reduced motion would be ignoring it loudly. Read per frame
-    // rather than through a prop: this callback is not a component.
+    // rather than through a prop: this callback is not a component. A frame
+    // after a stall turns by a tenth of a second's worth, never the stall's
+    // (`ambientTurnSeconds`, T43): a tab come back must not swing the canopy.
     group.rotation.y += LIVE.galaxy.rotationRate
       * galaxyRotationScaleRef.current
       * motionScale()
-      * dt;
+      * ambientTurnSeconds(dt);
     groupRotationYRef.current = group.rotation.y;
     // Mirror to the shared frame so sibling layers (BlockDeliveryLayer) can
     // project world landings into this rotating cell frame.

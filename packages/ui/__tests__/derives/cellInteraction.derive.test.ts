@@ -1,5 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  AMBIENT_TURN_MAX_STEP_SECONDS,
+  ambientTurnSeconds,
   CELL_HOVER_FOCUS,
   CELL_EXPANDED_DETAIL_THRESHOLD,
   CELL_EXPANDED_PICK_MIN_RADIUS_PX,
@@ -166,6 +170,38 @@ describe('cell interaction derivation', () => {
     expect(entering).toBeGreaterThan(CELL_INSPECTION_GALAXY_ROTATION_SCALE);
     expect(leaving).toBeGreaterThan(CELL_INSPECTION_GALAXY_ROTATION_SCALE);
     expect(dampCellGalaxyRotationScale(Number.NaN, 3, -1)).toBe(1);
+  });
+
+  it('turns a frame after a stall by a tenth of a second\'s worth, never the stall (T43)', () => {
+    // Measured on a thaw after a 300 s freeze: the colony swung 21.5° and the
+    // canopy 2.6° (inspection tempo) in one frame. The sim clock keeps its
+    // leap; the ambient turn is not charged for it.
+    expect(AMBIENT_TURN_MAX_STEP_SECONDS).toBe(0.1);
+    // An ordinary frame is its own length, at every refresh rate.
+    for (const hz of [30, 60, 120, 144]) expect(ambientTurnSeconds(1 / hz)).toBe(1 / hz);
+    for (const stall of [0.1, 3, 300, Number.POSITIVE_INFINITY]) {
+      expect(ambientTurnSeconds(stall), `dt ${stall}`).toBe(0.1);
+    }
+    // 300 s at the canopy's rate: a tenth of a second's turn, not 21.5°.
+    const rate = 0.00125;
+    expect(rate * ambientTurnSeconds(300)).toBeCloseTo(0.000125, 15);
+    for (const nothing of [0, -1, Number.NaN, Number.NEGATIVE_INFINITY]) {
+      expect(ambientTurnSeconds(nothing), `dt ${nothing}`).toBe(0);
+    }
+  });
+
+  it('is the time both ambient turns are charged, the canopy\'s and the colony\'s (T43)', () => {
+    const strip = (path: string) => readFileSync(resolve(__dirname, path), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/^\s*\/\/.*$/gm, '');
+    const canopy = strip('../../src/components/CellGalaxy.tsx');
+    const colony = strip('../../src/components/NetworkColony.tsx');
+    expect(canopy).toMatch(/group\.rotation\.y \+= LIVE\.galaxy\.rotationRate\s*\*\s*galaxyRotationScaleRef\.current\s*\*\s*motionScale\(\)\s*\*\s*ambientTurnSeconds\(dt\);/);
+    expect(colony).toMatch(/rotationGroup\.rotation\.y -= LIVE\.galaxy\.rotationRate\s*\*\s*rotationScaleRef\.current\s*\*\s*motionScale\(\)\s*\*\s*ambientTurnSeconds\(dt\);/);
+    // No turn is left multiplying by the raw delta.
+    for (const source of [canopy, colony]) {
+      expect(source).not.toMatch(/rotationRate[^;]*\*\s*dt;/);
+    }
   });
 
   it('slows the colony only for selections anchored inside its rotating group', () => {

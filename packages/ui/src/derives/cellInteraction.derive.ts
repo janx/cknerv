@@ -158,6 +158,32 @@ export function networkColonyRotationScaleTarget(
     : 1;
 }
 
+/** The longest frame the ambient turn is charged for — the tenth of a second
+ *  `dampCellGalaxyRotationScale` below already takes, and the stage's other
+ *  answers and the route camera too. */
+export const AMBIENT_TURN_MAX_STEP_SECONDS = 0.1;
+
+/**
+ * THE TIME ONE FRAME OF THE AMBIENT TURN IS CHARGED FOR — the canopy's turn
+ * and the colony's counter-turn (P-6, T43): the frame's own delta, held to
+ * `AMBIENT_TURN_MAX_STEP_SECONDS`.
+ *
+ * A tab the reader comes back to after five minutes hands its first frame the
+ * whole five minutes, and the turn spent them in that frame: measured, the
+ * colony swung 21.5° and the canopy 2.6° (at inspection tempo) in one frame on
+ * the thaw. The turn has no cause and runs only to show the depth — no reader
+ * is owed the angle it would have reached while nobody was looking — so a
+ * frame after a stall turns by a tenth of a second's worth. Only the turn: the
+ * sim clock keeps its leap, and everything that reads it (a pulse, a flight
+ * across the colony) lands where its time says. Production's time scale is at
+ * most 1, so an ordinary frame is never shortened. A frame with no time in it,
+ * or a delta that is not a number, turns nothing.
+ */
+export function ambientTurnSeconds(deltaSeconds: number): number {
+  if (!(deltaSeconds > 0)) return 0;
+  return Math.min(deltaSeconds, AMBIENT_TURN_MAX_STEP_SECONDS);
+}
+
 /** Smoothly enter and leave inspection tempo without a visible speed step. */
 export function dampCellGalaxyRotationScale(
   current: number,
