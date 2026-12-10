@@ -1,4 +1,4 @@
-import { memo, type CSSProperties } from 'react';
+import { memo, useRef, type CSSProperties } from 'react';
 import type {
   ActivityFeedRecord,
   AssetEcosystemRecord,
@@ -9,7 +9,7 @@ import type {
   TransactionHorizonRecord,
 } from '@cknerv/types';
 import type { CellPopulationFieldModel } from '../../derives/cellPopulationField.derive';
-import { HUD_COLORS, HUD_FONTS, HUD_TYPE } from './hudTheme';
+import { HUD_COLORS, HUD_FONTS, HUD_MOTION, HUD_TYPE, rgba } from './hudTheme';
 import { HudPanel, PanelHeader, StatRow } from './primitives';
 import ActivityFeedReadout from './ActivityFeedReadout';
 import ProtocolEraBadge from './ProtocolEraBadge';
@@ -46,7 +46,34 @@ export const CHAIN_PANEL_DENSE_WIDTH_PX = 268;
 export type ChainReadout =
   Pick<ChainEntry, 'tip' | 'epoch' | 'mempool' | 'reorgs' | 'chain_name'>;
 
-function BlockchainReadout({ chain, cellPopulation, enrichmentSource, assetEcosystem, scriptFamilyCensus, protocolEra, activityFeed, transactionHorizon, compactActivity = false, folded = false, reorgLive = false, style }: {
+/**
+ * Does this tip acknowledge a block? (report A, 4; the user's D-1.)
+ *
+ * A block is the product's one recurring event, and the number that IS the
+ * block was the one thing on screen that did not mark it: the tip, the epoch,
+ * three census numbers and four CELL·03 readings changed in one silent frame
+ * while the stage played a delivery and SND·06's meter kicked. So the numeral
+ * kicks — ONCE, on `enter`, the rung SND·06's meter kicks on, at the event's own
+ * rate.
+ *
+ * ⚠️ NOT A BLINK. `WarningBar` rules that nothing in the HUD blinks to say "read
+ * me", and that is about a LOOP asking for attention. This is one event at the
+ * rate the chain makes them, and it is withheld from everything that is not one
+ * block arriving: the first tip a panel sees (nothing arrived, a panel opened),
+ * a tip that jumps by more than one or goes back (a catch-up, a reorg), a
+ * replay, and a visitor who asked for stillness.
+ */
+export function tipAcknowledges(previous: number | null, tip: number, still: boolean): boolean {
+  return !still && previous !== null && tip === previous + 1;
+}
+
+/** The kick: the hop lock's one-shot pulse, glowing in the numeral's own ink. */
+const TIP_KICK = {
+  '--route-hop-pulse-color': rgba(HUD_COLORS.heroInk, 0.62),
+  animation: `cknerv-route-hop-lock-pulse ${HUD_MOTION.enter}ms ${HUD_MOTION.enterEase} 1`,
+} as CSSProperties;
+
+function BlockchainReadout({ chain, cellPopulation, enrichmentSource, assetEcosystem, scriptFamilyCensus, protocolEra, activityFeed, transactionHorizon, compactActivity = false, folded = false, reorgLive = false, reducedMotion = false, replaying = false, style }: {
   chain: ChainReadout;
   /** Population model, or null for a consumer that derives none. Absent means
    *  the panel is absent — it never guesses a scope. */
@@ -69,9 +96,24 @@ function BlockchainReadout({ chain, cellPopulation, enrichmentSource, assetEcosy
    *  (`HudOverlay`'s `reorgDepth`). The count below is a lifetime tally and
    *  wears the severity only while this is true. */
   reorgLive?: boolean;
+  /** Motion asked to stop: the tip changes without its kick. */
+  reducedMotion?: boolean;
+  /** A replay is advancing the chain: its tips are history, not arrivals. */
+  replaying?: boolean;
   style?: CSSProperties;
 }) {
   const epoch = formatEpochReadout(chain.epoch);
+  // Decided ONCE per tip and remembered, so a render for anything else while
+  // the kick is playing (a mempool tick) neither restarts nor cuts it. A ref,
+  // not state: the kick costs no render beyond the one the tip already causes.
+  const tipAck = useRef<{ tip: number; kick: boolean } | null>(null);
+  if (tipAck.current === null || tipAck.current.tip !== chain.tip) {
+    tipAck.current = {
+      tip: chain.tip,
+      kick: tipAcknowledges(tipAck.current?.tip ?? null, chain.tip, reducedMotion || replaying),
+    };
+  }
+  const kick = tipAck.current.kick;
   return (
     <HudPanel style={{ width: folded ? CHAIN_PANEL_DENSE_WIDTH_PX : CHAIN_PANEL_WIDTH_PX, ...style }}>
       <PanelHeader en="COMMON KNOWLEDGE BASE" cjk="共识基" idx="CKB·01" />
@@ -94,7 +136,10 @@ function BlockchainReadout({ chain, cellPopulation, enrichmentSource, assetEcosy
           other heroes have them — a hero's own box is its size, and a display
           face's proportional digits would shunt the whole line sideways every
           time a `1` replaced a `0`, once a block. */}
-      <StatRow label="Tip" lifted="hero"><span style={{ fontFamily: HUD_FONTS.display, fontWeight: 600, fontSize: HUD_TYPE.hero, lineHeight: 1, fontVariantNumeric: 'tabular-nums', color: HUD_COLORS.heroInk }}>#{fmt(chain.tip)}</span></StatRow>
+      {/* Keyed by the tip, so each block's numeral is a new span and its kick
+          plays once from the start; a tip that does not acknowledge simply
+          mounts still. */}
+      <StatRow label="Tip" lifted="hero"><span key={chain.tip} data-chain-tip={kick ? 'kick' : 'still'} style={{ fontFamily: HUD_FONTS.display, fontWeight: 600, fontSize: HUD_TYPE.hero, lineHeight: 1, fontVariantNumeric: 'tabular-nums', color: HUD_COLORS.heroInk, ...(kick ? TIP_KICK : null) }}>#{fmt(chain.tip)}</span></StatRow>
       <StatRow label="Epoch">
         <span data-epoch-number>{epoch.number}</span>
         <ProtocolEraBadge chain={chain} source={enrichmentSource} record={protocolEra} />

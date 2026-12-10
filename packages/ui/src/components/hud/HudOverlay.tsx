@@ -1264,6 +1264,8 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
                 compactActivity={shortViewport}
                 folded
                 reorgLive={reorgAlertStanding(alert)}
+                reducedMotion={reduced}
+                replaying={Boolean(backfill)}
                 style={SHEET_CHAIN_PANEL_STYLE}
               />
             </div>
@@ -1507,6 +1509,8 @@ function HudOverlay({ chain, peers, localNode, hostedName, cellsStats, stageScri
                     compactActivity={shortViewport}
                     folded={railsCollapsed}
                     reorgLive={reorgAlertStanding(alert)}
+                    reducedMotion={reduced}
+                    replaying={Boolean(backfill)}
                     style={railsCollapsed ? CHAIN_PANEL_DENSE_STYLE : CHAIN_PANEL_STYLE}
                   />
                 </div>

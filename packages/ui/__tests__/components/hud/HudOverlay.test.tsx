@@ -493,6 +493,27 @@ describe('HudOverlay', () => {
     }
   });
 
+  it('lets CKB·01\'s tip kick for a live block, and hands it the replay and the stillness that withhold it (D-1)', () => {
+    const tip = () => container.querySelector('[data-hud-panel="chain"] [data-chain-tip]') as HTMLElement;
+    const { container, rerender } = render(
+      <HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} />,
+    );
+    rerender(<HudOverlay chain={{ ...chain, tip: chain.tip + 1 }} peers={peers} localNode={localNode} cellsStats={cellsStats} />);
+    expect(tip().dataset.chainTip).toBe('kick');
+    rerender(<HudOverlay chain={{ ...chain, tip: chain.tip + 2 }} peers={peers} localNode={localNode} cellsStats={cellsStats} backfill={{ done: 1234, total: 65_829, phase: 'catchup' }} />);
+    expect(tip().dataset.chainTip).toBe('still');
+    cleanup();
+
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('prefers-reduced-motion'),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const still = render(<HudOverlay chain={chain} peers={peers} localNode={localNode} cellsStats={cellsStats} />);
+    still.rerender(<HudOverlay chain={{ ...chain, tip: chain.tip + 1 }} peers={peers} localNode={localNode} cellsStats={cellsStats} />);
+    expect((still.container.querySelector('[data-hud-panel="chain"] [data-chain-tip]') as HTMLElement).dataset.chainTip).toBe('still');
+  });
+
   it('skips the count-off entirely when motion has been asked to stop', () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query.includes('prefers-reduced-motion'),

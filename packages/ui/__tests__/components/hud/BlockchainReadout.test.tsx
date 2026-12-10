@@ -1,3 +1,4 @@
+import { Profiler } from 'react';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, it, expect } from 'vitest';
 import type {
@@ -8,8 +9,8 @@ import type {
   ProtocolEraRecord,
   TransactionHorizonRecord,
 } from '@cknerv/types';
-import BlockchainReadout from '../../../src/components/hud/BlockchainReadout';
-import { HUD_COLORS } from '../../../src/components/hud/hudTheme';
+import BlockchainReadout, { tipAcknowledges } from '../../../src/components/hud/BlockchainReadout';
+import { HUD_COLORS, HUD_MOTION } from '../../../src/components/hud/hudTheme';
 
 /** jsdom hands inline colours back as `rgb()`. */
 function rgbOf(hex: string): string {
@@ -305,5 +306,69 @@ describe('BlockchainReadout', () => {
     expect(horizonAt).toBeLessThan(activityAt);
     expect(text).not.toContain('STAGE SAMPLE');
     expect(text).not.toContain('NERVOS DAO');
+  });
+});
+
+// N-2 (report A, 4; D-1): the number that IS the block made no gesture when a
+// block landed. It kicks once now — the hop lock's pulse on `enter` — and only
+// for one block arriving.
+describe('the tip acknowledges a block', () => {
+  const KICK = `cknerv-route-hop-lock-pulse ${HUD_MOTION.enter}ms ${HUD_MOTION.enterEase} 1`;
+  const tipOf = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-chain-tip]')!;
+
+  it('kicks for one block arriving, and for nothing else', () => {
+    expect(tipAcknowledges(16_204_886, 16_204_887, false)).toBe(true);
+    expect(tipAcknowledges(null, 16_204_887, false)).toBe(false);          // a panel opening
+    expect(tipAcknowledges(16_204_884, 16_204_887, false)).toBe(false);    // a catch-up
+    expect(tipAcknowledges(16_204_887, 16_204_887, false)).toBe(false);    // the same tip
+    expect(tipAcknowledges(16_204_888, 16_204_887, false)).toBe(false);    // a reorg
+    expect(tipAcknowledges(16_204_886, 16_204_887, true)).toBe(false);     // stillness or a replay
+  });
+
+  it('plays the kick once on the new numeral, and keeps it through a render for anything else', () => {
+    const { container, rerender } = render(<BlockchainReadout chain={chain} />);
+    const first = tipOf(container);
+    expect(first.dataset.chainTip).toBe('still');
+    expect(first.style.animation).toBe('');
+
+    rerender(<BlockchainReadout chain={{ ...chain, tip: chain.tip + 1 }} />);
+    const kicked = tipOf(container);
+    // A new span: the keyframe plays from its start, once.
+    expect(kicked).not.toBe(first);
+    expect(kicked.textContent).toBe('#16,204,888');
+    expect(kicked.dataset.chainTip).toBe('kick');
+    expect(kicked.style.animation).toBe(KICK);
+    expect(kicked.style.getPropertyValue('--route-hop-pulse-color')).not.toBe('');
+
+    // A mempool tick inside the kick neither restarts it nor cuts it.
+    rerender(<BlockchainReadout chain={{ ...chain, tip: chain.tip + 1, mempool: { ...chain.mempool, pending: 400 } }} />);
+    expect(tipOf(container)).toBe(kicked);
+    expect(kicked.style.animation).toBe(KICK);
+  });
+
+  it('stays still for a catch-up, a replay and a visitor who asked for stillness', () => {
+    const { container, rerender } = render(<BlockchainReadout chain={chain} />);
+    rerender(<BlockchainReadout chain={{ ...chain, tip: chain.tip + 3 }} />);
+    expect(tipOf(container).dataset.chainTip).toBe('still');
+    rerender(<BlockchainReadout chain={{ ...chain, tip: chain.tip + 4 }} replaying />);
+    expect(tipOf(container).dataset.chainTip).toBe('still');
+    rerender(<BlockchainReadout chain={{ ...chain, tip: chain.tip + 5 }} reducedMotion />);
+    expect(tipOf(container).dataset.chainTip).toBe('still');
+    expect(tipOf(container).style.animation).toBe('');
+    rerender(<BlockchainReadout chain={{ ...chain, tip: chain.tip + 6 }} />);
+    expect(tipOf(container).dataset.chainTip).toBe('kick');
+  });
+
+  it('costs no render beyond the one the tip already causes', () => {
+    let renders = 0;
+    const view = (tip: number) => (
+      <Profiler id="ckb" onRender={() => { renders += 1; }}>
+        <BlockchainReadout chain={{ ...chain, tip }} />
+      </Profiler>
+    );
+    const { rerender } = render(view(chain.tip));
+    expect(renders).toBe(1);
+    rerender(view(chain.tip + 1));
+    expect(renders).toBe(2);
   });
 });
