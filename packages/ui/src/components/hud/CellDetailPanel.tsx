@@ -2043,10 +2043,20 @@ function CellDetailPanel({
     cell.lock_script || presentedSemanticRecord?.address || lockScript
       || enrichmentPending,
   );
+  // ⚠️ THE ASSET RESERVATION IS THE CELL'S OWN CALL. A record on its way holds
+  // the rows it will fill — but under ASSET the Cell itself already says
+  // whether there is anything to fill: a Cell with no type script has no asset,
+  // and its record adds nothing there ("absence is the fact", above). Holding
+  // three ghost rows for one anyway reserved 66 px the answer always took
+  // back: the commonest open shortened its register by that much in one frame
+  // when the lookup landed — inside the entrance on a quick index, seconds
+  // into the reading on a slow one (C-4, measured live). LOCK reserves for
+  // every Cell because its three rows come for every Cell.
+  const assetReservation = enrichmentPending && Boolean(cell.type_script);
   const assetEvidencePresent = Boolean(
     cell.type_script || assetAmount || assetIdentity || assetObject
       || typeScript || daoFacet || collectionFacet || compositionFacet
-      || genericFacet || enrichmentPending,
+      || genericFacet || assetReservation,
   );
   const knowledge = presentedSemanticRecord?.common_knowledge ?? null;
   const hasKnowledge = Boolean(knowledge && knowledge.total_bytes > 0);
@@ -2593,7 +2603,7 @@ function CellDetailPanel({
                 ) : null}
                 <div
                   data-cell-evidence-slot="type"
-                  style={{ display: 'grid', gap: EVIDENCE_ROW_GAP_PX, minWidth: 0, minHeight: enrichmentPending ? reservedEvidenceHeight(ASSET_ENRICHMENT_ROWS) : undefined }}
+                  style={{ display: 'grid', gap: EVIDENCE_ROW_GAP_PX, minWidth: 0, minHeight: assetReservation ? reservedEvidenceHeight(ASSET_ENRICHMENT_ROWS) : undefined }}
                 >
                   {/* The value rows — how much, of what, where in the DAO,
                     * earning what — read in `goldInk`, the house's
@@ -2773,7 +2783,7 @@ function CellDetailPanel({
                       revealAt={semanticsRevealAt(2)}
                     />
                   ) : null}
-                  {enrichmentPending ? (
+                  {assetReservation ? (
                     <GhostRows rows={ASSET_ENRICHMENT_ROWS} accent={assetAccent} />
                   ) : null}
                 </div>

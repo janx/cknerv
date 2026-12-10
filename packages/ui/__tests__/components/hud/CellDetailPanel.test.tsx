@@ -1112,7 +1112,7 @@ describe('CellDetailPanel', () => {
     };
     const { container, rerender } = render(
       <CellDetailPanel
-        cell={base}
+        cell={typed}
         semanticSource={source}
         semanticPhase="loading"
         onClose={() => {}}
@@ -1123,6 +1123,7 @@ describe('CellDetailPanel', () => {
     ) as HTMLElement;
 
     // A record is on its way: the rows it will fill already hold their height.
+    // (A Cell WITH a type script: ASSET reserves only for one — T26a below.)
     // LOCK holds three bare rails like the rest — OWNER's caption line went to
     // the row's `title` (D-19), and the reservation went with it.
     expect(slot('lock').style.minHeight).toBe('66px');
@@ -1139,7 +1140,7 @@ describe('CellDetailPanel', () => {
     // It arrives: real rows take the reserved height, ghosts leave.
     rerender(
       <CellDetailPanel
-        cell={base}
+        cell={typed}
         semanticSource={{ ...source, status: 'ready' }}
         semanticPhase="ready"
         semanticRecord={{
@@ -1164,6 +1165,57 @@ describe('CellDetailPanel', () => {
     expect(slot('lock').style.minHeight).toBe('');
     expect(container.querySelectorAll('[data-cell-evidence-slot="lock"] [data-cell-evidence-row]'))
       .toHaveLength(3);
+  });
+
+  // C-4 (T26a): the commonest open — a Cell with no type script — reserved
+  // three ASSET ghost rows its record never fills, and the register shortened
+  // by 66 px in one frame when the lookup landed (measured live).
+  it('reserves no ASSET rows for a Cell with no type script, so its record lands without moving the register', () => {
+    const source: EnrichmentSourceStatus = {
+      source: 'ckbadger',
+      status: 'syncing',
+      capabilities: ['cell_detail'],
+    };
+    // `base` carries no type script: the commonest Cell on the stage.
+    const typeless = base;
+    const { container, rerender } = render(
+      <CellDetailPanel
+        cell={typeless}
+        semanticSource={source}
+        semanticPhase="loading"
+        onClose={() => {}}
+      />,
+    );
+    const typeCluster = () => container.querySelector('[data-cell-cluster="type"]') as HTMLElement;
+    // Nothing is coming under ASSET, so nothing stands there waiting for it…
+    expect(typeCluster().querySelector('[data-cell-cluster-evidence="type"]')).toBeNull();
+    expect(typeCluster().querySelector('[data-cell-evidence-ghost]')).toBeNull();
+    // …while LOCK and the CKBYTE zone, whose rows come for every Cell, still hold theirs.
+    expect((container.querySelector('[data-cell-evidence-slot="lock"]') as HTMLElement).style.minHeight).toBe('66px');
+    expect(container.querySelectorAll('[data-cell-evidence-ghost]')).toHaveLength(2);
+    const before = typeCluster().childElementCount;
+
+    rerender(
+      <CellDetailPanel
+        cell={typeless}
+        semanticSource={{ ...source, status: 'ready' }}
+        semanticPhase="ready"
+        semanticRecord={{
+          out_point: typeless.out_point,
+          source: 'ckbadger',
+          as_of: { block: typeless.birth_block, hash: '0xanchor' },
+          observed_at_block: typeless.birth_block,
+          updated_at_ms: 1,
+          address: 'ckt1qyqarrived0000000000',
+          lock_script: { script_hash: '0xlock', code_hash: '0xcode', hash_type: 'type', args: '0x1234' },
+          facets: [],
+        }}
+        onClose={() => {}}
+      />,
+    );
+    // The answer adds nothing under ASSET, and nothing under ASSET goes away.
+    expect(typeCluster().querySelector('[data-cell-cluster-evidence="type"]')).toBeNull();
+    expect(typeCluster().childElementCount).toBe(before);
   });
 
   it('lights the reader\'s frame from the first frame and stages only its bytes', () => {
