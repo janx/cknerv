@@ -48,7 +48,9 @@ export interface ConsensusRouteCameraProps {
   /** Only a persistent route lock belongs here; hover previews must not move the camera. */
   focus?: ConsensusMemoryRouteHopFocus | null;
   controlsRef: RefObject<ConsensusRouteCameraControls | null>;
-  /** Incremented by the host whenever OrbitControls starts a manual gesture. */
+  /** Incremented by the host for each manual act on the camera: once per
+   *  OrbitControls gesture, and once per HOME the reader asks for (the app's
+   *  `H` or double-click on empty stage). Each ends the automatic session. */
   manualRevision?: number;
   /** Exact selected Cell to place in measured HUD-safe inspection space. */
   inspectionCellId?: number | null;

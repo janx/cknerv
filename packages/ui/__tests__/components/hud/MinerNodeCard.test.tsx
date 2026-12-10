@@ -260,9 +260,10 @@ describe('MinerNodeCard with a week', () => {
   it('prints no gloss under any of its values, and keeps every one a hover away', () => {
     // ⭐⭐ THE CARD USED TO EXPLAIN ITSELF TEN TIMES over nine rows, and a
     // reader walking down a column of figures had a line of prose between every
-    // two of them. Not one sentence was cut: they are the rows' `title`s, and
-    // this test is the pair of assertions that says so — absent from what the
-    // card PRINTS, present in what it answers when asked.
+    // two of them. Not one sentence was cut: they are the rows' glosses
+    // (`minerRowGlosses`), and this test is the pair of assertions that says
+    // so — absent from what the card PRINTS, present in what it answers when
+    // asked.
     const { container } = renderCard({
       producer: standing({
         ledger: ledger({ lastRewardShannons: '55981023159', lastRewardBlock: 20_337_476 }),
@@ -285,7 +286,8 @@ describe('MinerNodeCard with a week', () => {
     }
 
     // Each is the row's gloss (T34c): reachable by a pointer, a keyboard and a
-    // tap on the row, and said in the footer's line, never on the card's face.
+    // tap on the row, and said in a plate laid over the footer (`GlossPlate`),
+    // never on the card's face.
     for (const [row, gloss] of [
       ['blocks', 'OF THE RECENT BLOCKS THAT NAMED WHO THEY PAID'],
       ['key', 'PAYOUT LOCK HASH · THE ONLY IDENTITY THE CHAIN ATTESTS'],
@@ -304,7 +306,7 @@ describe('MinerNodeCard with a week', () => {
     expect(rowOf(container, 'message')?.hasAttribute('title')).toBe(false);
 
     // ⚠️ AND THREE ROWS ALREADY SAID IT, so nothing was appended to those. A
-    // title that carries the sentence twice is the thing this change was
+    // gloss that carries the sentence twice is the thing this change was
     // against, one surface over — the rule is that the gloss is REACHABLE, not
     // that it is written wherever it would fit.
     expect(glossOf(container, 'week')).toContain('THE INDEXER ATTRIBUTED');

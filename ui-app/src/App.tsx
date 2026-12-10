@@ -376,19 +376,22 @@ function OrbitPhysics({
  * Settles, once per frame, whether the camera is being moved by something
  * other than a pointer that is still down: OrbitControls' damping tail keeps
  * reporting `change` for a second or two after `end`, and the route camera
- * flies without any gesture at all. Two refs come out of it, from the same
- * three sources. The Cell picker reads `pickingSuspendedRef` and skips hover
- * probes while it is set; presses and clicks still answer, and the index
- * rebuilds once, lazily, on the first probe after the motion settles. The
- * adaptive-quality sampler reads `motionActiveRef` — the same OR widened by
- * the un-moved press (`orbitInMotion`) — and drops every frame it flags from
- * its sample: a drag is transient by construction and must not cost the page
- * a tier. Mounted after the route camera so a frame's verdict includes that
- * frame's flight step; at default priority it runs after the controls' own
- * update (drei schedules that at -1) and after the sampler, which therefore
- * reads each verdict one frame late — a lag that only lengthens the
- * exclusion at the end of a window, and is why the sampler needs no settle
- * of its own.
+ * and the stage's own fit or HOME flight (`CameraFraming`, T42) fly without
+ * any gesture at all. Two refs come out of it, from the same four sources:
+ * the camera's drift latch, a held gesture that has moved it, the route
+ * camera's flag (`automationActiveRef`) and the stage flight's
+ * (`flightActiveRef`). The Cell picker reads `pickingSuspendedRef` and skips
+ * hover probes while it is set; presses and clicks still answer, and the
+ * index rebuilds once, lazily, on the first probe after the motion settles.
+ * The adaptive-quality sampler reads `motionActiveRef` — the same OR widened
+ * by the un-moved press (`orbitInMotion`) — and drops every frame it flags
+ * from its sample: a drag is transient by construction and must not cost the
+ * page a tier. Mounted after the route camera and `CameraFraming` so a frame's
+ * verdict includes that frame's flight steps; at default priority it runs
+ * after the controls' own update (drei schedules that at -1) and after the
+ * sampler, which therefore reads each verdict one frame late — a lag that
+ * only lengthens the exclusion at the end of a window, and is why the sampler
+ * needs no settle of its own.
  */
 function CameraMotionSentinel({
   gestureRef,
@@ -628,9 +631,10 @@ export default function App({
   // still answers pointer-down and click from a precise snapshot. Set
   // synchronously by the first camera change of a gesture, and otherwise
   // owned by CameraMotionSentinel, which settles it once per frame from the
-  // change latch below and the route camera's automation flag: the damping
-  // tail after a release and a route flight both move the camera with no
-  // gesture in progress. These refs change outside React's render path.
+  // change latch below and the two automation flags, the route camera's and
+  // the stage flight's: the damping tail after a release, a route flight and a
+  // fit or HOME flight all move the camera with no gesture in progress. These
+  // refs change outside React's render path.
   const orbitPickingSuspendedRef = useRef(false);
   const cameraAutomationActiveRef = useRef(false);
   // A fit or HOME flight moving the camera (T42), published by `CameraFraming`
@@ -3011,7 +3015,8 @@ export default function App({
             reducedMotion={reducedMotion}
           />
           {/* Last in the Canvas on purpose: its frame verdict has to follow
-              the route camera's step and the controls' update above. */}
+              the route camera's step, the controls' update and the stage
+              flight's step above. */}
           <CameraMotionSentinel
             gestureRef={orbitGestureRef}
             controlsRef={orbitControlsRef}

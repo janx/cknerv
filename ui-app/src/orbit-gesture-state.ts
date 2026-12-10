@@ -239,8 +239,9 @@ export function settleOrbitCameraFrame(
  * Whether the Cell picker should skip hover probes for the frame that just
  * settled: the camera is moving, or a gesture that has already moved it is
  * still held (a paused drag keeps its suspension until release, so the drag
- * resumes without a rebuild). Automation — a route flight — is the third
- * source, and is OR'd in by the caller from the camera controller's own flag.
+ * resumes without a rebuild). Automation — a route flight, or the stage's own
+ * fit or HOME flight (T42) — is the third source, and is OR'd in by the
+ * caller from the flags the two camera controllers publish.
  */
 export function orbitCameraSuspendsPicking(state: OrbitGestureState): boolean {
   return state.cameraMoving || (state.active && state.revisionNoted);
@@ -306,14 +307,16 @@ export function wheelDollyLandingResync(
  * un-moved press: picking must keep answering a still hand, but the sampler
  * is asking "may these frames be counted", and a press is the opening of a
  * gesture whose frames it must not count — so the window closes at the press
- * rather than one settled frame after the first change. Route automation is
- * the third source and is OR'd in by the caller, as for picking.
+ * rather than one settled frame after the first change. Automation — a route
+ * flight, or the stage's own fit or HOME flight — is the third source and is
+ * OR'd in by the caller, as for picking.
  *
  * Bounded by construction, and no longer by the controls' own threshold: the
- * tail decays geometrically (`dampingFactor` 0.08, so the pending delta
- * shrinks by 8% an update) and the window closes three frames after the drift
- * it produces falls under a pixel — frame 19 to 66 after a release of 0.02 to
- * 1.0 radians, where `change` itself ran for 104 to 151
+ * tail decays geometrically (the pending delta shrinks by 8 % per sixtieth of
+ * a second — `orbitDampingForDelta` writes the controls' `dampingFactor` for
+ * each frame's length, T39) and the window closes three frames after the
+ * drift it produces falls under a pixel — frame 19 to 66 at 60 Hz after a
+ * release of 0.02 to 1.0 radians, where `change` itself ran for 104 to 151
  * (`__tests__/orbit-camera-drift.test.ts` plays the curve out). Only a hand
  * that never lets go keeps it open.
  */
