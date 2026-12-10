@@ -16,12 +16,13 @@ import CellDetailPanel, {
 } from './hud/CellDetailPanel';
 import { CELL_CARD_ACCENT, HUD_COLORS, HUD_FONTS, HUD_MOTION, rgba } from './hud/hudTheme';
 import { useReducedMotion } from './hud/useReducedMotion';
-import { formatAge, formatOutpoint } from './hud/cellFormat';
+import { formatOutpoint } from './hud/cellFormat';
 import {
   clearCellPortraitCardOrigin,
   setCellPortraitCardOrigin,
 } from './hud/cellPortraitInsetChannel';
 import {
+  CellChipAge,
   CellConstellationLeaders,
   CellNameChip,
   CellReticle,
@@ -677,11 +678,12 @@ function CellInspectionOverlay(props: CellInspectionOverlayProps) {
 
   // How long it has stood, which nothing in the register says — the reading the
   // register's masthead used to carry, on the chip that carries the identity
-  // now. Composition backfill emits `born_at_ms` 0 for Cells born before the
-  // retained window; an epoch-relative age would read as decades, so those
-  // carry the lamp alone.
+  // now. It ticks, in a leaf on the HUD clock (`CellChipAge`), so the second
+  // turning renders that span and nothing else of the card. Composition
+  // backfill emits `born_at_ms` 0 for Cells born before the retained window;
+  // an epoch-relative age would read as decades, so those carry the lamp alone.
   const lifetime = useMemo(
-    () => (cell.born_at_ms > 0 ? `AGE ${formatAge(cell.born_at_ms, Date.now())}` : ''),
+    () => (cell.born_at_ms > 0 ? <CellChipAge bornAtMs={cell.born_at_ms} /> : null),
     [cell.born_at_ms],
   );
   const live = !(cell.death_at_ms && cell.death_at_ms > 0);

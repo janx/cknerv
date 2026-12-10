@@ -111,6 +111,25 @@ export function formatAge(bornAtMs: number, nowMs: number): string {
   return `${sec}S`;
 }
 
+/** The widest age `formatAge` can print in the TIER it is printing in now, in
+ *  characters: `59S` under a minute, `59M 59S` under an hour, `23H 59M` under a
+ *  day, and past one the day count's own digits with `D 23H`.
+ *
+ *  A box sized to this holds still for the whole tier while the age ticks
+ *  inside it, and grows once, at the turn into the next — which is what lets a
+ *  ticking age sit in a measured box (the cell chip is an obstacle the
+ *  constellation walks around) without asking the walk again every second.
+ *  Characters rather than pixels because the readers that reserve it print in
+ *  the mono face, where the two are one measurement. */
+export function formatAgeTierChars(bornAtMs: number, nowMs: number): number {
+  const s = Math.floor(Math.max(0, nowMs - bornAtMs) / 1000);
+  const d = Math.floor(s / 86400);
+  if (d > 0) return String(d).length + 'D 23H'.length;
+  if (s >= 3600) return '23H 59M'.length;
+  if (s >= 60) return '59M 59S'.length;
+  return '59S'.length;
+}
+
 /** The HUD's one byte-size family — `102 B`, `6,947 B` — grouped with the
  *  locale pinned so the figure cannot drift with the viewer's runtime.
  *

@@ -1,6 +1,12 @@
-import { cleanup, render } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
-import { CellConstellationLeaders } from '../../../src/components/hud/CellConstellationMarks';
+import { act, cleanup, render } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  CellChipAge,
+  CellConstellationLeaders,
+  CellNameChip,
+  chipAgeReserve,
+} from '../../../src/components/hud/CellConstellationMarks';
+import { HUD_CLOCK_TICK_MS, resetHudClockForTest } from '../../../src/components/hud/hudClock';
 import {
   commitConstellationFrame,
   createCellConstellationHandles,
@@ -109,5 +115,72 @@ describe('a leader that is only a fallback says so', () => {
       '[data-cell-leader-degraded="true"] [data-cell-leader-stroke="over"]{stroke-dasharray:4 3}',
     );
     expect(sheet).not.toContain('[data-cell-leader-stroke="under"]{stroke-dasharray');
+  });
+});
+
+// The chip's AGE (report B, B-12): taken once at selection, it read `AGE 7S`
+// beside a lit LIVE lamp two minutes later. A leaf on the HUD clock now, in a
+// box that keeps the widest age of its tier, so the chip — an obstacle the
+// constellation walks around — keeps one width while the second turns. jsdom
+// lays nothing out: the box is read where it is written, its reserve.
+describe('the chip\'s AGE ticks, in a box that does not', () => {
+  afterEach(() => {
+    resetHudClockForTest();
+    vi.useRealTimers();
+  });
+
+  function chipBornSecondsAgo(seconds: number) {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-10T10:00:00Z'));
+    const born = Date.now() - seconds * 1000;
+    const view = render(
+      <CellNameChip
+        handles={createCellConstellationHandles()}
+        id="6035592446766614"
+        outpoint="0xf874…0433371c#0"
+        live
+        lifetime={<CellChipAge bornAtMs={born} />}
+        onClose={() => {}}
+      />,
+    );
+    const age = () => view.container.querySelector<HTMLElement>('[data-cell-chip-age]')!;
+    const tick = () => act(() => { vi.advanceTimersByTime(HUD_CLOCK_TICK_MS); });
+    return { age, tick };
+  }
+
+  it('reserves the widest age of its tier: one ch and one tracking per character after AGE', () => {
+    expect(chipAgeReserve(3)).toBe('calc(7 * (1ch + 0.9px))');      // AGE 59S
+    expect(chipAgeReserve(7)).toBe('calc(11 * (1ch + 0.9px))');     // AGE 59M 59S
+  });
+
+  it('ticks with the clock, and keeps its box for the whole minute', () => {
+    const { age, tick } = chipBornSecondsAgo(7);
+    expect(age().textContent).toBe('AGE 7S');
+    const reserve = age().style.minWidth;
+    const reserves = new Set<string>();
+    for (let second = 8; second <= 59; second += 1) {
+      tick();
+      expect(age().textContent).toBe(`AGE ${second}S`);
+      reserves.add(age().style.minWidth);
+    }
+    // `7S` to `59S` grew a character and the box did not.
+    expect([...reserves]).toEqual([reserve]);
+    // …and it grows once, at the turn into the minutes, then holds again.
+    tick();
+    expect(age().textContent).toBe('AGE 1M 0S');
+    const minutes = age().style.minWidth;
+    expect(minutes).not.toBe(reserve);
+    for (let second = 1; second <= 30; second += 1) tick();
+    expect(age().textContent).toBe('AGE 1M 30S');
+    expect(age().style.minWidth).toBe(minutes);
+  });
+
+  it('stands inside the state line, so the chip\'s own items keep the rules they had', () => {
+    const { age } = chipBornSecondsAgo(7);
+    const chip = age().closest<HTMLElement>('[data-cell-name-chip]')!;
+    // The reserve is the leaf's, one level in: no item of the chip itself
+    // gains a measure (the phone's rule — only the outpoint gives way).
+    expect(age().parentElement?.parentElement).toBe(chip);
+    for (const item of Array.from(chip.children) as HTMLElement[]) expect(item.style.minWidth).toBe('');
   });
 });

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   formatCkb, midTruncate, formatOutpoint,
-  formatAge, formatBlockRef, formatDataSize, formatExactCkb, formatFeeShannons,
+  formatAge, formatAgeTierChars, formatBlockRef, formatDataSize, formatExactCkb, formatFeeShannons,
   formatLockKind, formatAssetKind,
   formatScriptIdentity, formatWallClock, scriptIdentityColor,
   LOCK_COLORS, ASSET_COLORS,
@@ -53,6 +53,22 @@ describe('cellFormat — new helpers', () => {
     expect(formatAge(0, 45 * 1000)).toBe('45S');
     expect(formatAge(0, 2 * 86400_000 + 5 * 3600_000)).toBe('2D 5H');
     expect(formatAge(100, 50)).toBe('0S'); // clamps negatives
+  });
+  it('formatAgeTierChars is the widest age of the tier an age is in, and never short of it', () => {
+    const at = (seconds: number) => formatAgeTierChars(0, seconds * 1000);
+    expect([at(0), at(7), at(59)]).toEqual([3, 3, 3]);                  // 59S
+    expect([at(60), at(9 * 60 + 9), at(3599)]).toEqual([7, 7, 7]);      // 59M 59S
+    expect([at(3600), at(5 * 3600), at(86399)]).toEqual([7, 7, 7]);     // 23H 59M
+    expect([at(86400), at(9 * 86400 + 3600)]).toEqual([6, 6]);          // 9D 23H
+    expect([at(10 * 86400), at(400 * 86400)]).toEqual([7, 8]);          // the day count's own digits
+    expect(formatAgeTierChars(100, 50)).toBe(3);                        // clamps negatives
+    // The room is never short of what the tier prints, at every second of a
+    // day and at the turn of every day after it: a box sized to it holds still.
+    const short: string[] = [];
+    const check = (s: number) => { if (formatAge(0, s * 1000).length > at(s)) short.push(formatAge(0, s * 1000)); };
+    for (let s = 0; s < 2 * 86400; s += 1) check(s);
+    for (let d = 2; d < 1200; d += 7) { check(d * 86400); check(d * 86400 + 86399); }
+    expect(short).toEqual([]);
   });
   it('formatDataSize states an exact byte count, grouped and locale-pinned', () => {
     expect(formatDataSize(0)).toBe('0 B');

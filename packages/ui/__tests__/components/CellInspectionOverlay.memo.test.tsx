@@ -27,6 +27,7 @@ vi.mock('../../src/components/hud/CellDetailPanel', async (importOriginal) => {
 import CellInspectionOverlay, {
   createCellInspectionHandles,
 } from '../../src/components/CellInspectionOverlay';
+import { HUD_CLOCK_TICK_MS, resetHudClockForTest } from '../../src/components/hud/hudClock';
 
 afterEach(() => {
   cleanup();
@@ -92,5 +93,28 @@ describe('CellInspectionOverlay memo', () => {
     // …and holds again while that readout keeps its identity.
     act(() => { rerender(<Host tick={2} navigation={navigation} />); });
     expect(panelRenders.count).toBe(2);
+  });
+
+  it('lets a minute of the HUD clock age the chip and reach nothing else of the card (report B, B-12)', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-10T10:00:00Z'));
+    try {
+      const young: Cell = { ...cell, born_at_ms: Date.now() - 7_000 };
+      const { container } = render(
+        <CellInspectionOverlay handles={handles} cell={young} recentLinks={recentLinks} causalNavigation={null} onClose={onClose} />,
+      );
+      const age = () => container.querySelector('[data-cell-chip-age]')?.textContent;
+      expect(age()).toBe('AGE 7S');
+      expect(panelRenders.count).toBe(1);
+      for (let second = 1; second <= 60; second += 1) {
+        act(() => { vi.advanceTimersByTime(HUD_CLOCK_TICK_MS); });
+      }
+      // The age moved with the clock, in its own leaf; the dossier never heard it.
+      expect(age()).toBe('AGE 1M 7S');
+      expect(panelRenders.count).toBe(1);
+    } finally {
+      resetHudClockForTest();
+      vi.useRealTimers();
+    }
   });
 });

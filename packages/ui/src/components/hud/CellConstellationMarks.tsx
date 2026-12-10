@@ -1,4 +1,4 @@
-import { type CSSProperties, useId, useLayoutEffect, useRef } from 'react';
+import { type CSSProperties, type ReactNode, useId, useLayoutEffect, useRef } from 'react';
 import {
   CONSTELLATION_RETICLE_PX,
   type ConstellationSlot,
@@ -18,6 +18,8 @@ import {
   rgba,
 } from './hudTheme';
 import { CloseButton, StatusLamp } from './primitives';
+import { formatAge, formatAgeTierChars } from './cellFormat';
+import { useHudClockSelector } from './hudClock';
 
 /** What each leader says about itself. The module tag rides the LINE now and
  *  not the panel's head (the user's direction of 2026-09-10: 「有提示连接线连到
@@ -152,6 +154,44 @@ export function CellReticle({ handles }: { handles: CellConstellationHandles }) 
   );
 }
 
+/** The tracking of the chip's state line — the lamp and the AGE beside it —
+ *  read in ONE place by the letters and by the room reserved for them, so the
+ *  two cannot disagree about how wide a character is. */
+const CHIP_STATE_TRACKING = { letterSpacing: 0.9 } as const;
+
+const CHIP_AGE_PREFIX = 'AGE ';
+
+/** The room the chip's AGE stands in: the widest age of its tier (see
+ *  `formatAgeTierChars`) after `AGE `, in the mono face the chip prints in —
+ *  one `ch` per character, plus the tracking every character carries. */
+export function chipAgeReserve(chars: number): string {
+  return `calc(${CHIP_AGE_PREFIX.length + chars} * (1ch + ${CHIP_STATE_TRACKING.letterSpacing}px))`;
+}
+
+/** How long the Cell has stood, ticking (report B, B-12).
+ *
+ *  The age used to be taken once, when the Cell was selected, so a Cell born a
+ *  block ago read `AGE 7S` beside a lit LIVE lamp and still read `AGE 7S` two
+ *  minutes later — a frozen second-count next to a live lamp reads as a stalled
+ *  instrument. It is a leaf on the HUD's one wall clock now: this span, and
+ *  nothing else of the card, renders when the second turns.
+ *
+ *  ⚠️ AND IT TICKS IN A BOX THAT DOES NOT. The chip is an obstacle the
+ *  constellation walks around, measured by a ResizeObserver; an age whose
+ *  width followed its digits would re-ask the walk every time `9S` became
+ *  `10S`. The span reserves the widest age of the tier it is in, so the chip
+ *  keeps one width for a whole tier and grows once, at the turn into the
+ *  next. */
+export function CellChipAge({ bornAtMs }: { bornAtMs: number }) {
+  const age = useHudClockSelector((clock) => formatAge(bornAtMs, clock));
+  const chars = useHudClockSelector((clock) => formatAgeTierChars(bornAtMs, clock));
+  return (
+    <span data-cell-chip-age style={{ minWidth: chipAgeReserve(chars) }}>
+      {`${CHIP_AGE_PREFIX}${age}`}
+    </span>
+  );
+}
+
 /**
  * The cell's own name, on the cell.
  *
@@ -174,7 +214,9 @@ export function CellNameChip({
   id: number | string;
   outpoint: string;
   live: boolean;
-  lifetime: string;
+  /** What stands after the lamp: the overlay hands it `CellChipAge`, a leaf on
+   *  the HUD clock, or nothing for a Cell born before the retained window. */
+  lifetime: ReactNode;
   onClose: () => void;
   /** A phone's stage width (O-21): the chip stands no wider, its outpoint —
    *  the long middle, and the one fact the reading plate also carries — gives
@@ -272,7 +314,7 @@ export function CellNameChip({
           alignItems: 'center',
           gap: 5,
           color: live ? HUD_COLORS.nominal : HUD_COLORS.ember, fontSize: HUD_TYPE.section,
-          letterSpacing: 0.9,
+          ...CHIP_STATE_TRACKING,
         }}
       >
         <StatusLamp color={live ? HUD_COLORS.nominal : HUD_COLORS.ember} lit={live} size={5.5} />
