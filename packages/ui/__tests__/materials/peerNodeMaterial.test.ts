@@ -20,7 +20,12 @@ import {
   PEER_CLOUD_SIGHTED_DARK_TONE,
   PEER_CLOUD_SIGHTED_TONE,
   type PeerCloudTone,
+  writeColonyHoverUniforms,
 } from '../../src/materials/peerNodeMaterial';
+import {
+  makeStageHoverSlots,
+  stepStageHover,
+} from '../../src/derives/stageAnswer.derive';
 import {
   makeShockwaveUniforms,
   SHOCKWAVE_SLOTS,
@@ -456,6 +461,48 @@ describe('a hovered peer answers', () => {
     expect(measured.vertexShader).toContain(
       `* (1.0 + ${MEASURED_HOVER_EXTENT.toFixed(2)} * vHover)`,
     );
+  });
+
+  // H-4: the peer the file argues for above widened by 18 % in one frame and
+  // shrank back in one — an answer that reads as a glitch. The weight is eased
+  // on the stage's one clock now, and the peer the pointer left keeps its own
+  // position while it falls.
+  it('eases its answer in and out on the stage\'s one clock, never in a frame', () => {
+    const measured = makeMeasuredPeerHalosMaterial();
+    expect(measured.uniforms.uHoverFade.value).toBeInstanceOf(THREE.Vector4);
+    expect(measured.uniforms.uHoverFade.value.w).toBe(0);
+    expect(measured.vertexShader).toContain('uniform vec4 uHoverFade;');
+    expect(measured.vertexShader).toContain('distance(local.xyz, uHoverFade.xyz)');
+
+    // The writer copies both slots, position and weight, into the two vectors.
+    const slots = makeStageHoverSlots();
+    stepStageHover(slots, 'A', [1, 2, 3], 1 / 60);
+    writeColonyHoverUniforms(
+      measured.uniforms.uHover.value,
+      measured.uniforms.uHoverFade.value,
+      slots,
+    );
+    const hover = measured.uniforms.uHover.value as THREE.Vector4;
+    expect([hover.x, hover.y, hover.z]).toEqual([1, 2, 3]);
+    expect(hover.w).toBeGreaterThan(0);
+    expect(hover.w).toBeLessThan(0.2);
+
+    // …and the belt's own frame loop is what runs it: the weight is stepped
+    // through `stepStageHover`, reduced motion included, and never set.
+    const colony = readFileSync(
+      resolve(process.cwd(), 'src/components/ColonyNodes.tsx'),
+      'utf8',
+    ).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    const belt = colony.slice(
+      colony.indexOf('function MeasuredPeerHalos('),
+      colony.indexOf('function MeasuredNode('),
+    );
+    expect(belt).toContain(
+      'stepStageHover(slots, id ?? null, node?.pos, dt, LIVE.time.reduced)',
+    );
+    expect(belt).toContain('writeColonyHoverUniforms(');
+    expect(belt).not.toMatch(/hover\.w\s*=/);
+    expect(belt).not.toMatch(/hover\.set\(/);
   });
 
   it('lights one peer and leaves the belt alone', () => {

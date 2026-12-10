@@ -74,6 +74,7 @@ import {
   makeMeasuredPeerHalosMaterial,
   makePeerCloudMaterial,
   peerCloudHitRadius,
+  writeColonyHoverUniforms,
   PEER_CLOUD_ADVERTISED_TONE,
   PEER_CLOUD_SIGHTED_DARK_TONE,
   PEER_CLOUD_SIGHTED_TONE,
@@ -97,6 +98,11 @@ import {
   type PeerNodeTier,
 } from './peerHoverWord';
 import { stageHeld } from './stageHeldWord';
+import {
+  makeStageHoverSlots,
+  stepStageHover,
+  type StageHoverSlots,
+} from '../derives/stageAnswer.derive';
 
 // Measured core: bright, saturated, larger than the ghost haze.
 const MEASURED_SIZE = 1.4;
@@ -929,9 +935,17 @@ function MeasuredPeerHalos({
   // properties; this reads it, because the belt's LIGHT is drawn here and its
   // hit targets are drawn there.
   const hoverIdRef = useRef<string | undefined>(undefined);
+  const hoverListRef = useRef<NetworkNode[] | null>(null);
+  const hoverNodeRef = useRef<NetworkNode | undefined>(undefined);
+  // ⭐ THE ANSWER EASES, IT DOES NOT STEP. A peer that widened by 18 % in one
+  // frame and shrank back in one read as a glitch rather than as an answer, so
+  // the weight rises and falls on the stage's one clock (`stepStageHover`), and
+  // the peer the pointer just left keeps its own position while it falls.
+  const hoverSlotsRef = useRef<StageHoverSlots | null>(null);
+  if (hoverSlotsRef.current === null) hoverSlotsRef.current = makeStageHoverSlots();
 
   // The single frame subscriber the whole measured belt now costs.
-  useSimFrame(() => {
+  useSimFrame((_, dt) => {
     material.uniforms.uTime.value = simClock.elapsedSec;
     material.uniforms.uContextEnergy.value = contextEnergyRef?.current ?? 1;
     material.uniforms.uCompressDepth.value = LIVE.delivery.compressDepth;
@@ -940,21 +954,26 @@ function MeasuredPeerHalos({
     const id = peerNodeHoverTier(canvas) === 'measured'
       ? peerNodeHoverId(canvas)
       : undefined;
-    if (id === hoverIdRef.current) return;
-    hoverIdRef.current = id;
-    const hover = material.uniforms.uHover.value as THREE.Vector4;
-    // ⭐ POSITION, NOT INDEX: a roster round re-cuts `measured` and an index
-    // does not survive one, so a lane written at hover time could hand a
-    // departing peer's light to whoever inherited its slot — the hazard
-    // `stampPeerLaunches` is keyed by id for.
-    const node = id === undefined
-      ? undefined
-      : measured.find((candidate) => candidate.peer?.node_id === id);
-    if (node === undefined) {
-      hover.w = 0;
-      return;
+    if (id !== hoverIdRef.current || measured !== hoverListRef.current) {
+      hoverIdRef.current = id;
+      hoverListRef.current = measured;
+      // ⭐ POSITION, NOT INDEX: a roster round re-cuts `measured` and an index
+      // does not survive one, so a lane written at hover time could hand a
+      // departing peer's light to whoever inherited its slot — the hazard
+      // `stampPeerLaunches` is keyed by id for.
+      hoverNodeRef.current = id === undefined
+        ? undefined
+        : measured.find((candidate) => candidate.peer?.node_id === id);
     }
-    hover.set(node.pos[0], node.pos[1], node.pos[2], 1);
+    const node = hoverNodeRef.current;
+    const slots = hoverSlotsRef.current!;
+    if (stepStageHover(slots, id ?? null, node?.pos, dt, LIVE.time.reduced)) {
+      writeColonyHoverUniforms(
+        material.uniforms.uHover.value as THREE.Vector4,
+        material.uniforms.uHoverFade.value as THREE.Vector4,
+        slots,
+      );
+    }
   });
 
   return (

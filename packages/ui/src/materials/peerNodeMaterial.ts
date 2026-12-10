@@ -13,6 +13,7 @@ import {
   COMPRESS_RELEASE_S,
 } from '../derives/peers.derive';
 import { CELL_HOVER_FOCUS } from '../derives/cellInteraction.derive';
+import type { StageHoverSlots } from '../derives/stageAnswer.derive';
 
 /**
  * Shared fragment response for the P2P brightness shockwave. Passive context
@@ -523,6 +524,48 @@ export const MEASURED_HOVER_FOCUS = CELL_HOVER_FOCUS;
 export const MEASURED_HOVER_EXTENT = 0.18;
 
 /**
+ * The hover a colony draw reads: two positions and two weights, one uniform
+ * each — the mark under the pointer (`uHover`, rising) and the mark it left
+ * (`uHoverFade`, falling at its own position). See `StageHoverSlots` for why
+ * one slot cannot hand a hover from one mark to the next without a step.
+ *
+ * The weights are eased on the CPU by `stepStageHover` (one frame loop, one
+ * clock, `STAGE_ANSWER_RATE`); the program only asks which of the two, if
+ * either, is this instance.
+ */
+export function makeColonyHoverUniforms(): {
+  uHover: { value: THREE.Vector4 };
+  uHoverFade: { value: THREE.Vector4 };
+} {
+  return {
+    uHover: { value: new THREE.Vector4(0, 0, 0, 0) },
+    uHoverFade: { value: new THREE.Vector4(0, 0, 0, 0) },
+  };
+}
+
+/** Copy a tier's two hover slots into its two uniforms' values. */
+export function writeColonyHoverUniforms(
+  hover: THREE.Vector4,
+  hoverFade: THREE.Vector4,
+  slots: StageHoverSlots,
+): void {
+  const { on, off } = slots;
+  hover.set(on.x, on.y, on.z, on.w);
+  hoverFade.set(off.x, off.y, off.z, off.w);
+}
+
+/** GLSL: how hovered the mark standing at `point` is — the sum of the two
+ *  slots that name it, which at most one ever does, capped at 1. `point` is in
+ *  the frame the published positions are (the colony's own, never the
+ *  world's: the colony turns under its group). */
+export function colonyHoverAtGlsl(point: string): string {
+  const match = MEASURED_HOVER_MATCH_WU.toFixed(2);
+  return `min(1.0,
+          uHover.w * (1.0 - step(${match}, distance(${point}, uHover.xyz)))
+          + uHoverFade.w * (1.0 - step(${match}, distance(${point}, uHoverFade.xyz))))`;
+}
+
+/**
  * ⟨D-7⟩ The view depth (world units) at which the measured halo begins to roll
  * off. The billboard's extent is a world size, so its on-screen size grows as
  * `1/viewDepth`: at `minDistance` 4 a single 8.4 wu halo is a full-screen
@@ -569,10 +612,11 @@ export function makeMeasuredPeerHalosMaterial(
     uniforms: {
       uTime: { value: 0 },
       uContextEnergy: { value: 1 },
-      // xyz: the hovered peer's world position. w: whether one is hovered at
-      // all. One uniform for a belt of twelve, written from the frame loop
-      // off the canvas's own hover word — no re-render, no attribute upload.
-      uHover: { value: new THREE.Vector4(0, 0, 0, 0) },
+      // xyz: the hovered peer's position in the belt's own frame. w: how far
+      // its answer has come, eased from the frame loop off the canvas's own
+      // hover word — no re-render, no attribute upload — beside the peer the
+      // pointer just left, still falling (`uHoverFade`).
+      ...makeColonyHoverUniforms(),
       // ⟨D-7⟩ view depth at which the halo starts rolling off; see MEASURED_HALO_NEAR_DEPTH.
       uHaloNearDepth: { value: MEASURED_HALO_NEAR_DEPTH },
       ...makeCompressionUniforms(),
@@ -605,6 +649,7 @@ export function makeMeasuredPeerHalosMaterial(
       uniform float uTime;
       uniform float uCompressDepth;
       uniform vec4 uHover;
+      uniform vec4 uHoverFade;
       uniform float uHaloNearDepth;
       ${SHOCKWAVE_UNIFORMS_GLSL}
 
@@ -633,11 +678,12 @@ export function makeMeasuredPeerHalosMaterial(
         // Comparing those two matched for about one frame after boot and
         // never again, which is exactly what the first live capture measured:
         // hover and rest inside the belt's own rotation noise.
+        //
+        // The weight is the ANSWER, not a flag: it rises from 0 under the
+        // pointer and falls back after it, so the +18 % and the light below
+        // arrive and leave on the stage's one clock instead of in a frame.
         vec4 local = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-        vHover = uHover.w * (1.0 - step(
-          ${MEASURED_HOVER_MATCH_WU.toFixed(2)},
-          distance(local.xyz, uHover.xyz)
-        ));
+        vHover = ${colonyHoverAtGlsl('local.xyz')};
         float expand = 1.0 + min(1.0, vShockwave) * uShockwaveSizeBoost;
         // The held breath: the extent draws in over the charge window before
         // this peer's hop leaves and lets go after. It rides ON the wave's
