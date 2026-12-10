@@ -293,6 +293,20 @@ describe('HudOverlay wiring', () => {
     expect(APP_SOURCE).not.toContain('<NetworkAtlasOrbit');
   });
 
+  it('says the stage is held from a drag\'s first move to its release, on the canvas', () => {
+    // The derive and the word are tested in `@cknerv/ui`; what only this file
+    // can show is that the app writes them, at the two moments it sees. The
+    // canvas and not R3F's wrapper: OrbitControls takes no pointer capture.
+    const travel = APP_SOURCE.match(/const noteTravel = \(event: PointerEvent\) => \{[\s\S]*?\n    \};/)?.[0] ?? '';
+    expect(travel).toContain('if (noteOrbitPointerMove(gesture, event.clientX, event.clientY)) {');
+    expect(travel).toContain('applyStageHeld(cellGalaxyCanvasRef.current, orbitGestureHeld(gesture))');
+    const release = APP_SOURCE.match(/const noteRelease = \(\) => \{[\s\S]*?\n    \};/)?.[0] ?? '';
+    expect(release).toContain('applyStageHeld(cellGalaxyCanvasRef.current, false)');
+    expect(release).toContain('releaseOrbitDeadZone()');
+    expect(APP_SOURCE).toContain("window.addEventListener('pointerup', noteRelease, true);");
+    expect(APP_SOURCE).toContain("window.addEventListener('pointercancel', noteRelease, true);");
+  });
+
   it('suspends Cell hover on camera motion the hand is not making', () => {
     // The damping tail after a release and a route flight both move the
     // camera with no gesture in progress. One sentinel settles the verdict

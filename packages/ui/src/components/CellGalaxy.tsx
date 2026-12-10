@@ -166,6 +166,7 @@ import {
   markPeerNodeHover,
   peerNodeHovered,
 } from './peerHoverWord';
+import { stageHeld } from './stageHeldWord';
 
 // ---------------------------------------------------------------------------
 // Portable block trigger shape retained for overlay consumers. CellGalaxy uses
@@ -677,6 +678,7 @@ export function CkbNodeAnchor({
       canvas.dataset.cellPickerHover !== undefined,
       canvas.dataset.cellCausalNavigationHover !== undefined,
       peerNodeHovered(canvas),
+      stageHeld(canvas),
     );
   };
 
@@ -690,6 +692,7 @@ export function CkbNodeAnchor({
       canvas.dataset.cellPickerHover !== undefined,
       canvas.dataset.cellCausalNavigationHover !== undefined,
       false,
+      stageHeld(canvas),
     );
   }, [gl, id]);
   // All three of the anchor's surfaces — halo, wireframe, translucent fill —

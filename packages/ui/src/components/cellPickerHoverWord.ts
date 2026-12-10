@@ -18,6 +18,7 @@
  */
 import { cellCanvasCursor } from '../derives/cellInteraction.derive';
 import { peerNodeHovered } from './peerHoverWord';
+import { stageHeld } from './stageHeldWord';
 
 /** Publish (or retract, with `null`) the picker's hover word and resolve the
  *  shared cursor. Returns whether the DOM was touched at all. */
@@ -39,6 +40,7 @@ export function applyCellPickerHover(
     id !== null,
     canvas.dataset.cellCausalNavigationHover !== undefined,
     peerNodeHovered(canvas),
+    stageHeld(canvas),
   );
   if (canvas.style.cursor !== cursor) {
     canvas.style.cursor = cursor;

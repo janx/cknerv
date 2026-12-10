@@ -203,12 +203,23 @@ export function cellFocusTarget(
   return 0;
 }
 
-/** Resolve the shared canvas cursor from independent scene interaction layers. */
+/**
+ * Resolve the shared canvas cursor from independent scene interaction layers.
+ *
+ * A HELD stage wins over every hover: from the move that turns a press into a
+ * drag until the release, the hand has the galaxy, and a Cell or a peer
+ * passing under it is not something it can press (D-2). At rest the arrow
+ * stays — a permanent hand over most of the page would be louder than the
+ * calm HUD — and a pickable entity under the pointer says `pointer`, as it
+ * always did.
+ */
 export function cellCanvasCursor(
   cellPickerOwnsCursor: boolean,
   causalNavigationOwnsCursor: boolean,
   networkPeerOwnsCursor: boolean,
-): '' | 'pointer' {
+  stageHeld: boolean,
+): '' | 'pointer' | 'grabbing' {
+  if (stageHeld) return 'grabbing';
   return !cellPickerOwnsCursor
     && !causalNavigationOwnsCursor
     && !networkPeerOwnsCursor

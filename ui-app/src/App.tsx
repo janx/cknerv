@@ -22,6 +22,7 @@ import { OrbitControls, Stars } from '@react-three/drei';
 import * as THREE from 'three';
 import {
   AdaptiveQualityController,
+  applyStageHeld,
   beginBootPhase,
   BootFrameSentinel,
   BootViewSentinel,
@@ -180,6 +181,7 @@ import {
   noteOrbitPointerDown,
   noteOrbitPointerMove,
   orbitCameraSuspendsPicking,
+  orbitGestureHeld,
   orbitGestureSuppressesPointerAction,
   orbitInMotion,
   settleOrbitCameraFrame,
@@ -586,22 +588,32 @@ export default function App({
       );
       holdOrbitDeadZone();
     };
+    // THE STAGE SAYS IT IS HELD (D-2), at the two moments this listener
+    // sees: the move that turns a press into a drag, and the release. The
+    // word goes on the canvas, where the cursor is decided — OrbitControls
+    // takes no pointer capture, so the element under the pointer answers for
+    // it through the whole drag (`stageHeldWord.ts`). Rest is untouched.
     const noteTravel = (event: PointerEvent) => {
       if (noteOrbitPointerMove(gesture, event.clientX, event.clientY)) {
         releaseOrbitDeadZone();
+        if (cellGalaxyCanvasRef.current) applyStageHeld(cellGalaxyCanvasRef.current, orbitGestureHeld(gesture));
       }
+    };
+    const noteRelease = () => {
+      releaseOrbitDeadZone();
+      if (cellGalaxyCanvasRef.current) applyStageHeld(cellGalaxyCanvasRef.current, false);
     };
     // A press that never reached the scene still has to give the camera back:
     // OrbitControls reports no gesture end for one, so the pointer does.
     window.addEventListener('pointerdown', notePress, true);
     window.addEventListener('pointermove', noteTravel, true);
-    window.addEventListener('pointerup', releaseOrbitDeadZone, true);
-    window.addEventListener('pointercancel', releaseOrbitDeadZone, true);
+    window.addEventListener('pointerup', noteRelease, true);
+    window.addEventListener('pointercancel', noteRelease, true);
     return () => {
       window.removeEventListener('pointerdown', notePress, true);
       window.removeEventListener('pointermove', noteTravel, true);
-      window.removeEventListener('pointerup', releaseOrbitDeadZone, true);
-      window.removeEventListener('pointercancel', releaseOrbitDeadZone, true);
+      window.removeEventListener('pointerup', noteRelease, true);
+      window.removeEventListener('pointercancel', noteRelease, true);
     };
   }, [holdOrbitDeadZone, releaseOrbitDeadZone]);
   const forceRenderStats = useMemo(() => (

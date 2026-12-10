@@ -96,6 +96,7 @@ import {
   peerNodeHovered,
   type PeerNodeTier,
 } from './peerHoverWord';
+import { stageHeld } from './stageHeldWord';
 
 // Measured core: bright, saturated, larger than the ghost haze.
 const MEASURED_SIZE = 1.4;
@@ -669,6 +670,7 @@ function PickableStagedNodes({
       canvas.dataset.cellPickerHover !== undefined,
       canvas.dataset.cellCausalNavigationHover !== undefined,
       peerNodeHovered(canvas),
+      stageHeld(canvas),
     );
   };
 
@@ -699,6 +701,7 @@ function PickableStagedNodes({
       canvas.dataset.cellPickerHover !== undefined,
       canvas.dataset.cellCausalNavigationHover !== undefined,
       false,
+      stageHeld(canvas),
     );
   }, [gl]);
 
@@ -1013,6 +1016,7 @@ function MeasuredNode({
       canvas.dataset.cellPickerHover !== undefined,
       canvas.dataset.cellCausalNavigationHover !== undefined,
       peerNodeHovered(canvas),
+      stageHeld(canvas),
     );
   };
 
@@ -1025,6 +1029,7 @@ function MeasuredNode({
       canvas.dataset.cellPickerHover !== undefined,
       canvas.dataset.cellCausalNavigationHover !== undefined,
       false,
+      stageHeld(canvas),
     );
   }, [gl, peerId]);
 

@@ -132,6 +132,18 @@ export function noteOrbitPointerMove(
   return true;
 }
 
+/**
+ * The hand HAS the stage: a gesture the controls accepted, carried past the
+ * click tolerance. True from the move that turns the press into a drag
+ * ({@link noteOrbitPointerMove} returning true) until the gesture ends; a
+ * click's wobble never makes it, and neither does a press that landed on the
+ * HUD (the controls never began it). What the stage's cursor says while it is
+ * true is `grabbing` (`cellCanvasCursor`).
+ */
+export function orbitGestureHeld(state: OrbitGestureState): boolean {
+  return state.active && state.dragged;
+}
+
 export function beginOrbitGesture(state: OrbitGestureState): void {
   state.active = true;
   state.dragged = false;

@@ -134,6 +134,8 @@ export * from './geometry/pathRouter';
 // ── Derive helpers (pure data shapers consumed by HUDs) ─────────────
 export * from './derives/cellMorphology.derive';
 export * from './derives/cellInteraction.derive';
+// The stage's held word, which the host writes at a drag's two moments.
+export { applyStageHeld, stageHeld } from './components/stageHeldWord';
 export * from './derives/cellCausalLens.derive';
 export * from './derives/consensusBraid.derive';
 export * from './derives/consensusFlow.derive';

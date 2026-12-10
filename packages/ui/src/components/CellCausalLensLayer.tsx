@@ -29,6 +29,7 @@ import { CONTENT_BANDS } from './hud/cellFormat';
 import { HUD_COLORS, HUD_FONTS, rgba } from './hud/hudTheme';
 import { useReducedMotion } from './hud/useReducedMotion';
 import { peerNodeHovered } from './peerHoverWord';
+import { stageHeld } from './stageHeldWord';
 
 const ARC_SEGMENTS = 18;
 const ENDPOINT_PICK_RADIUS_PX = 10;
@@ -44,6 +45,7 @@ function syncCanvasPointerCursor(canvas: HTMLCanvasElement): void {
     canvas.dataset.cellPickerHover !== undefined,
     canvas.dataset.cellCausalNavigationHover !== undefined,
     peerNodeHovered(canvas),
+    stageHeld(canvas),
   );
 }
 

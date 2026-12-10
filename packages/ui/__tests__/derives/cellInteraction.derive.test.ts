@@ -49,15 +49,28 @@ describe('cell interaction derivation', () => {
   });
 
   it('does not clear a nearer causal endpoint cursor', () => {
-    expect(cellCanvasCursor(false, false, false)).toBe('');
-    expect(cellCanvasCursor(true, false, false)).toBe('pointer');
-    expect(cellCanvasCursor(false, true, false)).toBe('pointer');
-    expect(cellCanvasCursor(true, true, false)).toBe('pointer');
+    expect(cellCanvasCursor(false, false, false, false)).toBe('');
+    expect(cellCanvasCursor(true, false, false, false)).toBe('pointer');
+    expect(cellCanvasCursor(false, true, false, false)).toBe('pointer');
+    expect(cellCanvasCursor(true, true, false, false)).toBe('pointer');
   });
 
   it('keeps the hand while a measured peer owns the hover', () => {
-    expect(cellCanvasCursor(false, false, true)).toBe('pointer');
-    expect(cellCanvasCursor(true, false, true)).toBe('pointer');
+    expect(cellCanvasCursor(false, false, true, false)).toBe('pointer');
+    expect(cellCanvasCursor(true, false, true, false)).toBe('pointer');
+  });
+
+  it('says a held stage is held, over every hover, and leaves rest the arrow', () => {
+    // D-2: the arrow at rest, `grabbing` from the drag's first move to its
+    // release, whatever the pointer passes over meanwhile.
+    for (const picker of [false, true]) {
+      for (const causal of [false, true]) {
+        for (const peer of [false, true]) {
+          expect(cellCanvasCursor(picker, causal, peer, true), `${picker}/${causal}/${peer}`).toBe('grabbing');
+        }
+      }
+    }
+    expect(cellCanvasCursor(false, false, false, false)).toBe('');
   });
 
   it('yields the pointer ray only to flagged peer hit meshes', () => {

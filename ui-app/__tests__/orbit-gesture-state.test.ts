@@ -10,6 +10,7 @@ import {
   noteOrbitPointerDown,
   noteOrbitPointerMove,
   orbitCameraSuspendsPicking,
+  orbitGestureHeld,
   orbitGestureSuppressesPointerAction,
   orbitInMotion,
   settleOrbitCameraFrame,
@@ -42,6 +43,31 @@ describe('orbit gesture state', () => {
 
     endOrbitGesture(state, 100);
     expect(orbitGestureSuppressesPointerAction(state, 100)).toBe(false);
+  });
+
+  it('holds the stage from the move that makes a drag until the gesture ends', () => {
+    const state = createOrbitGestureState();
+    noteOrbitPointerDown(state, 400, 300, 'mouse');
+    beginOrbitGesture(state);
+    // A press, and a click's wobble, are not a hold.
+    expect(orbitGestureHeld(state)).toBe(false);
+    expect(noteOrbitPointerMove(state, 401, 301)).toBe(false);
+    expect(orbitGestureHeld(state)).toBe(false);
+    // The first moment: the move that turns the press into a drag.
+    expect(noteOrbitPointerMove(state, 412, 300)).toBe(true);
+    expect(orbitGestureHeld(state)).toBe(true);
+    expect(noteOrbitPointerMove(state, 460, 310)).toBe(false);
+    expect(orbitGestureHeld(state)).toBe(true);
+    // The second: the release.
+    endOrbitGesture(state, 100);
+    expect(orbitGestureHeld(state)).toBe(false);
+
+    // A press the controls never began — one on the HUD — holds nothing,
+    // however far it travels.
+    const hud = createOrbitGestureState();
+    noteOrbitPointerDown(hud, 400, 300, 'mouse');
+    expect(noteOrbitPointerMove(hud, 600, 300)).toBe(false);
+    expect(orbitGestureHeld(hud)).toBe(false);
   });
 
   it('measures a press with the instrument that made it', () => {
