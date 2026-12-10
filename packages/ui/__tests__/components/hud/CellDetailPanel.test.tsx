@@ -311,6 +311,38 @@ describe('CellDetailPanel', () => {
     expect(cellScanFactAccent(base, 'born')).toBe(HUD_COLORS.orange);
   });
 
+  // C-1 (D-8): a switch re-dresses the card in place. Without its own key the
+  // register kept the last Cell's LIT elements, so every new value was drawn at
+  // full ink on the switch's first frame and faded OUT before the walk lit it
+  // again. jsdom runs no transition, so the reading is identity: a value that
+  // mounted has no start state and is drawn where its style says — dark.
+  it('mounts a new Cell\'s values dark, in elements of their own, never fading the last Cell\'s ink out (C-1)', () => {
+    const performanceNow = vi.spyOn(performance, 'now').mockReturnValue(0);
+    const { container, rerender } = render(<CellDetailPanel cell={base} onClose={() => {}} />);
+    settleScan(performanceNow);
+    const values = () => Array.from(container.querySelectorAll<HTMLElement>(
+      '[data-cell-analysis-register] [data-cell-detail-field] > span:nth-of-type(2), '
+      + '[data-cell-analysis-bytes] [data-cell-detail-field] > span:nth-of-type(2)',
+    ));
+    const lit = values();
+    expect(lit).toHaveLength(6);
+    expect(lit.map((span) => span.style.opacity)).toEqual(['1', '1', '1', '1', '1', '1']);
+
+    rerender(<CellDetailPanel cell={{ ...base, id: base.id + 1 }} onClose={() => {}} />);
+    const arrived = values();
+    expect(arrived).toHaveLength(6);
+    for (const span of arrived) {
+      expect(lit.includes(span), 'a value of the new Cell is the last Cell\'s element').toBe(false);
+      expect(span.style.opacity).toBe('0');
+    }
+    // …and the walk lights them, as on an open — its clock restarted at the
+    // switch, so it is walked a whole walk past it.
+    performanceNow.mockReturnValue(PROBE_STEP_S * 18 * 1000);
+    act(() => { vi.advanceTimersByTime(80); });
+    expect(values().map((span) => span.style.opacity)).toEqual(['1', '1', '1', '1', '1', '1']);
+    performanceNow.mockRestore();
+  });
+
   it('lights the facts top-down through the merged layout, capacity no longer first', () => {
     const performanceNow = vi.spyOn(performance, 'now').mockReturnValue(0);
     const { container } = render(

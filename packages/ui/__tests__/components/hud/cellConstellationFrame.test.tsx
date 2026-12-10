@@ -22,6 +22,7 @@ import {
   resetConstellationSeats,
   setConstellationVisible,
   suspendConstellationFrame,
+  withdrawConstellationPicture,
 } from '../../../src/components/hud/cellConstellationFrame';
 import {
   resetConstellationLock,
@@ -953,6 +954,109 @@ describe('the open waits for its picture', () => {
     );
     // The off-screen test is untouched: it still asks on every frame.
     expect(overlay).toContain('setConstellationVisible(handles, visible);');
+  });
+});
+
+// C-1 (D-8): a cell → cell switch re-dresses the overlay in place, so every
+// plate host was still standing on the LAST Cell's seat and `lastLayout` still
+// named its picture. The held seats drew the new Cell there for the frames its
+// solve took, and a plate they re-measured TRAVELLED from the old seat to the
+// new one when the solve landed. The first visible frame of a switch is the new
+// Cell's own picture, and nothing travels between two Cells.
+describe('a switch plays the one entrance', () => {
+  /** The overlay on `cell.id`, in its order: the layout effect (withdraw,
+   *  forget the root's visibility, hold, invalidate), then the passive one
+   *  (forget the lock and the seats, invalidate). The root was re-armed dark. */
+  function switchSubject(handles: ReturnType<typeof wired>['handles']) {
+    handles.root!.style.opacity = '0';
+    withdrawConstellationPicture(handles);
+    handles.visible = false;
+    holdConstellationReveal(handles);
+    invalidateConstellationFrame(handles);
+    resetConstellationLock(handles.lock);
+    resetConstellationSeats(handles);
+    invalidateConstellationFrame(handles);
+  }
+
+  it('stands the new Cell on its own picture: nothing of the last one is shown, and nothing travels from it', () => {
+    const { handles, hosts } = wired();
+    let clock = 0;
+    handles.seatClock = () => clock;
+    commit(handles, 960, 540);
+    expect(handles.root!.style.opacity).toBe('1');
+    const lastSeats = {
+      analysis: hosts.analysis.style.transform,
+      specimen: hosts.specimen.style.transform,
+    };
+    expect(hosts.analysis.style.visibility).toBe('visible');
+
+    // The new Cell's register is shorter than the last one's — measured as its
+    // content lands, before any solve for it has — and it stands clear of the
+    // last Cell's plates, so a held seat has nothing to withdraw for.
+    handles.panels.analysis.height = 600;
+    switchSubject(handles);
+
+    let tick = 0;
+    const now = () => { tick += 2; return tick; };
+    const frames: { opacity: string; shown: string[]; travelling: boolean; landed: boolean }[] = [];
+    for (let frame = 1; frame < 80; frame += 1) {
+      clock += 1; // inside the flip: the picture, not the deadline, decides
+      const before = handles.connectorKey;
+      setConstellationVisible(handles, true);
+      advanceConstellationFrame(handles, 1500, 300, 1920, 1080, SAFE_TOP, EDGE, [], 0, frame, now);
+      frames.push({
+        opacity: handles.root!.style.opacity,
+        shown: (['analysis', 'specimen'] as const).filter((slot) => hosts[slot].style.visibility !== 'hidden'),
+        travelling: (['analysis', 'specimen'] as const).some((slot) => handles.panels[slot].tween !== null),
+        landed: before === '' && handles.connectorKey !== '',
+      });
+      if (frames.at(-1)!.landed) break;
+    }
+    const landing = frames.findIndex((f) => f.landed);
+    expect(landing).toBeGreaterThan(0);
+    // Until the new picture lands, no plate stands — not on the last Cell's
+    // seats, not anywhere — and the root is dark.
+    for (const f of frames.slice(0, landing)) {
+      expect(f.shown).toEqual([]);
+      expect(f.opacity).toBe('0');
+    }
+    // The landing frame is the first visible one, every plate is on the new
+    // Cell's seat, and none of them is on its way there from the old one.
+    const first = frames[landing];
+    expect(first.opacity).toBe('1');
+    expect(first.shown).toEqual(['analysis', 'specimen']);
+    expect(first.travelling).toBe(false);
+    for (const slot of ['analysis', 'specimen'] as const) {
+      const placement = handles.lastLayout!.placements.find((panel) => panel.slot === slot)!;
+      expect(hosts[slot].style.transform).toBe(`translate3d(${placement.x}px, ${placement.y}px, 0)`);
+      expect(hosts[slot].style.transform).not.toBe(lastSeats[slot]);
+    }
+  });
+
+  it('forgets the last picture and every seat it stood on, and leaves the hosts where they are', () => {
+    const { handles, hosts } = wired();
+    commit(handles, 960, 540);
+    const seat = hosts.analysis.style.transform;
+    withdrawConstellationPicture(handles);
+    expect(handles.lastLayout).toBeNull();
+    expect(handles.lastSpecimen).toBeNull();
+    for (const slot of ['analysis', 'specimen'] as const) {
+      expect(hosts[slot].style.visibility).toBe('hidden');
+      expect(handles.panels[slot].positionedHost).toBeNull();
+      expect(handles.leaders[slot].over?.style.visibility).toBe('hidden');
+    }
+    // A withdrawal is not a move: the transform is the next picture's to write.
+    expect(hosts.analysis.style.transform).toBe(seat);
+  });
+
+  it('is what the overlay does first on a new subject, before it holds the root', () => {
+    const overlay = readFileSync(
+      resolve(process.cwd(), 'src/components/CellInspectionOverlay.tsx'),
+      'utf8',
+    ).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    expect(overlay).toMatch(
+      /useLayoutEffect\(\(\) => \{\s*const root = rootRef\.current;\s*handles\.root = root;\s*if \(root\) rearmCellInspectionEntrance\(root\);\s*withdrawConstellationPicture\(handles\);\s*handles\.visible = false;\s*holdConstellationReveal\(handles\);/,
+    );
   });
 });
 

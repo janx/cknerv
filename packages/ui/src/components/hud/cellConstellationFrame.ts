@@ -871,6 +871,37 @@ export function resetConstellationSeats(handles: CellConstellationHandles): void
   }
 }
 
+/**
+ * ⟨C-1⟩ A NEW SUBJECT STANDS ON NOTHING OF THE LAST ONE.
+ *
+ * The overlay is re-dressed in place on a switch (no remount), so every plate
+ * host is still standing on the last Cell's seat, and `lastLayout` — which
+ * `invalidateConstellationFrame` keeps, because a re-ask of the SAME Cell
+ * wants it — still names the last Cell's picture. Left there, the new Cell
+ * was drawn on the old one's seats for the frames its solve took
+ * (`holdStaleSeats` holds `lastLayout`, and a host still standing counts as
+ * presented), and a plate the held seats re-measured then TRAVELLED from the
+ * old seat to the new one when the solve landed — the one thing that may
+ * never happen between two Cells.
+ *
+ * So a new subject withdraws every plate and forgets the last picture: the
+ * hosts are hidden and unpositioned, the held layout and the portrait's seat
+ * are dropped, and the leaders go down. The first visible frame of a switch
+ * is the new Cell's own picture (or, past the reveal hold's deadline, its
+ * reticle and chip alone), exactly as on an open. Paired with the overlay's
+ * re-armed entrance, a switch plays the one entrance.
+ */
+export function withdrawConstellationPicture(handles: CellConstellationHandles): void {
+  for (const slot of CONSTELLATION_SLOTS) {
+    const panel = handles.panels[slot];
+    setStyleOnChange(panel.host, 'visibility', 'hidden');
+    panel.positionedHost = null;
+  }
+  handles.lastLayout = null;
+  handles.lastSpecimen = null;
+  setLeadersVisible(handles, false);
+}
+
 /** The one place a leader's strokes, endpoint, tag and fallback mark are
  * written. A degraded leader is marked on its group so the injected sheet can
  * dash it without React touching the tree. */

@@ -1,6 +1,7 @@
 import {
   type CSSProperties,
   type ReactNode,
+  Fragment,
   memo,
   useCallback,
   useEffect,
@@ -2487,6 +2488,18 @@ function CellDetailPanel({
       >
         <CellScanSweep plateRef={analysisPlateRef} reduced={reduced} />
 
+        {/* ⟨C-1⟩ THE REGISTER IS THE CELL'S, AND A NEW CELL'S MOUNTS DARK.
+          * The facts and their evidence are keyed by the Cell, as the reader
+          * below is. A switch re-dresses this card in place, and without the
+          * key every value of the new Cell was DRAWN AT FULL INK on the
+          * switch's first frame and faded OUT over `reveal` — its rows had
+          * been lit for the last Cell — before the walk lit it again: the
+          * answer shown, withdrawn and re-revealed. Keyed, the new Cell's
+          * rows mount at the walk's start, dark, and only the walk lights
+          * them, as on an open. The provenance footer is not keyed: it holds
+          * the causal path's BACK / FORWARD, and a keyboard that presses
+          * FORWARD must keep its focus on the Cell it walks to. */}
+        <Fragment key={cell.id}>
         <div
           data-cell-analysis-register="true"
           style={{ minWidth: 0, display: 'grid', gap: 4, alignContent: 'start' }}
@@ -2864,6 +2877,7 @@ function CellDetailPanel({
             {scanFact('data')}
           </div>
         </div>
+        </Fragment>
 
         <div
           data-cell-provenance-footer="true"

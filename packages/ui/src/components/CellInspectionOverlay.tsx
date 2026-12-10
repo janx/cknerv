@@ -2,6 +2,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -35,6 +36,7 @@ import {
   resetConstellationSeats,
   setConstellationVisible,
   suspendConstellationFrame,
+  withdrawConstellationPicture,
   type CellConstellationHandles,
 } from './hud/cellConstellationFrame';
 import {
@@ -523,6 +525,34 @@ export function CellInspectionAnchor({
   return <group ref={anchorRef} position={cell.pos_seed} />;
 }
 
+/** The chassis's one entrance on the constellation's root: it appears in place,
+ *  over `reveal`, on `enterEase` — the same two rungs the network cards wear. */
+export const CELL_INSPECTION_ENTRANCE = `opacity ${HUD_MOTION.reveal}ms ${HUD_MOTION.enterEase}`;
+
+/**
+ * ⟨C-1, D-8⟩ A SWITCH PLAYS THE ONE ENTRANCE.
+ *
+ * A cell → cell switch re-dresses this overlay in place, and the root it
+ * re-dresses is already written `opacity: 1` — the frame writer only writes
+ * an answer that CHANGED, so the new Cell's constellation used to stand up at
+ * full opacity on the switch's first frame, its plates on the last Cell's
+ * seats, with no entrance at all. The root is put back where a mount puts it:
+ * dark, with the entrance's transition, so the writer's next `1` fades it in.
+ *
+ * ⚠️ THE STYLE READ IS THE MECHANISM. Written in one go, `none` → `0` →
+ * entrance would reach the browser as "opacity 0, with a transition", and the
+ * last Cell's card would FADE OUT over a reveal under the new Cell's content.
+ * Resolving the style at `none` makes the drop to 0 a step, and only the rise
+ * that follows travels. The transition restored is the entrance's, whatever
+ * the exit may have left on this element.
+ */
+export function rearmCellInspectionEntrance(root: HTMLElement): void {
+  root.style.transition = 'none';
+  root.style.opacity = '0';
+  void getComputedStyle(root).opacity;
+  root.style.transition = CELL_INSPECTION_ENTRANCE;
+}
+
 export type CellInspectionOverlayProps = CellDetailPanelProps & {
   handles: CellInspectionHandles;
   /** The selection has been cleared and the chassis owes the instruments their
@@ -595,18 +625,42 @@ function CellInspectionOverlay(props: CellInspectionOverlayProps) {
   // The exit. Written imperatively for the reason the dim is: the frame writer
   // owns `opacity` on this element, so React's idea of the style is already
   // stale and re-rendering it would not move anything.
+  //
+  // …and an exit that is CALLED OFF takes back what it wrote (the trap T20
+  // closed for the network cards): the root gets the entrance's transition
+  // again, and the writer is told the root is dark, so its next frame brings
+  // the constellation back through `reveal` instead of leaving it where the
+  // fade stopped. A switch mid-exit re-arms the root in the layout effect
+  // below as well; this is the same statement for an exit with no switch.
+  const exitWroteRef = useRef(false);
   useEffect(() => {
     handles.leaving = leaving;
     const root = rootRef.current;
-    if (!root || !leaving) return;
+    if (!root) return;
+    if (!leaving) {
+      if (!exitWroteRef.current) return;
+      exitWroteRef.current = false;
+      root.style.transition = CELL_INSPECTION_ENTRANCE;
+      handles.visible = false;
+      return;
+    }
+    exitWroteRef.current = true;
     root.style.transition = reduced
       ? 'none'
       : `opacity ${HUD_MOTION.flip}ms ${HUD_MOTION.fadeEase}`;
     root.style.opacity = '0';
   }, [handles, leaving, reduced]);
 
-  useEffect(() => {
-    handles.root = rootRef.current;
+  // A LAYOUT effect: the new subject's content is in the DOM from this commit,
+  // and the frame it is first painted on must already be the dark one.
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    handles.root = root;
+    // ⟨C-1⟩ A new subject arrives through the one entrance: its root dark
+    // (`rearmCellInspectionEntrance`), and nothing of the last Cell's picture
+    // left standing for it to be drawn on (`withdrawConstellationPicture`).
+    if (root) rearmCellInspectionEntrance(root);
+    withdrawConstellationPicture(handles);
     // ⚠️ AND THE VISIBILITY IS FORGOTTEN WITH IT.
     //
     // App creates the channel ONCE and re-uses it for every Cell, so
@@ -709,9 +763,10 @@ function CellInspectionOverlay(props: CellInspectionOverlayProps) {
           position: 'absolute',
           inset: 0,
           // The instruments arrive once, together, where the walk put them —
-          // the chassis's one entrance, kept. Nothing travels.
+          // the chassis's one entrance, kept, on an open and on a switch.
+          // Nothing travels.
           opacity: 0,
-          transition: `opacity ${HUD_MOTION.reveal}ms ${HUD_MOTION.enterEase}`,
+          transition: CELL_INSPECTION_ENTRANCE,
           pointerEvents: 'none',
           color: HUD_COLORS.ink,
           fontFamily: HUD_FONTS.mono,
