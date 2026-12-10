@@ -1098,12 +1098,19 @@ pub(crate) struct DaoInfo {
 
 /// One family from ckbadger's script catalogue. The catalogue carries names
 /// and descriptions but no code hashes, so it cannot resolve a script on its
-/// own — it is joined to `scripts/lookup` results by `name`, which is unique
-/// across the catalogue.
+/// own — the registry joins it to `scripts/lookup` results by `name`, which
+/// is unique across the catalogue and read in the same refresh.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ScriptFamilyResponse {
     pub name: String,
+    /// The registry's id for the family (`spore`, `m-nft`, `bit-account`).
+    /// Upstream restyles names and keeps ids (v1.0 renamed `M-NFT` to
+    /// `m-NFT`, id `m-nft`), so this, not `name`, is what the family census
+    /// files a family under its inventory by. Optional: a row without one
+    /// is still a family to count, filed under no inventory.
+    #[serde(default)]
+    pub family_id: Option<String>,
     #[serde(default)]
     pub description: Option<String>,
     #[serde(default)]
@@ -1183,6 +1190,12 @@ pub(crate) struct LookupScriptPair {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ScriptLookupInfo {
     pub name: String,
+    /// The family the registry places this pair in, by the id the catalogue
+    /// carries; null upstream for a pseudo deployment or an unnamed pair.
+    /// The inventory roster and the identity join read this, never `name`,
+    /// which upstream restyles.
+    #[serde(default)]
+    pub family_id: Option<String>,
     pub deprecated: bool,
     pub script_kind: Option<String>,
     pub decoder_type: Option<String>,

@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -44,8 +44,8 @@ use crate::dto::{
 };
 use crate::galaxy_composition::{
     discover as discover_galaxy_composition, identity_families as galaxy_identity_families,
-    identity_standard_for_name as galaxy_identity_standard_for_name,
-    top_up as top_up_galaxy_composition, CandidateTail, IdentityStandard,
+    identity_standard_for_family_id as galaxy_identity_standard_for_family_id,
+    top_up as top_up_galaxy_composition, CandidateTail, IdentityStandard, IDENTITY_FAMILY_IDS,
 };
 
 /// Everything this source can answer, unconditionally. These strings are the
@@ -277,21 +277,21 @@ const MAX_TOKEN_CATALOGUE_PAGES: usize = 16;
 /// refreshes every two minutes and must not spend eight requests each time.
 const INVENTORY_ROSTER_TTL_MS: u64 = 3_600_000;
 /// The catalogue families whose cells ckbadger's Objects page lists: its
-/// `spore` and `m-nft` standards (`AssetStandard::classify`), spelled as the
-/// catalogue spells them, read live on 2026-09-08. A closed set on the index's
-/// side, unlike tokens, which is why these are pinned the way the identity
-/// spellings are and tokens are discovered.
-const OBJECT_FAMILY_NAMES: &[&str] = &["Spore", "M-NFT"];
+/// `spore` and `m-nft` standards (`AssetStandard::classify`), by the
+/// registry's `familyId`. A closed set on the index's side, unlike tokens,
+/// which is why these are pinned the way the identity families are and
+/// tokens are discovered. Ids, not names: upstream restyles names and keeps
+/// ids (v1.0 renamed `M-NFT` to `m-NFT`; the id stayed `m-nft`).
+const OBJECT_FAMILY_IDS: &[&str] = &["spore", "m-nft"];
 
 /// Which script families ckbadger's inventory lists as tokens, objects and
 /// identities — the classification its asset ecosystem splits capacity by,
 /// re-derived here for Cells because the index counts Cells per family and
-/// not per asset.
+/// not per asset. Every family here is a registry `familyId`.
 ///
-/// Tokens are discovered: every UDT in the token registry names the code hash
-/// of its contract, and the script lookup names the family. Objects and
-/// identities are the index's two closed standard sets, pinned by the
-/// catalogue's own spellings.
+/// Tokens are discovered: every UDT in the token registry names the pair of
+/// its contract, and the script lookup places that pair in a family. Objects
+/// and identities are the index's two closed standard sets, pinned by id.
 #[derive(Clone, Debug)]
 struct InventoryRoster {
     token_families: HashSet<String>,
@@ -299,19 +299,41 @@ struct InventoryRoster {
 }
 
 impl InventoryRoster {
-    fn inventory_for(&self, family_name: &str) -> Option<&'static str> {
-        if self.token_families.contains(family_name) {
+    fn inventory_for(&self, family_id: &str) -> Option<&'static str> {
+        if self.token_families.contains(family_id) {
             return Some("token");
         }
-        if OBJECT_FAMILY_NAMES.contains(&family_name) {
+        if OBJECT_FAMILY_IDS.contains(&family_id) {
             return Some("object");
         }
-        if galaxy_identity_standard_for_name(family_name).is_some() {
+        if galaxy_identity_standard_for_family_id(family_id).is_some() {
             return Some("identity");
         }
         None
     }
 }
+
+/// The pinned family ids (objects, then identities) that a non-empty
+/// catalogue does not list. A pinned id upstream has renamed or removed
+/// files that family's Cells as scripts without an error anywhere, so the
+/// caller says so. An empty catalogue lists nothing and is not evidence
+/// about any family.
+fn pinned_families_missing_from(catalogue: &[ScriptFamilyResponse]) -> Vec<&'static str> {
+    if catalogue.is_empty() {
+        return Vec::new();
+    }
+    OBJECT_FAMILY_IDS
+        .iter()
+        .copied()
+        .chain(IDENTITY_FAMILY_IDS.iter().map(|&(id, _)| id))
+        .filter(|pinned| {
+            !catalogue
+                .iter()
+                .any(|family| family.family_id.as_deref() == Some(*pinned))
+        })
+        .collect()
+}
+
 /// The most pairs one `scripts/lookup` request may ask. ckbadger v1.0 answers
 /// a 101st with HTTP 400, so a longer question goes out in chunks of this.
 const SCRIPT_LOOKUP_BATCH: usize = 100;
@@ -468,6 +490,10 @@ pub struct CkbadgerEnrichmentSource {
     /// [`INVENTORY_ROSTER_TTL_MS`] so the token registry is read hourly
     /// rather than on every two-minute refresh.
     inventory_roster: tokio::sync::Mutex<Option<InventoryRoster>>,
+    /// Whether this run has already said that the catalogue lacks a pinned
+    /// family id. Once is the point: a rename upstream is one fact, and the
+    /// census refreshes every two minutes.
+    pinned_families_warned: AtomicBool,
 }
 
 impl CkbadgerEnrichmentSource {
@@ -491,6 +517,7 @@ impl CkbadgerEnrichmentSource {
             peers_route: AtomicU8::new(PEERS_ROUTE_UNOBSERVED),
             indexed_tip: AtomicU64::new(0),
             inventory_roster: tokio::sync::Mutex::new(None),
+            pinned_families_warned: AtomicBool::new(false),
         })
     }
 
@@ -1234,12 +1261,12 @@ impl CkbadgerEnrichmentSource {
         Ok(Some(summary))
     }
 
-    /// The families that mint tokens, by the catalogue's names: the distinct
-    /// contract pairs across the whole token registry, put to the script
-    /// lookup. A pair the lookup cannot resolve names no family and is
-    /// dropped — its cells then count as scripts, which is what an unnamed
-    /// typed Cell is on this bar.
-    async fn token_family_names(&self) -> anyhow::Result<HashSet<String>> {
+    /// The families that mint tokens, by the registry's family ids: the
+    /// distinct contract pairs across the whole token registry, put to the
+    /// script lookup. A pair the lookup cannot resolve, or places in no
+    /// family, is dropped — its cells then count as scripts, which is what an
+    /// unnamed typed Cell is on this bar.
+    async fn token_family_ids(&self) -> anyhow::Result<HashSet<String>> {
         let mut pairs: Vec<LookupScriptPair> = Vec::new();
         let mut cursor: Option<String> = None;
         for _ in 0..MAX_TOKEN_CATALOGUE_PAGES {
@@ -1300,7 +1327,10 @@ impl CkbadgerEnrichmentSource {
                 (true, Some(next)) if !next.is_empty() => cursor = Some(next),
                 _ => {
                     let named = self.lookup_script_names(pairs).await?;
-                    return Ok(named.into_values().map(|info| info.name).collect());
+                    return Ok(named
+                        .into_values()
+                        .filter_map(|info| info.family_id)
+                        .collect());
                 }
             }
         }
@@ -1319,7 +1349,7 @@ impl CkbadgerEnrichmentSource {
                 return Some(roster.clone());
             }
         }
-        match self.token_family_names().await {
+        match self.token_family_ids().await {
             Ok(token_families) => {
                 *held = Some(InventoryRoster {
                     token_families,
@@ -1335,6 +1365,25 @@ impl CkbadgerEnrichmentSource {
             }
         }
         held.clone()
+    }
+
+    /// The guard on the pinned families: a non-empty catalogue that lacks a
+    /// pinned family id is said at `warn`, once per run, naming the ids, so
+    /// the next rename upstream is a log line rather than a family's Cells
+    /// quietly filed as scripts. Returns whether this call wrote the line.
+    fn warn_of_missing_pinned_families(&self, catalogue: &[ScriptFamilyResponse]) -> bool {
+        let missing = pinned_families_missing_from(catalogue);
+        if missing.is_empty() || self.pinned_families_warned.swap(true, Ordering::Relaxed) {
+            return false;
+        }
+        tracing::warn!(
+            target: "cknerv-adapter-ckbadger",
+            "ckbadger's script catalogue lists no family with the pinned id(s) {}; \
+             the family census files their Cells as scripts and an identity family \
+             among them sits out the galaxy composition (said once per run)",
+            missing.join(", ")
+        );
+        true
     }
 
     async fn token_asset(&self, cell: &CellDetailResponse) -> Option<SemanticAsset> {
@@ -1786,8 +1835,9 @@ impl CkbadgerEnrichmentSource {
     ///
     /// ckbadger publishes no collection → code-hash route and the identity
     /// collection ids are synthetic ASCII, so the only thing that knows the
-    /// pair is cknerv's own census joined against the registry's names. One
-    /// lookup by pair, asked exactly as the registry enrichment asks it.
+    /// pair is cknerv's own census joined against the family ids the
+    /// registry places each pair in. One lookup by pair, asked exactly as the
+    /// registry enrichment asks it.
     ///
     /// Never fatal. An empty census defers the identity rows by one
     /// composition (R1), and a lookup that fails costs the same rows — about
@@ -1821,7 +1871,7 @@ impl CkbadgerEnrichmentSource {
             let pair = census_pair(script);
             named
                 .get(&script_lookup_key(&pair.code_hash, &pair.hash_type))
-                .map(|info| info.name.as_str())
+                .and_then(|info| info.family_id.as_deref())
         })
     }
 }
@@ -2529,6 +2579,7 @@ impl EnrichmentSource for CkbadgerEnrichmentSource {
     ) -> anyhow::Result<Option<ScriptFamilyCensusRecord>> {
         let anchor = self.current_anchor(context)?;
         let families = self.script_catalogue_list().await?;
+        self.warn_of_missing_pinned_families(&families);
         let Some(summary) = self.fetch_live_cell_summary().await? else {
             return Ok(None);
         };
@@ -3116,7 +3167,11 @@ fn map_script_family_census(
                 "ckbadger script catalogue returned duplicate {kind} family {name}"
             ));
         }
-        let inventory = roster.inventory_for(name).map(str::to_string);
+        let inventory = family
+            .family_id
+            .as_deref()
+            .and_then(|family_id| roster.inventory_for(family_id))
+            .map(str::to_string);
         if inventory.is_some() {
             inventoried += 1;
         }
@@ -6009,9 +6064,11 @@ mod tests {
     }
 
     /// One lookup answer entry, in the shape ckbadger v1.0.1 sends (the
-    /// counters cknerv does not read left out).
+    /// counters cknerv does not read left out). `family_id` is the
+    /// registry's `familyId`, null upstream for a pair it has no family for.
     fn lookup_entry(
         name: &str,
+        family_id: Option<&str>,
         hash_type: &str,
         script_kind: Option<&str>,
         decoder_type: Option<&str>,
@@ -6019,6 +6076,7 @@ mod tests {
     ) -> serde_json::Value {
         serde_json::json!({
             "name": name,
+            "familyId": family_id,
             "deprecated": false,
             "scriptKind": script_kind,
             "decoderType": decoder_type,
@@ -6642,10 +6700,10 @@ mod tests {
                 "/api/v1/scripts/lookup",
                 strict_lookup_route(serde_json::json!({
                     (format!("{LOCK_CODE_HASH}:type")): lookup_entry(
-                        "Default Lock", "type", Some("lock"), None, "resolved"
+                        "Default Lock", Some("default-lock"), "type", Some("lock"), None, "resolved"
                     ),
                     (format!("{DAO_CODE_HASH}:type")): lookup_entry(
-                        "Nervos DAO", "type", Some("type"), Some("dao"), "resolved"
+                        "Nervos DAO", Some("nervos-dao"), "type", Some("type"), Some("dao"), "resolved"
                     )
                 }))
                 .0,
@@ -7303,6 +7361,7 @@ mod tests {
     fn unresolved_script_state_remains_visible_as_family() {
         let lookup = ScriptLookupInfo {
             name: "Unknown".to_string(),
+            family_id: None,
             deprecated: false,
             script_kind: None,
             decoder_type: None,
@@ -8147,19 +8206,21 @@ mod tests {
                 "/api/v1/scripts/lookup",
                 strict_lookup_route(serde_json::json!({
                     (format!("{LOCK_CODE_HASH}:type")): lookup_entry(
-                        "Default Lock", "type", Some("lock"), None, "resolved"
+                        "Default Lock", Some("default-lock"), "type", Some("lock"), None, "resolved"
                     ),
                     (format!("{SPORE_CODE_HASH}:data1")): lookup_entry(
-                        "Spore", "data1", Some("type"), Some("spore"), "resolved"
+                        "Spore", Some("spore"), "data1", Some("type"), Some("spore"), "resolved"
                     ),
                     (format!("{SPORE_CLUSTER_CODE_HASH}:data1")): lookup_entry(
-                        "Spore Cluster", "data1", Some("type"), Some("spore_cluster"), "resolved"
+                        "Spore Cluster", Some("spore-cluster"), "data1", Some("type"),
+                        Some("spore_cluster"), "resolved"
                     ),
                     (format!("{MNFT_TOKEN_CODE_HASH}:type")): lookup_entry(
-                        "m-NFT", "type", Some("type"), Some("mnft_token"), "resolved"
+                        "m-NFT", Some("m-nft"), "type", Some("type"), Some("mnft_token"), "resolved"
                     ),
                     (format!("{MNFT_CLASS_CODE_HASH}:type")): lookup_entry(
-                        "m-NFT Class", "type", Some("type"), Some("mnft_class"), "resolved"
+                        "m-NFT Class", Some("m-nft-class"), "type", Some("type"),
+                        Some("mnft_class"), "resolved"
                     )
                 }))
                 .0,
@@ -8852,13 +8913,13 @@ mod tests {
     fn registry_lookup_table() -> serde_json::Value {
         serde_json::json!({
             (format!("0x{}:type", "aa".repeat(32))): lookup_entry(
-                "JoyID", "type", Some("lock"), None, "resolved"
+                "JoyID", Some("joyid"), "type", Some("lock"), None, "resolved"
             ),
             (format!("0x{}:type", "bb".repeat(32))): lookup_entry(
-                "Ambiguous", "type", Some("lock"), None, "ambiguous"
+                "Ambiguous", None, "type", Some("lock"), None, "ambiguous"
             ),
             (format!("0x{}:type", "cc".repeat(32))): lookup_entry(
-                "Unknown", "type", Some("lock"), None, "resolved"
+                "Unknown", None, "type", Some("lock"), None, "resolved"
             )
         })
     }
@@ -8982,6 +9043,10 @@ mod tests {
     /// live summary, the token registry and the script lookup that names its
     /// contracts. `tokens_ok` false answers the registry with a 500, the way
     /// an index mid-warmup does; the counter says how often it was asked.
+    ///
+    /// The registry's three contracts are xUDT (two tokens), sUDT, and one
+    /// the lookup names but places in no family (`familyId` null, as
+    /// upstream answers a pseudo deployment), which is no token family.
     async fn spawn_family_census_api(
         families: serde_json::Value,
         summary: serde_json::Value,
@@ -9041,7 +9106,8 @@ mod tests {
                                 "data": [
                                     { "typeScriptHash": "0x01", "typeCodeHash": format!("0x{}", "aa".repeat(32)), "typeHashType": "type", "standard": "xudt" },
                                     { "typeScriptHash": "0x02", "typeCodeHash": format!("0x{}", "aa".repeat(32)), "typeHashType": "type", "standard": "xudt" },
-                                    { "typeScriptHash": "0x03", "typeCodeHash": format!("0x{}", "bb".repeat(32)), "typeHashType": "type", "standard": "sudt" }
+                                    { "typeScriptHash": "0x03", "typeCodeHash": format!("0x{}", "bb".repeat(32)), "typeHashType": "type", "standard": "sudt" },
+                                    { "typeScriptHash": "0x04", "typeCodeHash": format!("0x{}", "cc".repeat(32)), "typeHashType": "type", "standard": "xudt" }
                                 ],
                                 "hasMore": false,
                                 "nextCursor": null
@@ -9054,10 +9120,13 @@ mod tests {
                 "/api/v1/scripts/lookup",
                 strict_lookup_route(serde_json::json!({
                     (format!("0x{}:type", "aa".repeat(32))): lookup_entry(
-                        "xUDT", "type", Some("type"), None, "resolved"
+                        "xUDT", Some("xudt"), "type", Some("type"), None, "resolved"
                     ),
                     (format!("0x{}:type", "bb".repeat(32))): lookup_entry(
-                        "Simple UDT", "type", Some("type"), None, "resolved"
+                        "sUDT", Some("simple-udt"), "type", Some("type"), None, "resolved"
+                    ),
+                    (format!("0x{}:type", "cc".repeat(32))): lookup_entry(
+                        "Pseudo UDT", None, "type", Some("type"), None, "resolved"
                     )
                 }))
                 .0,
@@ -9099,7 +9168,7 @@ mod tests {
             // A token family: its contract is in the token registry.
             { "familyId": "xudt", "name": "xUDT", "scriptKind": "type", "liveCellsCount": 40, "deprecated": false },
             // An object family and an identity family: the index's closed
-            // standard sets, matched by the catalogue's own spellings.
+            // standard sets, matched by their registry ids.
             { "familyId": "spore", "name": "Spore", "scriptKind": "type", "liveCellsCount": 12, "deprecated": false },
             { "familyId": "bit-account", "name": ".bit Account", "scriptKind": "type", "liveCellsCount": 5, "deprecated": false },
             // Counted at zero: a family the index knows and no Cell carries
@@ -9176,23 +9245,267 @@ mod tests {
     }
 
     /// The census files a family under the inventory ckbadger lists its
-    /// cells under. `.cell` names are the fourth identity standard, and the
-    /// catalogue spells their family `Cells Account`; the protocol's price
-    /// cell and its two locks are not inventory and stay scripts.
+    /// cells under, by the registry's `familyId`. `.cell` names are the
+    /// fourth identity standard (`dotcell-account`, which the catalogue
+    /// names `Cells Account`); the protocol's price cell and its two locks
+    /// are not inventory and stay scripts, and neither is m-NFT's class. A
+    /// family's name is not its id and files nothing.
     #[test]
-    fn the_inventory_roster_files_every_identity_family() {
+    fn the_inventory_roster_files_every_pinned_family_by_its_id() {
         let roster = InventoryRoster {
-            token_families: HashSet::from(["xUDT".to_string()]),
+            token_families: HashSet::from(["xudt".to_string()]),
             fetched_at_ms: 0,
         };
-        for family in [".bit Account", ".bit Cell", "did:ckb", "Cells Account"] {
+        for family in ["bit-account", "bit-cell", "did-ckb", "dotcell-account"] {
             assert_eq!(roster.inventory_for(family), Some("identity"), "{family}");
         }
-        for family in ["Cells Price", "Cells Account Lock", "Cells Sale Lock"] {
+        for family in ["spore", "m-nft"] {
+            assert_eq!(roster.inventory_for(family), Some("object"), "{family}");
+        }
+        assert_eq!(roster.inventory_for("xudt"), Some("token"));
+        for family in [
+            "dotcell-price",
+            "dotcell-account-lock",
+            "dotcell-sale-lock",
+            "m-nft-class",
+        ] {
             assert_eq!(roster.inventory_for(family), None, "{family}");
         }
-        assert_eq!(roster.inventory_for("Spore"), Some("object"));
-        assert_eq!(roster.inventory_for("xUDT"), Some("token"));
+        for name in [
+            ".bit Account",
+            "did:ckb",
+            "Cells Account",
+            "Spore",
+            "M-NFT",
+            "m-NFT",
+            "xUDT",
+        ] {
+            assert_eq!(roster.inventory_for(name), None, "{name} is a name");
+        }
+    }
+
+    /// Pinned families are joined on the registry's `familyId`, which
+    /// upstream keeps when it restyles a name: ckbadger v1.0 restyled `M-NFT`
+    /// as `m-NFT`, and a restyle cknerv has not seen yet (here Spore's and
+    /// did:ckb's) must not file an inventory family's Cells as scripts. The
+    /// record still carries the catalogue's name, which is free text.
+    #[tokio::test]
+    async fn script_family_census_files_families_by_their_registry_id() {
+        let (api_base, server) = spawn_script_family_census_api(
+            serde_json::json!([
+                { "familyId": "default-lock", "name": "Default Lock", "scriptKind": "lock", "liveCellsCount": 900, "deprecated": false },
+                { "familyId": "xudt", "name": "xUDT", "scriptKind": "type", "liveCellsCount": 40, "deprecated": false },
+                { "familyId": "simple-udt", "name": "sUDT", "scriptKind": "type", "liveCellsCount": 10, "deprecated": false },
+                { "familyId": "m-nft", "name": "m-NFT", "scriptKind": "type", "liveCellsCount": 30, "deprecated": false },
+                { "familyId": "m-nft-class", "name": "m-NFT Class", "scriptKind": "type", "liveCellsCount": 5, "deprecated": false },
+                { "familyId": "spore", "name": "Spore Protocol", "scriptKind": "type", "liveCellsCount": 12, "deprecated": false },
+                { "familyId": "did-ckb", "name": "DID:CKB", "scriptKind": "type", "liveCellsCount": 3, "deprecated": false },
+                // A row with no `familyId` still decodes; it is filed under
+                // no inventory, whatever it is called.
+                { "name": "Spore", "scriptKind": "type", "liveCellsCount": 0, "deprecated": false }
+            ]),
+            family_census_summary(1_000, 22, 78, 900),
+        )
+        .await;
+        let source = CkbadgerEnrichmentSource::new(api_base).unwrap();
+        source.probe(&context()).await;
+
+        let record = source
+            .enrich_script_family_census(&context())
+            .await
+            .unwrap()
+            .expect("family census record");
+
+        let filed: Vec<(&str, Option<&str>)> = record
+            .families
+            .iter()
+            .map(|family| (family.name.as_str(), family.inventory.as_deref()))
+            .collect();
+        assert_eq!(
+            filed,
+            vec![
+                ("Default Lock", None),
+                ("xUDT", Some("token")),
+                ("sUDT", Some("token")),
+                ("m-NFT", Some("object")),
+                ("m-NFT Class", None),
+                ("Spore Protocol", Some("object")),
+                ("DID:CKB", Some("identity")),
+            ]
+        );
+        server.abort();
+    }
+
+    /// The roster's token families are the lookup's `familyId`s for the
+    /// token registry's contracts, the key the census joins the catalogue
+    /// on. A contract the lookup names but places in no family is no token
+    /// family.
+    #[tokio::test]
+    async fn the_token_roster_is_the_lookups_family_ids() {
+        let (api_base, server, _) = spawn_family_census_api(
+            mainnet_like_families(),
+            family_census_summary(1_000, 22, 70, 908),
+            true,
+        )
+        .await;
+        let source = CkbadgerEnrichmentSource::new(api_base).unwrap();
+
+        let token_families = source.token_family_ids().await.unwrap();
+
+        assert_eq!(
+            token_families,
+            HashSet::from(["xudt".to_string(), "simple-udt".to_string()])
+        );
+        server.abort();
+    }
+
+    /// `.bit Account` reaches the galaxy composition through its registry
+    /// id, `bit-account`, whatever the registry calls it today. A pair that
+    /// carries the old name under another family id is not the family.
+    #[tokio::test]
+    async fn bit_account_reaches_the_composition_through_its_family_id() {
+        let borrowed_name = ScriptId {
+            code_hash: [0xb0; 32],
+            hash_type: HashType::Type,
+        };
+        let dotbit = ScriptId {
+            code_hash: [0xb1; 32],
+            hash_type: HashType::Type,
+        };
+        let (lookup, _) = strict_lookup_route(serde_json::json!({
+            (pair_key(&borrowed_name)): lookup_entry(
+                ".bit Account", Some("bit-account-first-deployment"), "type", Some("type"),
+                None, "resolved"
+            ),
+            (pair_key(&dotbit)): lookup_entry(
+                "DotBit Account", Some("bit-account"), "type", Some("type"), None, "resolved"
+            )
+        }));
+        let (api_base, server) = spawn_script_registry_api(lookup).await;
+        let source = CkbadgerEnrichmentSource::new(api_base).unwrap();
+        let mut ctx = context();
+        ctx.observed_scripts = vec![borrowed_name, dotbit];
+
+        let families = source.identity_families(&ctx).await;
+
+        assert_eq!(
+            families,
+            HashMap::from([(IdentityStandard::DotBit, dotbit)])
+        );
+        server.abort();
+    }
+
+    /// Catalogue rows carrying these family ids, each named after its id.
+    fn catalogue_of(family_ids: &[&str]) -> Vec<ScriptFamilyResponse> {
+        family_ids
+            .iter()
+            .map(|family_id| {
+                serde_json::from_value(serde_json::json!({
+                    "familyId": family_id,
+                    "name": format!("Family {family_id}"),
+                    "scriptKind": "type",
+                    "liveCellsCount": 1
+                }))
+                .unwrap()
+            })
+            .collect()
+    }
+
+    const PINNED_FAMILY_IDS: [&str; 6] = [
+        "spore",
+        "m-nft",
+        "bit-account",
+        "bit-cell",
+        "did-ckb",
+        "dotcell-account",
+    ];
+
+    /// The guard's pure half (R-4): the pinned family ids a non-empty
+    /// catalogue does not list. A family that keeps its name and loses its
+    /// id is missing, and a row with no id lists nothing. An empty catalogue
+    /// says nothing about any family, so it misses none.
+    #[test]
+    fn pinned_family_ids_a_catalogue_does_not_list_are_named() {
+        assert!(pinned_families_missing_from(&catalogue_of(&PINNED_FAMILY_IDS)).is_empty());
+
+        let mut renamed = catalogue_of(&[
+            "default-lock",
+            "spore",
+            "bit-account",
+            "bit-cell",
+            "did-ckb",
+            "dotcell-account",
+        ]);
+        renamed.push(
+            serde_json::from_value(serde_json::json!({
+                "familyId": "mnft",
+                "name": "m-NFT",
+                "scriptKind": "type"
+            }))
+            .unwrap(),
+        );
+        renamed.push(
+            serde_json::from_value(serde_json::json!({ "name": "m-NFT", "scriptKind": "type" }))
+                .unwrap(),
+        );
+        assert_eq!(pinned_families_missing_from(&renamed), vec!["m-nft"]);
+
+        assert_eq!(
+            pinned_families_missing_from(&catalogue_of(&["default-lock"])),
+            PINNED_FAMILY_IDS.to_vec()
+        );
+        assert!(pinned_families_missing_from(&[]).is_empty());
+    }
+
+    /// The guard's logging half writes its `warn` once per run: the first
+    /// catalogue that misses a pinned family writes it, no later one does,
+    /// and a catalogue that misses nothing (or is empty) does not spend the
+    /// once. The family census's own catalogue read is what reaches it.
+    #[tokio::test]
+    async fn a_catalogue_missing_a_pinned_family_is_warned_of_once_per_run() {
+        let complete = catalogue_of(&PINNED_FAMILY_IDS);
+        let missing_m_nft = catalogue_of(&[
+            "spore",
+            "bit-account",
+            "bit-cell",
+            "did-ckb",
+            "dotcell-account",
+        ]);
+        let source =
+            CkbadgerEnrichmentSource::new(Url::parse("http://127.0.0.1:8101/api/v1").unwrap())
+                .unwrap();
+        assert!(!source.warn_of_missing_pinned_families(&complete));
+        assert!(!source.warn_of_missing_pinned_families(&[]));
+        assert!(source.warn_of_missing_pinned_families(&missing_m_nft));
+        assert!(!source.warn_of_missing_pinned_families(&missing_m_nft));
+        assert!(!source.warn_of_missing_pinned_families(&catalogue_of(&["spore"])));
+
+        // Through the census: a catalogue that lists every pinned family but
+        // m-NFT, whose rename upstream is exactly what the guard is for.
+        let mut families = mainnet_like_families();
+        for family_id in ["bit-cell", "did-ckb", "dotcell-account"] {
+            families.as_array_mut().unwrap().push(serde_json::json!({
+                "familyId": family_id,
+                "name": format!("Family {family_id}"),
+                "scriptKind": "type",
+                "liveCellsCount": 0
+            }));
+        }
+        let (api_base, server) =
+            spawn_script_family_census_api(families, family_census_summary(1_000, 22, 70, 908))
+                .await;
+        let source = CkbadgerEnrichmentSource::new(api_base).unwrap();
+        source.probe(&context()).await;
+        source
+            .enrich_script_family_census(&context())
+            .await
+            .unwrap()
+            .expect("family census record");
+        assert!(
+            !source.warn_of_missing_pinned_families(&missing_m_nft),
+            "the census's catalogue read already wrote the line"
+        );
+        server.abort();
     }
 
     #[tokio::test]
@@ -9400,10 +9713,10 @@ mod tests {
         let code_hash = format!("0x{}", "aa".repeat(32));
         let (lookup, asked) = strict_lookup_route(serde_json::json!({
             (format!("{code_hash}:type")): lookup_entry(
-                "Named by type", "type", Some("lock"), None, "resolved"
+                "Named by type", None, "type", Some("lock"), None, "resolved"
             ),
             (format!("{code_hash}:data1")): lookup_entry(
-                "Named by data1", "data1", Some("type"), None, "resolved"
+                "Named by data1", None, "data1", Some("type"), None, "resolved"
             )
         }));
         let (api_base, server) = spawn_script_registry_api(lookup).await;
@@ -9465,6 +9778,7 @@ mod tests {
                 pair_key(&script),
                 lookup_entry(
                     &format!("Family {index}"),
+                    None,
                     &hash_type_wire(script.hash_type),
                     Some("lock"),
                     None,
@@ -9527,7 +9841,7 @@ mod tests {
         let mut table = serde_json::Map::new();
         table.insert(
             pair_key(&observed[0]),
-            lookup_entry("Family 0", "type", Some("lock"), None, "resolved"),
+            lookup_entry("Family 0", None, "type", Some("lock"), None, "resolved"),
         );
         let table = Arc::new(table);
         let requests = Arc::new(AtomicUsize::new(0));
@@ -9630,10 +9944,10 @@ mod tests {
         cell["type"]["hashType"] = serde_json::json!("data1");
         let (lookup, asked) = strict_lookup_route(serde_json::json!({
             (format!("{code_hash}:type")): lookup_entry(
-                "Shared Lock", "type", Some("lock"), None, "resolved"
+                "Shared Lock", None, "type", Some("lock"), None, "resolved"
             ),
             (format!("{code_hash}:data1")): lookup_entry(
-                "Shared Type", "data1", Some("type"), Some("shared_decoder"), "resolved"
+                "Shared Type", None, "data1", Some("type"), Some("shared_decoder"), "resolved"
             )
         }));
         let (api_base, server) = spawn_cell_lookup_api(cell, lookup).await;
@@ -9754,10 +10068,10 @@ mod tests {
         cell["lock"]["codeHash"] = serde_json::json!(format!("0x{}", "AB".repeat(32)));
         let (lookup, _) = strict_lookup_route(serde_json::json!({
             (format!("0x{}:type", "ab".repeat(32))): lookup_entry(
-                "Default Lock", "type", Some("lock"), None, "resolved"
+                "Default Lock", Some("default-lock"), "type", Some("lock"), None, "resolved"
             ),
             (format!("{DAO_CODE_HASH}:type")): lookup_entry(
-                "Nervos DAO", "type", Some("type"), Some("dao"), "resolved"
+                "Nervos DAO", Some("nervos-dao"), "type", Some("type"), Some("dao"), "resolved"
             )
         }));
         let (api_base, server) = spawn_cell_lookup_api(cell, lookup).await;
@@ -9806,7 +10120,7 @@ mod tests {
             CkbadgerEnrichmentSource::new(Url::parse(&format!("http://{address}/api/v1")).unwrap())
                 .unwrap();
 
-        let error = source.token_family_names().await.unwrap_err();
+        let error = source.token_family_ids().await.unwrap_err();
 
         assert!(
             error.to_string().contains("type hash type"),

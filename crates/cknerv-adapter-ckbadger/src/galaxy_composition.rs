@@ -1913,28 +1913,36 @@ fn report_collection_walk(path: &str, listed: usize, resolved_from: usize, walk:
 
 // ── identity: the family behind a collection ──────────────────────
 
-/// The script family each identity collection stands for, by the name the
-/// registry gives it.
+/// The script family each identity collection stands for, by the `familyId`
+/// ckbadger's registry gives it.
 ///
 /// ckbadger has no collection → code hash route (probed: `/scripts/{id}`
 /// 404, `/cells/by-script?family_id=` 400), and the collection ids are
 /// synthetic ASCII. What does know the pair is the census: cknerv has already
-/// observed these scripts on stage, and the registry can name them. Names are
-/// ckbadger's catalogue spellings, read live on 2026-08-23; `.cell` names
-/// live under the family the catalogue calls `Cells Account` (2026-09-26).
-pub(crate) fn identity_standard_for_name(name: &str) -> Option<IdentityStandard> {
-    match name {
-        ".bit Account" => Some(IdentityStandard::DotBit),
-        ".bit Cell" => Some(IdentityStandard::BitCell),
-        "did:ckb" => Some(IdentityStandard::DidCkb),
-        "Cells Account" => Some(IdentityStandard::DotCell),
-        _ => None,
-    }
+/// observed these scripts on stage, and the registry can place them in
+/// families. The id, not the name, is the join: upstream restyles names and
+/// keeps ids (v1.0 renamed `M-NFT` to `m-NFT`). Ids read live on 2026-12-10;
+/// `.cell` names live under `dotcell-account`, the family the catalogue
+/// calls `Cells Account`.
+pub(crate) const IDENTITY_FAMILY_IDS: [(&str, IdentityStandard); 4] = [
+    ("bit-account", IdentityStandard::DotBit),
+    ("bit-cell", IdentityStandard::BitCell),
+    ("did-ckb", IdentityStandard::DidCkb),
+    ("dotcell-account", IdentityStandard::DotCell),
+];
+
+/// The identity standard a registry family id stands for, if any.
+pub(crate) fn identity_standard_for_family_id(family_id: &str) -> Option<IdentityStandard> {
+    IDENTITY_FAMILY_IDS
+        .iter()
+        .find(|(id, _)| *id == family_id)
+        .map(|&(_, standard)| standard)
 }
 
-/// The same table read the other way, so a deferred collection can be named
-/// in a log rather than counted in one. Exhaustive on purpose: a fourth
-/// identity standard must not be able to reach the roster nameless.
+/// Each identity standard's display name, so a deferred collection can be
+/// named in a log rather than counted in one. For log lines only: nothing is
+/// matched against it. Exhaustive on purpose: a fourth identity standard must
+/// not be able to reach the roster nameless.
 fn identity_standard_name(standard: IdentityStandard) -> &'static str {
     match standard {
         IdentityStandard::DotBit => ".bit Account",
@@ -1947,32 +1955,32 @@ fn identity_standard_name(standard: IdentityStandard) -> &'static str {
 /// Joins the census against the registry: which `(code_hash, hash_type)` each
 /// identity collection means.
 ///
-/// Pure, and pure on purpose — the census and the name lookup both live in
+/// Pure, and pure on purpose — the census and the script lookup both live in
 /// `source.rs`, and this is the only part of the question worth testing.
-/// `name_of` answers for the whole script, its `(code_hash, hash_type)` pair,
-/// because that is what the registry names: one code hash under another hash
-/// type is another script. Its name outlives the script it was asked about,
-/// because the caller's answers come from a lookup table rather than from
-/// the value it passed in.
+/// `family_id_of` answers for the whole script, its `(code_hash, hash_type)`
+/// pair, with the `familyId` the registry places that pair in: one code hash
+/// under another hash type is another script. Its answer outlives the script
+/// it was asked about, because the caller's answers come from a lookup table
+/// rather than from the value it passed in.
 ///
 /// A family with several deployed versions on stage contributes the first the
 /// census reports; the walk pages one version per composition and the others
 /// keep reaching the stage the way they do today, through block-following.
 /// A standard absent from the result is one this composition cannot page —
 /// the cold-start case (R1), where the census has not yet seen the family.
-pub(crate) fn identity_families<'name>(
+pub(crate) fn identity_families<'id>(
     observed: &[ScriptId],
-    name_of: impl Fn(&ScriptId) -> Option<&'name str>,
+    family_id_of: impl Fn(&ScriptId) -> Option<&'id str>,
 ) -> HashMap<IdentityStandard, ScriptId> {
     let mut families = HashMap::new();
     for script in observed {
         if script.is_unset() {
             continue;
         }
-        let Some(name) = name_of(script) else {
+        let Some(family_id) = family_id_of(script) else {
             continue;
         };
-        let Some(standard) = identity_standard_for_name(name) else {
+        let Some(standard) = identity_standard_for_family_id(family_id) else {
             continue;
         };
         families.entry(standard).or_insert(*script);
@@ -2247,8 +2255,8 @@ struct RosterSummary {
     spore: usize,
     mnft: usize,
     identity: usize,
-    /// Identity families on the roster the census cannot name yet, by the
-    /// name the registry gives them.
+    /// Identity families on the roster the census cannot place yet, by
+    /// their display name (`identity_standard_name`).
     deferred: Vec<&'static str>,
 }
 
@@ -3735,34 +3743,39 @@ pub(crate) mod tests {
     }
 
     /// The join that makes an identity collection pageable: the census says
-    /// which scripts are on stage, the registry names them by pair, and the
-    /// name is what identifies the family.
+    /// which scripts are on stage, the registry places them in families by
+    /// pair, and the family id is what identifies the family.
     #[test]
-    fn identity_families_resolve_by_the_name_the_registry_gives_them() {
+    fn identity_families_resolve_by_the_family_id_the_registry_gives_them() {
         let dotbit = script(0xa1, "type");
         let bit_cell = script(0xa2, "type");
         let did = script(0xa3, "type");
         let dotcell = script(0xa4, "type");
         // `.bit Account`'s code hash under another hash type, observed first:
-        // another script, with a name of its own that is no identity family.
+        // another script, in a family of its own that is no identity family.
         let dotbit_by_data1 = script(0xa1, "data1");
+        // A pair answered with a family's display name where its id belongs:
+        // a name is not an id, and identifies nothing.
+        let answered_by_name = script(0xa5, "type");
         let observed = vec![
             script(0x00, "type"), // an unparsed script carries the unset id
             dotbit_by_data1,
+            answered_by_name,
             dotbit,
-            script(0xa9, "data1"), // named, but not an identity family
+            script(0xa9, "data1"), // in a family, but not an identity family
             bit_cell,
             did,
             dotcell,
         ];
         let families = identity_families(&observed, |asked| match *asked {
-            pair if pair == dotbit => Some(".bit Account"),
-            pair if pair == dotbit_by_data1 => Some("Simple UDT"),
-            pair if pair == bit_cell => Some(".bit Cell"),
-            pair if pair == did => Some("did:ckb"),
-            pair if pair == dotcell => Some("Cells Account"),
-            pair if pair == script(0xa9, "data1") => Some("Simple UDT"),
-            // The census has seen scripts the registry cannot name.
+            pair if pair == dotbit => Some("bit-account"),
+            pair if pair == dotbit_by_data1 => Some("simple-udt"),
+            pair if pair == answered_by_name => Some(".bit Account"),
+            pair if pair == bit_cell => Some("bit-cell"),
+            pair if pair == did => Some("did-ckb"),
+            pair if pair == dotcell => Some("dotcell-account"),
+            pair if pair == script(0xa9, "data1") => Some("simple-udt"),
+            // The census has seen scripts the registry places in no family.
             _ => None,
         });
 
@@ -3779,13 +3792,13 @@ pub(crate) mod tests {
     #[test]
     fn an_unobserved_identity_family_stays_absent() {
         let dotbit = script(0xa1, "type");
-        let families = identity_families(&[dotbit], |_| Some(".bit Account"));
+        let families = identity_families(&[dotbit], |_| Some("bit-account"));
         assert_eq!(families.len(), 1);
         assert!(!families.contains_key(&IdentityStandard::BitCell));
         assert!(!families.contains_key(&IdentityStandard::DidCkb));
 
         assert!(
-            identity_families(&[], |_| Some(".bit Account")).is_empty(),
+            identity_families(&[], |_| Some("bit-account")).is_empty(),
             "an empty census names nothing"
         );
     }
@@ -3797,7 +3810,7 @@ pub(crate) mod tests {
     fn a_family_with_two_deployments_contributes_the_first_observed() {
         let first = script(0xa1, "type");
         let second = script(0xa2, "type");
-        let families = identity_families(&[first, second], |_| Some(".bit Account"));
+        let families = identity_families(&[first, second], |_| Some("bit-account"));
         assert_eq!(families[&IdentityStandard::DotBit], first);
     }
 
@@ -3953,18 +3966,31 @@ pub(crate) mod tests {
         );
     }
 
-    /// Every identity standard can be named, and the name it is given is the
-    /// one the join reads back.
+    /// Every identity standard is pinned by exactly one registry family id,
+    /// and that id is the one the join reads back. Its display name is for
+    /// log lines and identifies nothing.
     #[test]
-    fn an_identity_standard_and_its_registry_name_agree_both_ways() {
+    fn every_identity_standard_is_pinned_by_one_family_id() {
         for standard in [
             IdentityStandard::DotBit,
             IdentityStandard::BitCell,
             IdentityStandard::DidCkb,
             IdentityStandard::DotCell,
         ] {
+            let ids: Vec<&str> = IDENTITY_FAMILY_IDS
+                .iter()
+                .filter(|(_, pinned)| *pinned == standard)
+                .map(|(id, _)| *id)
+                .collect();
+            assert_eq!(ids.len(), 1, "{standard:?} is pinned by {ids:?}");
+            assert_eq!(
+                identity_standard_for_family_id(ids[0]),
+                Some(standard),
+                "{}",
+                ids[0]
+            );
             let name = identity_standard_name(standard);
-            assert_eq!(identity_standard_for_name(name), Some(standard), "{name}");
+            assert_eq!(identity_standard_for_family_id(name), None, "{name}");
         }
     }
 
