@@ -4,6 +4,29 @@ Manual + programmatic verification that `cknerv` correctly visualizes a
 running CKB chain. Run before tagging a cknerv release or after any change
 to `cknerv-adapter-ckb`, `cknerv-server`, or the SPA.
 
+## Quick smoke
+
+The short form, for any change that touches `cknerv-cli`, `cknerv-server`,
+`cknerv-adapter-ckb`, persistence, or the SPA boot path:
+
+```bash
+cargo build --release -p cknerv-cli
+./target/release/cknerv run --no-open --port 17001
+```
+
+Then verify:
+
+- `GET /api/entities/chain/snapshot` returns
+  `{revision, chain, chain_nodes, peers}`.
+- `GET /api/projections/cells/snapshot` returns `{revision, snapshot}` with
+  `snapshot.cells`.
+- The chain tip advances when the node advances.
+- Ctrl-C persists `<workdir>/data/cknerv-state.json` and releases the port.
+- `<workdir>/logs/cknerv.log` holds every line the run logged. Read it for
+  warnings and errors; it does not depend on stdout having been redirected.
+
+The rest of this document is the longer manual checklist.
+
 ## Prerequisites
 
 - A running CKB node with JSON-RPC enabled (default `http://localhost:8114`).
